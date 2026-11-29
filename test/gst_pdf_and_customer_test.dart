@@ -6,6 +6,7 @@ import 'package:orderdesk/models/order_model.dart';
 import 'package:orderdesk/models/product_model.dart';
 import 'package:orderdesk/services/delivery_calculator.dart';
 import 'package:orderdesk/services/pdf_document_service.dart';
+import 'package:orderdesk/services/pincode_service.dart';
 import 'package:orderdesk/services/template_engine.dart';
 
 void main() {
@@ -15,6 +16,7 @@ void main() {
     tagline: 'Pure Coastal Taste',
     phone: '+91 98765 43210',
     businessAddress: 'MG Road, Kochi, Kerala 682016',
+    businessPincode: '682016',
     businessState: 'Kerala',
     businessStateCode: '32',
     gstin: '32AABCU9603R1ZM',
@@ -31,7 +33,7 @@ void main() {
   const testProducts = [
     ProductModel(
       id: 'p_incl',
-      name: 'Tuna Pickle',
+      name: 'ട്യൂണ അച്ചാർ',
       hsnCode: '2103',
       gstPercent: 5,
       gstInclusive: true,
@@ -52,7 +54,7 @@ void main() {
       const items = [
         OrderItem(
           productId: 'p_incl',
-          productName: 'Tuna Pickle',
+          productName: 'ട്യൂണ അച്ചാർ',
           packLabel: '500g',
           unitPrice: 525,
           packDeliveryCharge: 40,
@@ -100,7 +102,7 @@ void main() {
       const items = [
         OrderItem(
           productId: 'p_incl',
-          productName: 'Tuna Pickle',
+          productName: 'ട്യൂണ അച്ചാർ',
           packLabel: '500g',
           unitPrice: 525,
           packDeliveryCharge: 40,
@@ -135,18 +137,74 @@ void main() {
     });
   });
 
-  group('A4 PDF document generation', () {
+  group('Pincode supply verification & OrderModel paymentMode', () {
+    test('detects intra-state vs inter-state accurately from state or pincode', () {
+      expect(
+        PincodeService.verifyInterStateSupply(
+          businessState: 'Kerala',
+          businessStateCode: '32',
+          businessPincode: '682016',
+          customerState: '',
+          customerPincode: '673001',
+        ),
+        isFalse,
+      );
+      expect(
+        PincodeService.verifyInterStateSupply(
+          businessState: 'Kerala',
+          businessStateCode: '32',
+          businessPincode: '682016',
+          customerState: 'Tamil Nadu',
+          customerPincode: '600001',
+        ),
+        isTrue,
+      );
+      expect(PincodeService.stateCodeForState('Maharashtra'), '27');
+    });
+
+    test('serializes and restores paymentMode, pincode, and district', () {
+      final order = OrderModel(
+        id: 'ord_pm',
+        customerName: 'അമീന',
+        phone: '+91 99887 76655',
+        address: 'ബീച്ച് റോഡ്',
+        pincode: '673001',
+        district: 'Kozhikode',
+        placeOfSupply: 'Kerala',
+        paymentMode: 'Card/Swipe',
+        paymentStatus: 'Paid',
+        paidAmount: 500,
+        items: const [],
+        subtotal: 500,
+        deliveryCharge: 0,
+        totalAmount: 500,
+        createdAt: DateTime(2026, 11, 29),
+      );
+      final restored = OrderModel.fromMap('ord_pm', order.toMap());
+      expect(restored.paymentMode, 'Card/Swipe');
+      expect(restored.pincode, '673001');
+      expect(restored.district, 'Kozhikode');
+      expect(OrderModel.paymentModes,
+          containsAll(['Cash', 'UPI', 'Card/Swipe', 'Bank Transfer', 'COD']));
+    });
+  });
+
+  group('A4 B&W PDF document generation with Malayalam text', () {
     final orders = [
       OrderModel(
         id: 'ord_101',
         invoiceNumber: 'INV-261129-01',
-        customerName: 'Amina Kunhi',
+        customerName: 'അമീന കുഞ്ഞി',
         phone: '+91 99887 76655',
-        address: 'Calicut Beach Road, Kozhikode 673001',
+        address: 'കോഴിക്കോട് ബീച്ച് റോഡ്',
+        pincode: '673001',
+        district: 'Kozhikode',
+        placeOfSupply: 'Kerala',
+        paymentMode: 'UPI',
         items: const [
           OrderItem(
             productId: 'p_incl',
-            productName: 'Tuna Pickle',
+            productName: 'ട്യൂണ അച്ചാർ',
             packLabel: '500g',
             unitPrice: 525,
             packDeliveryCharge: 40,
@@ -173,11 +231,15 @@ void main() {
         invoiceNumber: 'INV-261129-02',
         customerName: 'Babu Menon',
         phone: '+91 91234 56789',
-        address: 'Trivandrum 695001',
+        address: 'Trivandrum',
+        pincode: '695001',
+        district: 'Thiruvananthapuram',
+        placeOfSupply: 'Kerala',
+        paymentMode: 'COD',
         items: const [
           OrderItem(
             productId: 'p_incl',
-            productName: 'Tuna Pickle',
+            productName: 'മാങ്ങാ അച്ചാർ',
             packLabel: '500g',
             unitPrice: 525,
             packDeliveryCharge: 40,
@@ -193,7 +255,7 @@ void main() {
       ),
     ];
 
-    test('generates valid A4 GST Tax Invoice PDF bytes', () async {
+    test('generates valid A4 GST Tax Invoice PDF bytes with Malayalam', () async {
       final bytes = await PdfDocumentService.buildGstTaxInvoicesPdf(
         orders: orders,
         profile: testProfile,
@@ -201,9 +263,10 @@ void main() {
       );
       expect(bytes.length, greaterThan(500));
       expect(ascii.decode(bytes.take(5).toList()), '%PDF-');
+      expect(PdfDocumentService.containsMalayalam('ട്യൂണ അച്ചാർ'), isTrue);
     });
 
-    test('generates valid A4 1-up and 2-up Packing Slip PDF bytes', () async {
+    test('generates valid A4 1-up and 2-up Packing Slip PDF bytes with Malayalam', () async {
       final singleSlip = await PdfDocumentService.buildPackingSlipsPdf(
         orders: orders,
         profile: testProfile,
@@ -218,7 +281,7 @@ void main() {
       expect(ascii.decode(doubleSlip.take(5).toList()), '%PDF-');
     });
 
-    test('generates valid A4 Consolidated Pick List PDF bytes', () async {
+    test('generates valid A4 Consolidated Pick List PDF bytes with Malayalam', () async {
       final pickList = await PdfDocumentService.buildPickListPdf(
         orders: orders,
         profile: testProfile,

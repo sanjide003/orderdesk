@@ -39,6 +39,7 @@ class BusinessProfile {
   final String tagline;
   final String phone;
   final String businessAddress;
+  final String businessPincode;
   final String businessState;
   final String businessStateCode;
   final String gstin;
@@ -61,6 +62,7 @@ class BusinessProfile {
     required this.tagline,
     required this.phone,
     this.businessAddress = '',
+    this.businessPincode = '',
     this.businessState = '',
     this.businessStateCode = '',
     this.gstin = '',
@@ -86,6 +88,7 @@ class BusinessProfile {
       tagline: (map['tagline'] ?? '') as String,
       phone: (map['phone'] ?? '') as String,
       businessAddress: (map['businessAddress'] ?? '') as String,
+      businessPincode: (map['businessPincode'] ?? '') as String,
       businessState: (map['businessState'] ?? '') as String,
       businessStateCode: (map['businessStateCode'] ?? '') as String,
       gstin: (map['gstin'] ?? '') as String,
@@ -115,6 +118,7 @@ class BusinessProfile {
         'tagline': tagline,
         'phone': phone,
         'businessAddress': businessAddress,
+        'businessPincode': businessPincode,
         'businessState': businessState,
         'businessStateCode': businessStateCode,
         'gstin': gstin,
@@ -138,6 +142,7 @@ class BusinessProfile {
     String? tagline,
     String? phone,
     String? businessAddress,
+    String? businessPincode,
     String? businessState,
     String? businessStateCode,
     String? gstin,
@@ -160,6 +165,7 @@ class BusinessProfile {
       tagline: tagline ?? this.tagline,
       phone: phone ?? this.phone,
       businessAddress: businessAddress ?? this.businessAddress,
+      businessPincode: businessPincode ?? this.businessPincode,
       businessState: businessState ?? this.businessState,
       businessStateCode: businessStateCode ?? this.businessStateCode,
       gstin: gstin ?? this.gstin,

@@ -226,6 +226,9 @@ class FirestoreService {
         name: order.customerName,
         phone: order.phone,
         address: order.address,
+        pincode: order.pincode,
+        district: order.district,
+        state: order.placeOfSupply,
         source: 'order',
       );
     }
@@ -261,6 +264,7 @@ class FirestoreService {
     required String orderId,
     required String paymentStatus,
     required double paidAmount,
+    String? paymentMode,
   }) {
     final data = <String, dynamic>{
       'paymentStatus': paymentStatus,
@@ -268,6 +272,7 @@ class FirestoreService {
       'paidAt': paymentStatus == 'Pending'
           ? null
           : Timestamp.fromDate(DateTime.now()),
+      if (paymentMode != null) 'paymentMode': paymentMode,
     };
     return _db
         .collection('orders')
@@ -388,6 +393,9 @@ class FirestoreService {
     required String name,
     required String phone,
     String address = '',
+    String pincode = '',
+    String district = '',
+    String state = '',
     String notes = '',
     String source = 'manual',
   }) {
@@ -401,6 +409,9 @@ class FirestoreService {
         'name': name,
         'phone': phone,
         if (address.isNotEmpty) 'address': address,
+        if (pincode.isNotEmpty) 'pincode': pincode,
+        if (district.isNotEmpty) 'district': district,
+        if (state.isNotEmpty) 'state': state,
         if (notes.isNotEmpty) 'notes': notes,
         'source': source,
         'isDeleted': false,

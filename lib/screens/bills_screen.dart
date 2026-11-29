@@ -456,7 +456,7 @@ class _BillsScreenState extends State<BillsScreen> {
                                         ),
                                         const SizedBox(height: 2),
                                         Text(
-                                          '${o.phone}  ·  ${df.format(o.createdAt)}  ·  ${o.status}  ·  ${o.paymentStatus}',
+                                          '${o.phone}  ·  ${df.format(o.createdAt)}  ·  ${o.paymentStatus}${o.paymentMode.isNotEmpty ? " (${o.paymentMode})" : ""}${o.pincode.isNotEmpty ? "  ·  PIN: ${o.pincode}" : ""}',
                                           style: TextStyle(
                                               fontSize: 11.5,
                                               color: Colors.grey.shade700),
@@ -527,7 +527,7 @@ class _BillsScreenState extends State<BillsScreen> {
                                                         .buildPackingSlipsPdf(
                                                   orders: [o],
                                                   profile: widget.profile,
-                                                  twoPerPage: false,
+                                                  twoPerPage: _twoSlipsPerPage,
                                                 ),
                                               ),
                                       icon: const Icon(

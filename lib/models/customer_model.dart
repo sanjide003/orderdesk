@@ -5,6 +5,9 @@ class CustomerModel {
   final String name;
   final String phone;
   final String address;
+  final String pincode;
+  final String district;
+  final String state;
   final String notes;
   final String source; // 'manual' | 'excel' | 'order'
   final bool isDeleted;
@@ -17,6 +20,9 @@ class CustomerModel {
     required this.name,
     required this.phone,
     this.address = '',
+    this.pincode = '',
+    this.district = '',
+    this.state = '',
     this.notes = '',
     this.source = 'manual',
     this.isDeleted = false,
@@ -30,6 +36,9 @@ class CustomerModel {
     String? name,
     String? phone,
     String? address,
+    String? pincode,
+    String? district,
+    String? state,
     String? notes,
     String? source,
     bool? isDeleted,
@@ -42,6 +51,9 @@ class CustomerModel {
       name: name ?? this.name,
       phone: phone ?? this.phone,
       address: address ?? this.address,
+      pincode: pincode ?? this.pincode,
+      district: district ?? this.district,
+      state: state ?? this.state,
       notes: notes ?? this.notes,
       source: source ?? this.source,
       isDeleted: isDeleted ?? this.isDeleted,
@@ -69,6 +81,9 @@ class CustomerModel {
       name: (map['name'] ?? '') as String,
       phone: (map['phone'] ?? '') as String,
       address: (map['address'] ?? '') as String,
+      pincode: (map['pincode'] ?? '') as String,
+      district: (map['district'] ?? '') as String,
+      state: (map['state'] ?? '') as String,
       notes: (map['notes'] ?? '') as String,
       source: (map['source'] ?? 'manual') as String,
       isDeleted: (map['isDeleted'] ?? false) as bool,
@@ -82,6 +97,9 @@ class CustomerModel {
         'name': name,
         'phone': phone,
         'address': address,
+        'pincode': pincode,
+        'district': district,
+        'state': state,
         'notes': notes,
         'source': source,
         'isDeleted': isDeleted,

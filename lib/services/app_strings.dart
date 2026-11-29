@@ -348,6 +348,16 @@ class AppStrings {
     'gst_amount_label': 'GST',
     'filter_ready_dispatch': 'Ready to Dispatch',
     'generating_pdf': 'Generating A4 PDF...',
+    'business_pincode': 'Business Pincode',
+    'pincode': 'Pincode (6-digit)',
+    'district': 'District',
+    'state_label': 'State',
+    'payment_mode': 'Payment Mode',
+    'supply_verified_intra': 'Verified: Intra-State (CGST + SGST)',
+    'supply_verified_inter': 'Verified: Inter-State (IGST)',
+    'lookup_pincode': 'Lookup',
+    'looking_up_pincode': 'Checking India Post...',
+    'pincode_not_found': 'Could not fetch details for this pincode',
   };
 
   static const Map<String, String> _ml = {
@@ -689,5 +699,15 @@ class AppStrings {
     'gst_amount_label': 'GST',
     'filter_ready_dispatch': 'അയക്കാൻ തയ്യാർ',
     'generating_pdf': 'A4 PDF തയ്യാറാക്കുന്നു...',
+    'business_pincode': 'സ്ഥാപനത്തിന്റെ പിൻകോഡ്',
+    'pincode': 'പിൻകോഡ് (6 അക്കം)',
+    'district': 'ജില്ല',
+    'state_label': 'സംസ്ഥാനം',
+    'payment_mode': 'പേയ്മെന്റ് രീതി',
+    'supply_verified_intra': 'വെരിഫൈഡ്: Intra-State (CGST + SGST)',
+    'supply_verified_inter': 'വെരിഫൈഡ്: Inter-State (IGST)',
+    'lookup_pincode': 'പരിശോധിക്കുക',
+    'looking_up_pincode': 'ഇന്ത്യ പോസ്റ്റിൽ തിരയുന്നു...',
+    'pincode_not_found': 'ഈ പിൻകോഡിന്റെ വിവരങ്ങൾ ലഭ്യമായില്ല',
   };
 }

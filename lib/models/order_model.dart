@@ -94,6 +94,8 @@ class OrderModel {
   final String customerName;
   final String phone;
   final String address;
+  final String pincode;
+  final String district;
   final String customerGstin;
   final String placeOfSupply;
   final bool isInterState;
@@ -108,6 +110,7 @@ class OrderModel {
   final double totalAmount;
   final String status;
   final String paymentStatus;
+  final String paymentMode;
   final double paidAmount;
   final DateTime? paidAt;
   final String trackingId;
@@ -133,11 +136,21 @@ class OrderModel {
     'Partial',
   ];
 
+  static const List<String> paymentModes = [
+    'Cash',
+    'UPI',
+    'Card/Swipe',
+    'Bank Transfer',
+    'COD',
+  ];
+
   const OrderModel({
     required this.id,
     required this.customerName,
     required this.phone,
     this.address = '',
+    this.pincode = '',
+    this.district = '',
     this.customerGstin = '',
     this.placeOfSupply = '',
     this.isInterState = false,
@@ -152,6 +165,7 @@ class OrderModel {
     required this.totalAmount,
     this.status = 'New Inquiry',
     this.paymentStatus = 'Pending',
+    this.paymentMode = '',
     this.paidAmount = 0,
     this.paidAt,
     this.trackingId = '',
@@ -203,6 +217,8 @@ class OrderModel {
     String? customerName,
     String? phone,
     String? address,
+    String? pincode,
+    String? district,
     String? customerGstin,
     String? placeOfSupply,
     bool? isInterState,
@@ -217,6 +233,7 @@ class OrderModel {
     double? totalAmount,
     String? status,
     String? paymentStatus,
+    String? paymentMode,
     double? paidAmount,
     DateTime? paidAt,
     String? trackingId,
@@ -232,6 +249,8 @@ class OrderModel {
       customerName: customerName ?? this.customerName,
       phone: phone ?? this.phone,
       address: address ?? this.address,
+      pincode: pincode ?? this.pincode,
+      district: district ?? this.district,
       customerGstin: customerGstin ?? this.customerGstin,
       placeOfSupply: placeOfSupply ?? this.placeOfSupply,
       isInterState: isInterState ?? this.isInterState,
@@ -246,6 +265,7 @@ class OrderModel {
       totalAmount: totalAmount ?? this.totalAmount,
       status: status ?? this.status,
       paymentStatus: paymentStatus ?? this.paymentStatus,
+      paymentMode: paymentMode ?? this.paymentMode,
       paidAmount: paidAmount ?? this.paidAmount,
       paidAt: paidAt ?? this.paidAt,
       trackingId: trackingId ?? this.trackingId,
@@ -344,6 +364,8 @@ class OrderModel {
       customerName: (map['customerName'] ?? '') as String,
       phone: (map['phone'] ?? '') as String,
       address: (map['address'] ?? '') as String,
+      pincode: (map['pincode'] ?? '') as String,
+      district: (map['district'] ?? '') as String,
       customerGstin: (map['customerGstin'] ?? '') as String,
       placeOfSupply: (map['placeOfSupply'] ?? '') as String,
       isInterState: (map['isInterState'] ?? false) as bool,
@@ -360,6 +382,7 @@ class OrderModel {
       totalAmount: total,
       status: resolvedStatus,
       paymentStatus: resolvedPayment,
+      paymentMode: (map['paymentMode'] ?? '') as String,
       paidAmount: resolvedPaidAmt,
       paidAt: map['paidAt'] != null ? parseDate(map['paidAt']) : null,
       trackingId: (map['trackingId'] ?? '') as String,
@@ -378,6 +401,8 @@ class OrderModel {
         'customerName': customerName,
         'phone': phone,
         'address': address,
+        'pincode': pincode,
+        'district': district,
         'customerGstin': customerGstin,
         'placeOfSupply': placeOfSupply,
         'isInterState': isInterState,
@@ -392,6 +417,7 @@ class OrderModel {
         'totalAmount': totalAmount,
         'status': status,
         'paymentStatus': paymentStatus,
+        'paymentMode': paymentMode,
         'paidAmount': paidAmount,
         'paidAt': paidAt != null ? Timestamp.fromDate(paidAt!) : null,
         'trackingId': trackingId,

@@ -31,6 +31,7 @@ file:///app/applet/lib/services/excel_import_service.dart
 file:///app/applet/lib/services/firestore_service.dart
 file:///app/applet/lib/services/lakfa_seed_data.dart
 file:///app/applet/lib/services/pdf_document_service.dart
+file:///app/applet/lib/services/pincode_service.dart
 file:///app/applet/lib/services/template_engine.dart
 file:///app/applet/lib/services/ui_helpers.dart
 file:///app/applet/lib/services/web_pwa_bridge_web.dart

@@ -9,6 +9,7 @@ import '../models/template_model.dart';
 import '../services/app_strings.dart';
 import '../services/delivery_calculator.dart';
 import '../services/firestore_service.dart';
+import '../services/pincode_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
 import '../services/whatsapp_service.dart';
@@ -41,6 +42,8 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   final _phoneCtrl = TextEditingController();
   final _nameCtrl = TextEditingController();
   final _addressCtrl = TextEditingController();
+  final _pincodeCtrl = TextEditingController();
+  final _districtCtrl = TextEditingController();
   final _customerGstinCtrl = TextEditingController();
   final _placeOfSupplyCtrl = TextEditingController();
   final _manualDeliveryCtrl = TextEditingController();
@@ -50,8 +53,11 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   final Map<String, int> _cartQty = {};
   String _payLang = 'ml';
   String _paymentStatus = 'Pending';
+  String _paymentMode = 'UPI';
   String _orderStatus = 'New Inquiry';
   bool _isInterState = false;
+  bool _supplyVerified = false;
+  bool _lookingUpPin = false;
 
   @override
   void initState() {
@@ -73,6 +79,46 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
     _phoneCtrl.text = c.phone;
     _nameCtrl.text = c.name;
     _addressCtrl.text = c.address;
+    _pincodeCtrl.text = c.pincode;
+    _districtCtrl.text = c.district;
+    _placeOfSupplyCtrl.text = c.state;
+    _syncSupplyType();
+  }
+
+  void _syncSupplyType() {
+    final verified = PincodeService.verifyInterStateSupply(
+      businessState: widget.profile.businessState,
+      businessStateCode: widget.profile.businessStateCode,
+      businessPincode: widget.profile.businessPincode,
+      customerState: _placeOfSupplyCtrl.text,
+      customerPincode: _pincodeCtrl.text,
+    );
+    if (verified != null) {
+      _isInterState = verified;
+      _supplyVerified = true;
+    } else {
+      _supplyVerified = false;
+    }
+  }
+
+  Future<void> _lookupPincode(String raw) async {
+    final pin = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    if (pin.length != 6) return;
+    setState(() => _lookingUpPin = true);
+    final res = await PincodeService.lookup(pin);
+    if (!mounted) return;
+    setState(() {
+      _lookingUpPin = false;
+      if (res != null) {
+        if (res.district.isNotEmpty) _districtCtrl.text = res.district;
+        _placeOfSupplyCtrl.text = res.state;
+        _syncSupplyType();
+      }
+    });
+    if (res == null && mounted) {
+      UiHelpers.showFeedback(context, widget.s.t('pincode_not_found'),
+          isError: true);
+    }
   }
 
   @override
@@ -80,6 +126,8 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
     _phoneCtrl.dispose();
     _nameCtrl.dispose();
     _addressCtrl.dispose();
+    _pincodeCtrl.dispose();
+    _districtCtrl.dispose();
     _customerGstinCtrl.dispose();
     _placeOfSupplyCtrl.dispose();
     _manualDeliveryCtrl.dispose();
@@ -118,6 +166,8 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       _phoneCtrl.clear();
       _nameCtrl.clear();
       _addressCtrl.clear();
+      _pincodeCtrl.clear();
+      _districtCtrl.clear();
       _customerGstinCtrl.clear();
       _placeOfSupplyCtrl.clear();
       _manualDeliveryCtrl.clear();
@@ -126,8 +176,10 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       _paidAmountCtrl.clear();
       _cartQty.clear();
       _paymentStatus = 'Pending';
+      _paymentMode = 'UPI';
       _orderStatus = 'New Inquiry';
       _isInterState = false;
+      _supplyVerified = false;
     });
   }
 
@@ -240,6 +292,8 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       customerName: resolvedCustomerName,
       phone: _phoneCtrl.text.trim(),
       address: _addressCtrl.text.trim(),
+      pincode: _pincodeCtrl.text.trim(),
+      district: _districtCtrl.text.trim(),
       customerGstin: _customerGstinCtrl.text.trim().toUpperCase(),
       placeOfSupply: _placeOfSupplyCtrl.text.trim(),
       isInterState: _isInterState,
@@ -254,6 +308,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       totalAmount: calc.total,
       status: resolvedOrderStatus,
       paymentStatus: _paymentStatus,
+      paymentMode: _paymentMode,
       paidAmount: resolvedPaidAmt,
       paidAt: _paymentStatus == 'Pending' ? null : now,
       createdAt: now,
@@ -386,6 +441,19 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                       if (_addressCtrl.text.trim().isEmpty) {
                         _addressCtrl.text = match.address;
                       }
+                      if (_pincodeCtrl.text.trim().isEmpty &&
+                          match.pincode.isNotEmpty) {
+                        _pincodeCtrl.text = match.pincode;
+                      }
+                      if (_districtCtrl.text.trim().isEmpty &&
+                          match.district.isNotEmpty) {
+                        _districtCtrl.text = match.district;
+                      }
+                      if (_placeOfSupplyCtrl.text.trim().isEmpty &&
+                          match.state.isNotEmpty) {
+                        _placeOfSupplyCtrl.text = match.state;
+                      }
+                      setState(_syncSupplyType);
                     }
                   }
                 },
@@ -424,9 +492,66 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                 children: [
                   Expanded(
                     child: TextField(
-                      controller: _customerGstinCtrl,
+                      controller: _pincodeCtrl,
+                      keyboardType: TextInputType.number,
+                      maxLength: 6,
+                      onChanged: (v) {
+                        final clean = v.replaceAll(RegExp(r'[^0-9]'), '');
+                        if (clean.length == 6) {
+                          _lookupPincode(clean);
+                        } else {
+                          setState(_syncSupplyType);
+                        }
+                      },
                       decoration: InputDecoration(
-                        labelText: s.t('customer_gstin'),
+                        labelText: s.t('pincode'),
+                        counterText: '',
+                        isDense: true,
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                        suffixIcon: _lookingUpPin
+                            ? const Padding(
+                                padding: EdgeInsets.all(10),
+                                child: SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child:
+                                      CircularProgressIndicator(strokeWidth: 2),
+                                ),
+                              )
+                            : IconButton(
+                                tooltip: s.t('lookup_pincode'),
+                                icon:
+                                    const Icon(Icons.search_rounded, size: 17),
+                                onPressed: () =>
+                                    _lookupPincode(_pincodeCtrl.text),
+                              ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _districtCtrl,
+                      decoration: InputDecoration(
+                        labelText: s.t('district'),
+                        isDense: true,
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _placeOfSupplyCtrl,
+                      onChanged: (_) => setState(_syncSupplyType),
+                      decoration: InputDecoration(
+                        labelText: s.t('place_of_supply'),
                         isDense: true,
                         border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(10)),
@@ -436,9 +561,9 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: TextField(
-                      controller: _placeOfSupplyCtrl,
+                      controller: _customerGstinCtrl,
                       decoration: InputDecoration(
-                        labelText: s.t('place_of_supply'),
+                        labelText: s.t('customer_gstin'),
                         isDense: true,
                         border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(10)),
@@ -447,6 +572,34 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                   ),
                 ],
               ),
+              if (_supplyVerified)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(
+                    children: [
+                      Icon(Icons.verified_outlined,
+                          size: 15,
+                          color: _isInterState
+                              ? Colors.indigo.shade700
+                              : Colors.teal.shade700),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: Text(
+                          _isInterState
+                              ? s.t('supply_verified_inter')
+                              : s.t('supply_verified_intra'),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: _isInterState
+                                ? Colors.indigo.shade700
+                                : Colors.teal.shade700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 dense: true,
@@ -735,6 +888,24 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: _paymentMode,
+                isDense: true,
+                decoration: InputDecoration(
+                  labelText: s.t('payment_mode'),
+                  prefixIcon: const Icon(Icons.account_balance_wallet_outlined,
+                      size: 18),
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                ),
+                items: OrderModel.paymentModes
+                    .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _paymentMode = v);
+                },
               ),
               if (_paymentStatus == 'Partial') ...[
                 const SizedBox(height: 8),

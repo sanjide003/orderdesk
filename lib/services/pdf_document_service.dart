@@ -1,4 +1,7 @@
 import 'dart:typed_data';
+import 'dart:ui' as ui;
+import 'package:flutter/services.dart' show FontLoader;
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -6,6 +9,7 @@ import 'package:printing/printing.dart';
 import '../models/business_profile.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
+import 'pincode_service.dart';
 
 class _ResolvedOrderTaxLine {
   final OrderItem item;
@@ -62,30 +66,262 @@ class _PickAggregate {
 class _FontBundle {
   final pw.Font regular;
   final pw.Font bold;
+  final List<pw.Font> fallback;
   final bool supportsRupee;
+  final bool canRasterizeMalayalam;
 
   const _FontBundle({
     required this.regular,
     required this.bold,
+    required this.fallback,
     required this.supportsRupee,
+    required this.canRasterizeMalayalam,
+  });
+}
+
+class _RenderedTextImg {
+  final pw.MemoryImage image;
+  final double width;
+  final double height;
+
+  const _RenderedTextImg({
+    required this.image,
+    required this.width,
+    required this.height,
   });
 }
 
 class PdfDocumentService {
+  static const _black = PdfColors.black;
+  static const _white = PdfColors.white;
+  static final RegExp _malayalamRegex = RegExp(r'[\u0D00-\u0D7F]');
+
+  static const String _notoMalRegUrl =
+      'https://fonts.gstatic.com/s/notosansmalayalam/v26/sJoi3K5XjsSdcnzn071rL37lpAOsUThnDZIfPdbeSNzVakglNM-Qw8EaeB8Nss-_RuD9BFzEr6HxEA.ttf';
+  static const String _notoMalBoldUrl =
+      'https://fonts.gstatic.com/s/notosansmalayalam/v26/sJoi3K5XjsSdcnzn071rL37lpAOsUThnDZIfPdbeSNzVakglNM-Qw8EaeB8Nss-_oef9BFzEr6HxEA.ttf';
+
+  static bool _flutterMalFontLoaded = false;
+
   static double _round2(double v) => (v * 100).round() / 100.0;
 
+  static bool containsMalayalam(String text) => _malayalamRegex.hasMatch(text);
+
+  static bool _isUiBindingReady() {
+    try {
+      WidgetsBinding.instance;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> _ensureFlutterMalayalamFont() async {
+    if (_flutterMalFontLoaded || !_isUiBindingReady()) return;
+    try {
+      final cache = PdfBaseCache.defaultCache;
+      final regBytes = await cache.resolve(
+        name: 'NotoSansMalayalam-Regular',
+        uri: Uri.parse(_notoMalRegUrl),
+      );
+      final boldBytes = await cache.resolve(
+        name: 'NotoSansMalayalam-Bold',
+        uri: Uri.parse(_notoMalBoldUrl),
+      );
+      final loader = FontLoader('NotoSansMalayalamPdf')
+        ..addFont(Future.value(
+            regBytes.buffer.asByteData(regBytes.offsetInBytes, regBytes.lengthInBytes)))
+        ..addFont(Future.value(
+            boldBytes.buffer.asByteData(boldBytes.offsetInBytes, boldBytes.lengthInBytes)));
+      await loader.load();
+      _flutterMalFontLoaded = true;
+    } catch (_) {
+      // System/CanvasKit fallback font will be used if available
+    }
+  }
+
   static Future<_FontBundle> _loadFonts() async {
+    final canRasterize = _isUiBindingReady();
     try {
       final reg = await PdfGoogleFonts.notoSansRegular();
       final bold = await PdfGoogleFonts.notoSansBold();
-      return _FontBundle(regular: reg, bold: bold, supportsRupee: true);
+      final fallback = <pw.Font>[];
+      try {
+        final malReg = await PdfGoogleFonts.notoSansMalayalamRegular();
+        final malBold = await PdfGoogleFonts.notoSansMalayalamBold();
+        fallback.addAll([malReg, malBold]);
+      } catch (_) {}
+      if (canRasterize) {
+        await _ensureFlutterMalayalamFont();
+      }
+      return _FontBundle(
+        regular: reg,
+        bold: bold,
+        fallback: fallback,
+        supportsRupee: true,
+        canRasterizeMalayalam: canRasterize,
+      );
     } catch (_) {
       return _FontBundle(
         regular: pw.Font.helvetica(),
         bold: pw.Font.helveticaBold(),
+        fallback: const [],
         supportsRupee: false,
+        canRasterizeMalayalam: canRasterize,
       );
     }
+  }
+
+  static String _cacheKey(
+    String text,
+    double fontSize,
+    bool bold,
+    double maxWidth,
+    pw.TextAlign align,
+  ) =>
+      '$fontSize|${bold ? 1 : 0}|${maxWidth.round()}|${align.index}|$text';
+
+  static Future<_RenderedTextImg?> _rasterizeMalayalamText({
+    required String text,
+    required double fontSize,
+    required bool bold,
+    required double maxWidth,
+    required pw.TextAlign align,
+  }) async {
+    if (text.trim().isEmpty || !_isUiBindingReady()) return null;
+    ui.Picture? picture;
+    ui.Image? image;
+    try {
+      const double scale = 3.5;
+      final uiAlign = switch (align) {
+        pw.TextAlign.center => ui.TextAlign.center,
+        pw.TextAlign.right => ui.TextAlign.right,
+        _ => ui.TextAlign.left,
+      };
+      final pb = ui.ParagraphBuilder(
+        ui.ParagraphStyle(
+          textAlign: uiAlign,
+          fontSize: fontSize * scale,
+          fontWeight: bold ? ui.FontWeight.w700 : ui.FontWeight.w400,
+          fontFamily: _flutterMalFontLoaded ? 'NotoSansMalayalamPdf' : null,
+          height: 1.25,
+        ),
+      )
+        ..pushStyle(
+          ui.TextStyle(
+            color: const ui.Color(0xFF000000),
+            fontSize: fontSize * scale,
+            fontWeight: bold ? ui.FontWeight.w700 : ui.FontWeight.w400,
+            fontFamily: _flutterMalFontLoaded ? 'NotoSansMalayalamPdf' : null,
+            fontFamilyFallback: const [
+              'NotoSansMalayalamPdf',
+              'Noto Sans Malayalam',
+              'Roboto',
+              'sans-serif',
+            ],
+          ),
+        )
+        ..addText(text);
+
+      final paragraph = pb.build();
+      final constraintPx = maxWidth * scale;
+      paragraph.layout(ui.ParagraphConstraints(width: constraintPx));
+
+      final usedPx = paragraph.maxIntrinsicWidth.clamp(1.0, constraintPx);
+      final wPx = (align == pw.TextAlign.left ? usedPx : constraintPx)
+          .ceil()
+          .clamp(1, 2400);
+      final hPx = paragraph.height.ceil().clamp(1, 2400);
+
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder);
+      if (align == pw.TextAlign.left) {
+        // When measuring intrinsic width for left-aligned single/short text, re-layout if needed
+        if (paragraph.maxIntrinsicWidth < constraintPx) {
+          paragraph.layout(ui.ParagraphConstraints(width: wPx.toDouble()));
+        }
+      }
+      canvas.drawParagraph(paragraph, ui.Offset.zero);
+      picture = recorder.endRecording();
+      image = await picture.toImage(wPx, hPx);
+      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (byteData == null) return null;
+      return _RenderedTextImg(
+        image: pw.MemoryImage(byteData.buffer.asUint8List()),
+        width: wPx / scale,
+        height: hPx / scale,
+      );
+    } catch (_) {
+      return null;
+    } finally {
+      image?.dispose();
+      picture?.dispose();
+    }
+  }
+
+  static Future<void> _warmCache(
+    Map<String, _RenderedTextImg> cache,
+    _FontBundle fonts,
+    Iterable<({String text, double fontSize, bool bold, double maxWidth, pw.TextAlign align})>
+        requests,
+  ) async {
+    if (!fonts.canRasterizeMalayalam) return;
+    for (final r in requests) {
+      if (!containsMalayalam(r.text)) continue;
+      final key = _cacheKey(r.text, r.fontSize, r.bold, r.maxWidth, r.align);
+      if (cache.containsKey(key)) continue;
+      final rendered = await _rasterizeMalayalamText(
+        text: r.text,
+        fontSize: r.fontSize,
+        bold: r.bold,
+        maxWidth: r.maxWidth,
+        align: r.align,
+      );
+      if (rendered != null) {
+        cache[key] = rendered;
+      }
+    }
+  }
+
+  static pw.Widget _pdfText(
+    String text, {
+    required _FontBundle fonts,
+    required Map<String, _RenderedTextImg> malCache,
+    double fontSize = 9,
+    bool bold = false,
+    double maxWidth = 220,
+    pw.TextAlign align = pw.TextAlign.left,
+  }) {
+    if (containsMalayalam(text)) {
+      final key = _cacheKey(text, fontSize, bold, maxWidth, align);
+      final img = malCache[key];
+      if (img != null) {
+        final pwAlign = switch (align) {
+          pw.TextAlign.center => pw.Alignment.center,
+          pw.TextAlign.right => pw.Alignment.centerRight,
+          _ => pw.Alignment.centerLeft,
+        };
+        return pw.Align(
+          alignment: pwAlign,
+          child: pw.Image(
+            img.image,
+            width: img.width,
+            height: img.height,
+            fit: pw.BoxFit.scaleDown,
+          ),
+        );
+      }
+    }
+    return pw.Text(
+      text,
+      textAlign: align,
+      style: pw.TextStyle(
+        color: _black,
+        fontSize: fontSize,
+        fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+        fontFallback: fonts.fallback,
+      ),
+    );
   }
 
   static String _money(double amount, bool supportsRupee) {
@@ -94,6 +330,44 @@ class PdfDocumentService {
       return '$sym${amount.round()}';
     }
     return '$sym${amount.toStringAsFixed(2)}';
+  }
+
+  static String _formatSellerAddress(BusinessProfile profile) {
+    final parts = <String>[
+      if (profile.businessAddress.trim().isNotEmpty)
+        profile.businessAddress.trim(),
+      if (profile.businessState.trim().isNotEmpty ||
+          profile.businessPincode.trim().isNotEmpty)
+        [
+          if (profile.businessState.trim().isNotEmpty)
+            profile.businessState.trim(),
+          if (profile.businessPincode.trim().isNotEmpty)
+            'PIN: ${profile.businessPincode.trim()}',
+        ].join(' - '),
+    ];
+    return parts.join('\n');
+  }
+
+  static String _formatOrderAddress(OrderModel order) {
+    final locationParts = <String>[
+      if (order.district.trim().isNotEmpty) order.district.trim(),
+      if (order.placeOfSupply.trim().isNotEmpty) order.placeOfSupply.trim(),
+    ];
+    final locLine = locationParts.join(', ');
+    final pinPart =
+        order.pincode.trim().isNotEmpty ? 'PIN: ${order.pincode.trim()}' : '';
+    final tail = [
+      if (locLine.isNotEmpty) locLine,
+      if (pinPart.isNotEmpty) pinPart,
+    ].join(' - ');
+
+    final parts = <String>[
+      if (order.address.trim().isNotEmpty) order.address.trim(),
+      if (tail.isNotEmpty &&
+          !order.address.toLowerCase().contains(order.pincode.trim().toLowerCase()))
+        tail,
+    ];
+    return parts.join('\n');
   }
 
   static _ResolvedOrderTotals _resolveOrderTax(
@@ -161,13 +435,14 @@ class PdfDocumentService {
       );
     }
 
-    final bizState = profile.businessState.trim().toLowerCase();
-    final supplyState = order.placeOfSupply.trim().toLowerCase();
-    final isInterState = order.isInterState ||
-        (bizState.isNotEmpty &&
-            supplyState.isNotEmpty &&
-            !supplyState.contains(bizState) &&
-            !bizState.contains(supplyState));
+    final verifiedInterState = PincodeService.verifyInterStateSupply(
+      businessState: profile.businessState,
+      businessStateCode: profile.businessStateCode,
+      businessPincode: profile.businessPincode,
+      customerState: order.placeOfSupply,
+      customerPincode: order.pincode,
+    );
+    final isInterState = order.isInterState || (verifiedInterState ?? false);
 
     return _ResolvedOrderTotals(
       lines: lines,
@@ -255,29 +530,67 @@ class PdfDocumentService {
     return '$rupeeText Only';
   }
 
-  /// Builds A4 (210x297mm) GST Tax Invoice PDF for one or more orders (1 A4 page per invoice).
+  /// Builds pure Black & White A4 (210x297mm) GST Tax Invoice PDF (no gray, Malayalam-safe, no Order Status).
   static Future<Uint8List> buildGstTaxInvoicesPdf({
     required List<OrderModel> orders,
     required BusinessProfile profile,
     required List<ProductModel> products,
   }) async {
     final fonts = await _loadFonts();
+    final malCache = <String, _RenderedTextImg>{};
+
+    final sellerTitle = profile.legalName.trim().isNotEmpty
+        ? profile.legalName.trim()
+        : profile.brandName;
+    final sellerAddr = _formatSellerAddress(profile);
+
+    final warmReqs = <({
+      String text,
+      double fontSize,
+      bool bold,
+      double maxWidth,
+      pw.TextAlign align,
+    })>[
+      (text: sellerTitle, fontSize: 15.5, bold: true, maxWidth: 290, align: pw.TextAlign.left),
+      (text: profile.brandName, fontSize: 9.5, bold: true, maxWidth: 290, align: pw.TextAlign.left),
+      (text: sellerAddr, fontSize: 9, bold: false, maxWidth: 290, align: pw.TextAlign.left),
+      (text: profile.courierName.trim(), fontSize: 8.5, bold: false, maxWidth: 140, align: pw.TextAlign.left),
+      (text: profile.paymentBankLabel.trim(), fontSize: 8.5, bold: true, maxWidth: 280, align: pw.TextAlign.left),
+      (text: profile.invoiceTerms.trim(), fontSize: 8, bold: false, maxWidth: 280, align: pw.TextAlign.left),
+    ];
+
+    for (final order in orders) {
+      final custName = order.customerName.trim().isEmpty
+          ? 'Customer'
+          : order.customerName.trim();
+      final custAddr = _formatOrderAddress(order);
+      warmReqs.addAll([
+        (text: custName, fontSize: 10.5, bold: true, maxWidth: 270, align: pw.TextAlign.left),
+        (text: custAddr, fontSize: 9, bold: false, maxWidth: 270, align: pw.TextAlign.left),
+      ]);
+      for (final item in order.items) {
+        warmReqs.add((
+          text: '${item.productName} (${item.packLabel})',
+          fontSize: 8.2,
+          bold: false,
+          maxWidth: 170,
+          align: pw.TextAlign.left,
+        ));
+      }
+    }
+    await _warmCache(malCache, fonts, warmReqs);
+
     final pdf = pw.Document(
-      theme: pw.ThemeData.withFont(base: fonts.regular, bold: fonts.bold),
+      theme: pw.ThemeData.withFont(
+        base: fonts.regular,
+        bold: fonts.bold,
+        fontFallback: fonts.fallback,
+      ),
     );
-    final brandColor = PdfColor.fromInt(profile.primaryColorHex);
-    final lightBg = PdfColor.fromInt(0xFFF4F7F6);
-    final borderGrey = PdfColor.fromInt(0xFFD1D5DB);
-    final mutedText = PdfColor.fromInt(0xFF4B5563);
     final df = DateFormat('dd MMM yyyy');
 
     for (final order in orders) {
       final taxData = _resolveOrderTax(order, products, profile);
-      final sellerTitle = profile.legalName.trim().isNotEmpty
-          ? profile.legalName.trim()
-          : profile.brandName;
-
-      // Group HSN summary
       final hsnMap = <String, _HsnSummaryRow>{};
       for (final line in taxData.lines) {
         final key = '${line.hsn}_${line.gstPercent}';
@@ -289,6 +602,12 @@ class PdfDocumentService {
         row.tax = _round2(row.tax + line.tax);
       }
 
+      final custAddr = _formatOrderAddress(order);
+      final placeText = [
+        if (order.placeOfSupply.trim().isNotEmpty) order.placeOfSupply.trim(),
+        if (order.pincode.trim().isNotEmpty) order.pincode.trim(),
+      ].join(' - ');
+
       pdf.addPage(
         pw.Page(
           pageFormat: PdfPageFormat.a4,
@@ -296,13 +615,12 @@ class PdfDocumentService {
           build: (ctx) => pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.stretch,
             children: [
-              // Header Banner
+              // Pure B&W Header Box
               pw.Container(
-                padding: const pw.EdgeInsets.all(14),
+                padding: const pw.EdgeInsets.all(12),
                 decoration: pw.BoxDecoration(
-                  color: lightBg,
-                  border: pw.Border.all(color: borderGrey),
-                  borderRadius: pw.BorderRadius.circular(6),
+                  color: _white,
+                  border: pw.Border.all(color: _black, width: 1.0),
                 ),
                 child: pw.Row(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -313,30 +631,36 @@ class PdfDocumentService {
                       child: pw.Column(
                         crossAxisAlignment: pw.CrossAxisAlignment.start,
                         children: [
-                          pw.Text(
+                          _pdfText(
                             sellerTitle,
-                            style: pw.TextStyle(
-                              fontSize: 16,
-                              fontWeight: pw.FontWeight.bold,
-                              color: brandColor,
-                            ),
+                            fonts: fonts,
+                            malCache: malCache,
+                            fontSize: 15.5,
+                            bold: true,
+                            maxWidth: 290,
                           ),
                           if (profile.legalName.trim().isNotEmpty &&
                               profile.legalName.trim() != profile.brandName)
-                            pw.Text(
-                              profile.brandName,
-                              style: pw.TextStyle(
+                            pw.Padding(
+                              padding: const pw.EdgeInsets.only(top: 1),
+                              child: _pdfText(
+                                profile.brandName,
+                                fonts: fonts,
+                                malCache: malCache,
                                 fontSize: 9.5,
-                                fontWeight: pw.FontWeight.bold,
+                                bold: true,
+                                maxWidth: 290,
                               ),
                             ),
-                          if (profile.businessAddress.trim().isNotEmpty)
+                          if (sellerAddr.isNotEmpty)
                             pw.Padding(
                               padding: const pw.EdgeInsets.only(top: 3),
-                              child: pw.Text(
-                                profile.businessAddress.trim(),
-                                style:
-                                    pw.TextStyle(fontSize: 9, color: mutedText),
+                              child: _pdfText(
+                                sellerAddr,
+                                fonts: fonts,
+                                malCache: malCache,
+                                fontSize: 9,
+                                maxWidth: 290,
                               ),
                             ),
                           pw.SizedBox(height: 3),
@@ -347,7 +671,7 @@ class PdfDocumentService {
                               if (profile.website.trim().isNotEmpty)
                                 profile.website.trim(),
                             ].join('  |  '),
-                            style: pw.TextStyle(fontSize: 8.5, color: mutedText),
+                            style: const pw.TextStyle(fontSize: 8.5, color: _black),
                           ),
                           if (profile.gstin.trim().isNotEmpty ||
                               profile.businessState.trim().isNotEmpty)
@@ -363,6 +687,7 @@ class PdfDocumentService {
                                 style: pw.TextStyle(
                                   fontSize: 9,
                                   fontWeight: pw.FontWeight.bold,
+                                  color: _black,
                                 ),
                               ),
                             ),
@@ -377,13 +702,13 @@ class PdfDocumentService {
                           padding: const pw.EdgeInsets.symmetric(
                               horizontal: 10, vertical: 4),
                           decoration: pw.BoxDecoration(
-                            color: brandColor,
-                            borderRadius: pw.BorderRadius.circular(4),
+                            color: _white,
+                            border: pw.Border.all(color: _black, width: 1.5),
                           ),
                           child: pw.Text(
                             'TAX INVOICE',
                             style: pw.TextStyle(
-                              color: PdfColors.white,
+                              color: _black,
                               fontWeight: pw.FontWeight.bold,
                               fontSize: 11,
                             ),
@@ -395,11 +720,12 @@ class PdfDocumentService {
                           style: pw.TextStyle(
                             fontSize: 10,
                             fontWeight: pw.FontWeight.bold,
+                            color: _black,
                           ),
                         ),
                         pw.Text(
                           'Date: ${df.format(order.createdAt)}',
-                          style: pw.TextStyle(fontSize: 9, color: mutedText),
+                          style: const pw.TextStyle(fontSize: 9, color: _black),
                         ),
                         pw.SizedBox(height: 3),
                         pw.Text(
@@ -407,11 +733,18 @@ class PdfDocumentService {
                           style: pw.TextStyle(
                             fontSize: 9,
                             fontWeight: pw.FontWeight.bold,
-                            color: order.isPaid
-                                ? PdfColors.green800
-                                : PdfColors.orange800,
+                            color: _black,
                           ),
                         ),
+                        if (order.paymentMode.trim().isNotEmpty)
+                          pw.Text(
+                            'Mode: ${order.paymentMode.trim()}',
+                            style: pw.TextStyle(
+                              fontSize: 8.8,
+                              fontWeight: pw.FontWeight.bold,
+                              color: _black,
+                            ),
+                          ),
                       ],
                     ),
                   ],
@@ -419,7 +752,7 @@ class PdfDocumentService {
               ),
               pw.SizedBox(height: 10),
 
-              // Bill To & Order Dispatch Details
+              // Bill To & Supply/Dispatch Details (Order Status Removed)
               pw.Row(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
@@ -428,8 +761,8 @@ class PdfDocumentService {
                     child: pw.Container(
                       padding: const pw.EdgeInsets.all(10),
                       decoration: pw.BoxDecoration(
-                        border: pw.Border.all(color: borderGrey),
-                        borderRadius: pw.BorderRadius.circular(5),
+                        color: _white,
+                        border: pw.Border.all(color: _black, width: 0.8),
                       ),
                       child: pw.Column(
                         crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -439,31 +772,34 @@ class PdfDocumentService {
                             style: pw.TextStyle(
                               fontSize: 8.5,
                               fontWeight: pw.FontWeight.bold,
-                              color: brandColor,
+                              color: _black,
                             ),
                           ),
                           pw.SizedBox(height: 4),
-                          pw.Text(
+                          _pdfText(
                             order.customerName.trim().isEmpty
                                 ? 'Customer'
                                 : order.customerName.trim(),
-                            style: pw.TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: pw.FontWeight.bold,
-                            ),
+                            fonts: fonts,
+                            malCache: malCache,
+                            fontSize: 10.5,
+                            bold: true,
+                            maxWidth: 270,
                           ),
                           if (order.phone.trim().isNotEmpty)
                             pw.Text(
                               'Phone: ${order.phone.trim()}',
-                              style: const pw.TextStyle(fontSize: 9),
+                              style: const pw.TextStyle(fontSize: 9, color: _black),
                             ),
-                          if (order.address.trim().isNotEmpty)
+                          if (custAddr.isNotEmpty)
                             pw.Padding(
                               padding: const pw.EdgeInsets.only(top: 2),
-                              child: pw.Text(
-                                order.address.trim(),
-                                style:
-                                    pw.TextStyle(fontSize: 9, color: mutedText),
+                              child: _pdfText(
+                                custAddr,
+                                fonts: fonts,
+                                malCache: malCache,
+                                fontSize: 9,
+                                maxWidth: 270,
                               ),
                             ),
                           if (order.customerGstin.trim().isNotEmpty)
@@ -474,6 +810,7 @@ class PdfDocumentService {
                                 style: pw.TextStyle(
                                   fontSize: 8.5,
                                   fontWeight: pw.FontWeight.bold,
+                                  color: _black,
                                 ),
                               ),
                             ),
@@ -487,30 +824,31 @@ class PdfDocumentService {
                     child: pw.Container(
                       padding: const pw.EdgeInsets.all(10),
                       decoration: pw.BoxDecoration(
-                        border: pw.Border.all(color: borderGrey),
-                        borderRadius: pw.BorderRadius.circular(5),
+                        color: _white,
+                        border: pw.Border.all(color: _black, width: 0.8),
                       ),
                       child: pw.Column(
                         crossAxisAlignment: pw.CrossAxisAlignment.start,
                         children: [
                           pw.Text(
-                            'ORDER & DISPATCH',
+                            'SUPPLY & DISPATCH',
                             style: pw.TextStyle(
                               fontSize: 8.5,
                               fontWeight: pw.FontWeight.bold,
-                              color: brandColor,
+                              color: _black,
                             ),
                           ),
                           pw.SizedBox(height: 4),
-                          _kvLine('Order Status:', order.status),
                           _kvLine(
                             'Supply Type:',
                             taxData.isInterState
                                 ? 'Inter-State (IGST)'
                                 : 'Intra-State (CGST+SGST)',
                           ),
-                          if (order.placeOfSupply.trim().isNotEmpty)
-                            _kvLine('Place of Supply:', order.placeOfSupply),
+                          if (placeText.isNotEmpty)
+                            _kvLine('Place of Supply:', placeText),
+                          if (order.paymentMode.trim().isNotEmpty)
+                            _kvLine('Payment Mode:', order.paymentMode.trim()),
                           if (profile.courierName.trim().isNotEmpty)
                             _kvLine('Courier:', profile.courierName),
                           if (order.trackingId.trim().isNotEmpty)
@@ -523,9 +861,9 @@ class PdfDocumentService {
               ),
               pw.SizedBox(height: 10),
 
-              // Itemized Invoice Table
+              // Itemized Invoice Table (Pure B&W)
               pw.Table(
-                border: pw.TableBorder.all(color: borderGrey, width: 0.6),
+                border: pw.TableBorder.all(color: _black, width: 0.7),
                 columnWidths: const {
                   0: pw.FixedColumnWidth(24),
                   1: pw.FlexColumnWidth(3.4),
@@ -539,7 +877,12 @@ class PdfDocumentService {
                 },
                 children: [
                   pw.TableRow(
-                    decoration: pw.BoxDecoration(color: brandColor),
+                    decoration: const pw.BoxDecoration(
+                      color: _white,
+                      border: pw.Border(
+                        bottom: pw.BorderSide(color: _black, width: 1.4),
+                      ),
+                    ),
                     children: [
                       _th('#'),
                       _th('Item & Pack', align: pw.TextAlign.left),
@@ -559,7 +902,17 @@ class PdfDocumentService {
                     return pw.TableRow(
                       children: [
                         _td('$idx', align: pw.TextAlign.center),
-                        _td('${item.productName} (${item.packLabel})'),
+                        pw.Padding(
+                          padding: const pw.EdgeInsets.symmetric(
+                              horizontal: 5, vertical: 5),
+                          child: _pdfText(
+                            '${item.productName} (${item.packLabel})',
+                            fonts: fonts,
+                            malCache: malCache,
+                            fontSize: 8.2,
+                            maxWidth: 170,
+                          ),
+                        ),
                         _td(line.hsn, align: pw.TextAlign.center),
                         _td('${item.quantity}', align: pw.TextAlign.center),
                         _td(_money(item.unitPrice, fonts.supportsRupee),
@@ -583,11 +936,10 @@ class PdfDocumentService {
               ),
               pw.SizedBox(height: 10),
 
-              // GST Tax Breakup + Totals Side-by-Side
+              // GST Tax Breakup + Totals Side-by-Side (Pure B&W)
               pw.Row(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
-                  // Tax Breakup Table
                   pw.Expanded(
                     flex: 6,
                     child: pw.Column(
@@ -598,16 +950,20 @@ class PdfDocumentService {
                           style: pw.TextStyle(
                             fontSize: 8.5,
                             fontWeight: pw.FontWeight.bold,
-                            color: brandColor,
+                            color: _black,
                           ),
                         ),
                         pw.SizedBox(height: 4),
                         pw.Table(
-                          border:
-                              pw.TableBorder.all(color: borderGrey, width: 0.5),
+                          border: pw.TableBorder.all(color: _black, width: 0.7),
                           children: [
                             pw.TableRow(
-                              decoration: pw.BoxDecoration(color: lightBg),
+                              decoration: const pw.BoxDecoration(
+                                color: _white,
+                                border: pw.Border(
+                                  bottom: pw.BorderSide(color: _black, width: 1.2),
+                                ),
+                              ),
                               children: taxData.isInterState
                                   ? [
                                       _td('HSN', bold: true),
@@ -668,7 +1024,7 @@ class PdfDocumentService {
                           style: pw.TextStyle(
                             fontSize: 8.5,
                             fontWeight: pw.FontWeight.bold,
-                            color: mutedText,
+                            color: _black,
                           ),
                         ),
                         pw.Text(
@@ -676,21 +1032,20 @@ class PdfDocumentService {
                           style: pw.TextStyle(
                             fontSize: 9,
                             fontWeight: pw.FontWeight.bold,
+                            color: _black,
                           ),
                         ),
                       ],
                     ),
                   ),
                   pw.SizedBox(width: 12),
-                  // Totals Box
                   pw.Expanded(
                     flex: 4,
                     child: pw.Container(
                       padding: const pw.EdgeInsets.all(10),
                       decoration: pw.BoxDecoration(
-                        color: lightBg,
-                        border: pw.Border.all(color: borderGrey),
-                        borderRadius: pw.BorderRadius.circular(5),
+                        color: _white,
+                        border: pw.Border.all(color: _black, width: 0.9),
                       ),
                       child: pw.Column(
                         children: [
@@ -730,7 +1085,7 @@ class PdfDocumentService {
                                 : _money(
                                     order.deliveryCharge, fonts.supportsRupee),
                           ),
-                          pw.Divider(color: borderGrey),
+                          pw.Divider(color: _black, thickness: 1.0),
                           _totalRow(
                             'Grand Total',
                             _money(order.totalAmount, fonts.supportsRupee),
@@ -743,6 +1098,11 @@ class PdfDocumentService {
                             _money(
                                 order.effectivePaidAmount, fonts.supportsRupee),
                           ),
+                          if (order.paymentMode.trim().isNotEmpty)
+                            _totalRow(
+                              'Payment Mode',
+                              order.paymentMode.trim(),
+                            ),
                           if (order.balanceDue > 0)
                             _totalRow(
                               'Balance Due',
@@ -757,11 +1117,11 @@ class PdfDocumentService {
               ),
 
               pw.Spacer(),
-              // Footer / Bank & Signatory
+              // Footer / Bank & Signatory (Pure B&W)
               pw.Container(
                 padding: const pw.EdgeInsets.only(top: 10),
-                decoration: pw.BoxDecoration(
-                  border: pw.Border(top: pw.BorderSide(color: borderGrey)),
+                decoration: const pw.BoxDecoration(
+                  border: pw.Border(top: pw.BorderSide(color: _black, width: 0.9)),
                 ),
                 child: pw.Row(
                   crossAxisAlignment: pw.CrossAxisAlignment.end,
@@ -772,19 +1132,23 @@ class PdfDocumentService {
                         crossAxisAlignment: pw.CrossAxisAlignment.start,
                         children: [
                           if (profile.paymentBankLabel.trim().isNotEmpty)
-                            pw.Text(
-                              'Payment Mode / Bank: ${profile.paymentBankLabel}',
-                              style: pw.TextStyle(
-                                fontSize: 8.5,
-                                fontWeight: pw.FontWeight.bold,
-                              ),
+                            _pdfText(
+                              'Bank / UPI Details: ${profile.paymentBankLabel}',
+                              fonts: fonts,
+                              malCache: malCache,
+                              fontSize: 8.5,
+                              bold: true,
+                              maxWidth: 280,
                             ),
                           pw.SizedBox(height: 2),
-                          pw.Text(
+                          _pdfText(
                             profile.invoiceTerms.trim().isNotEmpty
                                 ? profile.invoiceTerms.trim()
                                 : 'Thank you for your business!',
-                            style: pw.TextStyle(fontSize: 8, color: mutedText),
+                            fonts: fonts,
+                            malCache: malCache,
+                            fontSize: 8,
+                            maxWidth: 280,
                           ),
                         ],
                       ),
@@ -792,17 +1156,19 @@ class PdfDocumentService {
                     pw.Column(
                       crossAxisAlignment: pw.CrossAxisAlignment.end,
                       children: [
-                        pw.Text(
+                        _pdfText(
                           'For $sellerTitle',
-                          style: pw.TextStyle(
-                            fontSize: 9,
-                            fontWeight: pw.FontWeight.bold,
-                          ),
+                          fonts: fonts,
+                          malCache: malCache,
+                          fontSize: 9,
+                          bold: true,
+                          maxWidth: 200,
+                          align: pw.TextAlign.right,
                         ),
                         pw.SizedBox(height: 22),
                         pw.Text(
                           'Authorized Signatory',
-                          style: pw.TextStyle(fontSize: 8, color: mutedText),
+                          style: const pw.TextStyle(fontSize: 8, color: _black),
                         ),
                       ],
                     ),
@@ -818,34 +1184,118 @@ class PdfDocumentService {
     return pdf.save();
   }
 
-  /// Builds A4 Packing Slips (either 1 Full A4 Slip per page OR 2 Compact Slips per A4 page).
+  /// Builds pure Black & White A4 Packing Slips (1 Full A4 or 2 Compact Slips per A4),
+  /// with enlarged FROM & SHIP TO address blocks and Malayalam-safe rendering.
   static Future<Uint8List> buildPackingSlipsPdf({
     required List<OrderModel> orders,
     required BusinessProfile profile,
     bool twoPerPage = false,
   }) async {
     final fonts = await _loadFonts();
+    final malCache = <String, _RenderedTextImg>{};
+
+    final sellerTitle = profile.legalName.trim().isNotEmpty
+        ? profile.legalName.trim()
+        : profile.brandName;
+    final sellerAddr = _formatSellerAddress(profile);
+
+    final warmReqs = <({
+      String text,
+      double fontSize,
+      bool bold,
+      double maxWidth,
+      pw.TextAlign align,
+    })>[
+      (
+        text: sellerTitle,
+        fontSize: twoPerPage ? 11.5 : 13,
+        bold: true,
+        maxWidth: 190,
+        align: pw.TextAlign.left,
+      ),
+      (
+        text: sellerAddr,
+        fontSize: twoPerPage ? 9.8 : 11,
+        bold: false,
+        maxWidth: 190,
+        align: pw.TextAlign.left,
+      ),
+      (
+        text: profile.brandName,
+        fontSize: 8,
+        bold: false,
+        maxWidth: 300,
+        align: pw.TextAlign.center,
+      ),
+    ];
+
+    for (final order in orders) {
+      final custName = order.customerName.trim().isEmpty
+          ? 'Customer'
+          : order.customerName.trim();
+      final custAddr = _formatOrderAddress(order);
+      warmReqs.addAll([
+        (
+          text: custName,
+          fontSize: twoPerPage ? 12.5 : 14,
+          bold: true,
+          maxWidth: 280,
+          align: pw.TextAlign.left,
+        ),
+        (
+          text: custAddr,
+          fontSize: twoPerPage ? 10.2 : 11.5,
+          bold: false,
+          maxWidth: 280,
+          align: pw.TextAlign.left,
+        ),
+        (
+          text: 'Note: ${order.notes.trim()}',
+          fontSize: 8,
+          bold: false,
+          maxWidth: 240,
+          align: pw.TextAlign.right,
+        ),
+      ]);
+      for (final item in order.items) {
+        warmReqs.add((
+          text: item.productName,
+          fontSize: 8.8,
+          bold: true,
+          maxWidth: 240,
+          align: pw.TextAlign.left,
+        ));
+      }
+    }
+    await _warmCache(malCache, fonts, warmReqs);
+
     final pdf = pw.Document(
-      theme: pw.ThemeData.withFont(base: fonts.regular, bold: fonts.bold),
+      theme: pw.ThemeData.withFont(
+        base: fonts.regular,
+        bold: fonts.bold,
+        fontFallback: fonts.fallback,
+      ),
     );
-    final brandColor = PdfColor.fromInt(profile.primaryColorHex);
-    final lightBg = PdfColor.fromInt(0xFFF4F7F6);
-    final borderGrey = PdfColor.fromInt(0xFFD1D5DB);
-    final mutedText = PdfColor.fromInt(0xFF4B5563);
     final df = DateFormat('dd MMM yyyy');
 
     pw.Widget buildSlipCard(OrderModel order, {required bool compact}) {
       final totalUnits =
           order.items.fold<int>(0, (sum, item) => sum + item.quantity);
-      final sellerTitle = profile.legalName.trim().isNotEmpty
-          ? profile.legalName.trim()
-          : profile.brandName;
+      final custAddr = _formatOrderAddress(order);
+
+      final fromNameSize = compact ? 11.5 : 13.0;
+      final fromAddrSize = compact ? 9.8 : 11.0;
+      final fromPhoneSize = compact ? 10.0 : 11.5;
+
+      final toNameSize = compact ? 12.5 : 14.0;
+      final toPhoneSize = compact ? 10.5 : 12.0;
+      final toAddrSize = compact ? 10.2 : 11.5;
 
       return pw.Container(
         padding: pw.EdgeInsets.all(compact ? 10 : 14),
         decoration: pw.BoxDecoration(
-          border: pw.Border.all(color: borderGrey, width: 1),
-          borderRadius: pw.BorderRadius.circular(6),
+          color: _white,
+          border: pw.Border.all(color: _black, width: 1.1),
         ),
         child: pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
@@ -860,14 +1310,14 @@ class PdfDocumentService {
                     pw.Text(
                       'PACKING SLIP',
                       style: pw.TextStyle(
-                        fontSize: compact ? 12 : 14,
+                        fontSize: compact ? 12 : 14.5,
                         fontWeight: pw.FontWeight.bold,
-                        color: brandColor,
+                        color: _black,
                       ),
                     ),
                     pw.Text(
                       'Order / Ref: ${order.displayInvoiceNumber}   •   ${df.format(order.createdAt)}',
-                      style: pw.TextStyle(fontSize: 8.5, color: mutedText),
+                      style: const pw.TextStyle(fontSize: 8.5, color: _black),
                     ),
                   ],
                 ),
@@ -879,15 +1329,15 @@ class PdfDocumentService {
                         padding: const pw.EdgeInsets.symmetric(
                             horizontal: 8, vertical: 3),
                         decoration: pw.BoxDecoration(
-                          color: lightBg,
-                          border: pw.Border.all(color: borderGrey),
-                          borderRadius: pw.BorderRadius.circular(4),
+                          color: _white,
+                          border: pw.Border.all(color: _black, width: 0.9),
                         ),
                         child: pw.Text(
                           profile.courierName.trim(),
                           style: pw.TextStyle(
                             fontSize: 8.5,
                             fontWeight: pw.FontWeight.bold,
+                            color: _black,
                           ),
                         ),
                       ),
@@ -899,6 +1349,7 @@ class PdfDocumentService {
                           style: pw.TextStyle(
                             fontSize: 8.5,
                             fontWeight: pw.FontWeight.bold,
+                            color: _black,
                           ),
                         ),
                       ),
@@ -906,19 +1357,19 @@ class PdfDocumentService {
                 ),
               ],
             ),
-            pw.SizedBox(height: compact ? 6 : 10),
+            pw.SizedBox(height: compact ? 7 : 11),
 
-            // FROM & SHIP TO
+            // ENLARGED FROM & SHIP TO ADDRESS BLOCKS
             pw.Row(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
                 pw.Expanded(
                   flex: 4,
                   child: pw.Container(
-                    padding: const pw.EdgeInsets.all(8),
+                    padding: pw.EdgeInsets.all(compact ? 8 : 10),
                     decoration: pw.BoxDecoration(
-                      color: lightBg,
-                      borderRadius: pw.BorderRadius.circular(4),
+                      color: _white,
+                      border: pw.Border.all(color: _black, width: 0.9),
                     ),
                     child: pw.Column(
                       crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -926,30 +1377,41 @@ class PdfDocumentService {
                         pw.Text(
                           'FROM (SENDER)',
                           style: pw.TextStyle(
-                            fontSize: 7.5,
+                            fontSize: compact ? 8 : 9,
                             fontWeight: pw.FontWeight.bold,
-                            color: mutedText,
+                            color: _black,
                           ),
                         ),
-                        pw.SizedBox(height: 2),
-                        pw.Text(
+                        pw.SizedBox(height: 3),
+                        _pdfText(
                           sellerTitle,
-                          style: pw.TextStyle(
-                            fontSize: 9.5,
-                            fontWeight: pw.FontWeight.bold,
-                          ),
+                          fonts: fonts,
+                          malCache: malCache,
+                          fontSize: fromNameSize,
+                          bold: true,
+                          maxWidth: 190,
                         ),
-                        if (profile.businessAddress.trim().isNotEmpty)
-                          pw.Text(
-                            profile.businessAddress.trim(),
-                            style: const pw.TextStyle(fontSize: 8),
+                        if (sellerAddr.isNotEmpty)
+                          pw.Padding(
+                            padding: const pw.EdgeInsets.only(top: 3),
+                            child: _pdfText(
+                              sellerAddr,
+                              fonts: fonts,
+                              malCache: malCache,
+                              fontSize: fromAddrSize,
+                              maxWidth: 190,
+                            ),
                           ),
                         if (profile.phone.trim().isNotEmpty)
-                          pw.Text(
-                            'Ph: ${profile.phone.trim()}',
-                            style: pw.TextStyle(
-                              fontSize: 8.5,
-                              fontWeight: pw.FontWeight.bold,
+                          pw.Padding(
+                            padding: const pw.EdgeInsets.only(top: 3),
+                            child: pw.Text(
+                              'Ph: ${profile.phone.trim()}',
+                              style: pw.TextStyle(
+                                fontSize: fromPhoneSize,
+                                fontWeight: pw.FontWeight.bold,
+                                color: _black,
+                              ),
                             ),
                           ),
                       ],
@@ -960,10 +1422,10 @@ class PdfDocumentService {
                 pw.Expanded(
                   flex: 6,
                   child: pw.Container(
-                    padding: const pw.EdgeInsets.all(8),
+                    padding: pw.EdgeInsets.all(compact ? 8 : 10),
                     decoration: pw.BoxDecoration(
-                      border: pw.Border.all(color: brandColor, width: 0.9),
-                      borderRadius: pw.BorderRadius.circular(4),
+                      color: _white,
+                      border: pw.Border.all(color: _black, width: 1.4),
                     ),
                     child: pw.Column(
                       crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -971,37 +1433,43 @@ class PdfDocumentService {
                         pw.Text(
                           'SHIP TO (DELIVERY ADDRESS)',
                           style: pw.TextStyle(
-                            fontSize: 7.5,
+                            fontSize: compact ? 8.5 : 9.5,
                             fontWeight: pw.FontWeight.bold,
-                            color: brandColor,
+                            color: _black,
                           ),
                         ),
-                        pw.SizedBox(height: 2),
-                        pw.Text(
+                        pw.SizedBox(height: 3),
+                        _pdfText(
                           order.customerName.trim().isEmpty
                               ? 'Customer'
                               : order.customerName.trim(),
-                          style: pw.TextStyle(
-                            fontSize: compact ? 10.5 : 11.5,
-                            fontWeight: pw.FontWeight.bold,
-                          ),
+                          fonts: fonts,
+                          malCache: malCache,
+                          fontSize: toNameSize,
+                          bold: true,
+                          maxWidth: 280,
                         ),
                         if (order.phone.trim().isNotEmpty)
-                          pw.Text(
-                            'Mobile: ${order.phone.trim()}',
-                            style: pw.TextStyle(
-                              fontSize: 9,
-                              fontWeight: pw.FontWeight.bold,
-                            ),
-                          ),
-                        if (order.address.trim().isNotEmpty)
                           pw.Padding(
                             padding: const pw.EdgeInsets.only(top: 2),
                             child: pw.Text(
-                              order.address.trim(),
+                              'Mobile: ${order.phone.trim()}',
                               style: pw.TextStyle(
-                                fontSize: compact ? 8.5 : 9.5,
+                                fontSize: toPhoneSize,
+                                fontWeight: pw.FontWeight.bold,
+                                color: _black,
                               ),
+                            ),
+                          ),
+                        if (custAddr.isNotEmpty)
+                          pw.Padding(
+                            padding: const pw.EdgeInsets.only(top: 3),
+                            child: _pdfText(
+                              custAddr,
+                              fonts: fonts,
+                              malCache: malCache,
+                              fontSize: toAddrSize,
+                              maxWidth: 280,
                             ),
                           ),
                       ],
@@ -1012,9 +1480,9 @@ class PdfDocumentService {
             ),
             pw.SizedBox(height: compact ? 6 : 10),
 
-            // Items to Pack Table
+            // Items to Pack Table (Pure B&W)
             pw.Table(
-              border: pw.TableBorder.all(color: borderGrey, width: 0.6),
+              border: pw.TableBorder.all(color: _black, width: 0.7),
               columnWidths: const {
                 0: pw.FixedColumnWidth(24),
                 1: pw.FlexColumnWidth(4),
@@ -1024,7 +1492,12 @@ class PdfDocumentService {
               },
               children: [
                 pw.TableRow(
-                  decoration: pw.BoxDecoration(color: brandColor),
+                  decoration: const pw.BoxDecoration(
+                    color: _white,
+                    border: pw.Border(
+                      bottom: pw.BorderSide(color: _black, width: 1.3),
+                    ),
+                  ),
                   children: [
                     _th('#'),
                     _th('Item Name', align: pw.TextAlign.left),
@@ -1039,7 +1512,18 @@ class PdfDocumentService {
                   return pw.TableRow(
                     children: [
                       _td('$i', align: pw.TextAlign.center),
-                      _td(item.productName, bold: true),
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.symmetric(
+                            horizontal: 5, vertical: 5),
+                        child: _pdfText(
+                          item.productName,
+                          fonts: fonts,
+                          malCache: malCache,
+                          fontSize: 8.8,
+                          bold: true,
+                          maxWidth: 240,
+                        ),
+                      ),
                       _td(item.packLabel, align: pw.TextAlign.center),
                       _td('${item.quantity}',
                           align: pw.TextAlign.center, bold: true),
@@ -1054,19 +1538,22 @@ class PdfDocumentService {
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: [
                 pw.Text(
-                  'Total Packs / Units: $totalUnits   •   Payment: ${order.paymentStatus}',
+                  'Total Packs / Units: $totalUnits   •   Payment: ${order.paymentStatus}${order.paymentMode.trim().isNotEmpty ? " (${order.paymentMode.trim()})" : ""}',
                   style: pw.TextStyle(
                     fontSize: 8.5,
                     fontWeight: pw.FontWeight.bold,
+                    color: _black,
                   ),
                 ),
                 if (order.notes.trim().isNotEmpty)
                   pw.Expanded(
-                    child: pw.Text(
+                    child: _pdfText(
                       'Note: ${order.notes.trim()}',
-                      textAlign: pw.TextAlign.right,
-                      maxLines: 1,
-                      style: pw.TextStyle(fontSize: 8, color: mutedText),
+                      fonts: fonts,
+                      malCache: malCache,
+                      fontSize: 8,
+                      maxWidth: 240,
+                      align: pw.TextAlign.right,
                     ),
                   ),
               ],
@@ -1087,10 +1574,13 @@ class PdfDocumentService {
               children: [
                 buildSlipCard(order, compact: false),
                 pw.Spacer(),
-                pw.Text(
+                _pdfText(
                   'Generated by ${profile.brandName}',
-                  textAlign: pw.TextAlign.center,
-                  style: pw.TextStyle(fontSize: 8, color: mutedText),
+                  fonts: fonts,
+                  malCache: malCache,
+                  fontSize: 8,
+                  maxWidth: 300,
+                  align: pw.TextAlign.center,
                 ),
               ],
             ),
@@ -1120,12 +1610,12 @@ class PdfDocumentService {
                     children: [
                       pw.Text(
                         '--- CUT HERE ---',
-                        style: pw.TextStyle(fontSize: 7.5, color: mutedText),
+                        style: const pw.TextStyle(fontSize: 7.5, color: _black),
                       ),
                       pw.SizedBox(width: 6),
                       pw.Expanded(
                         child: pw.Divider(
-                          color: borderGrey,
+                          color: _black,
                           borderStyle: pw.BorderStyle.dashed,
                         ),
                       ),
@@ -1150,19 +1640,13 @@ class PdfDocumentService {
     return pdf.save();
   }
 
-  /// Builds A4 Consolidated Multi-Order Pick List PDF (Aggregated Stock Summary + Order Checklist).
+  /// Builds pure Black & White A4 Consolidated Multi-Order Pick List PDF.
   static Future<Uint8List> buildPickListPdf({
     required List<OrderModel> orders,
     required BusinessProfile profile,
   }) async {
     final fonts = await _loadFonts();
-    final pdf = pw.Document(
-      theme: pw.ThemeData.withFont(base: fonts.regular, bold: fonts.bold),
-    );
-    final brandColor = PdfColor.fromInt(profile.primaryColorHex);
-    final lightBg = PdfColor.fromInt(0xFFF4F7F6);
-    final borderGrey = PdfColor.fromInt(0xFFD1D5DB);
-    final mutedText = PdfColor.fromInt(0xFF4B5563);
+    final malCache = <String, _RenderedTextImg>{};
     final df = DateFormat('dd MMM yyyy, hh:mm a');
 
     final aggMap = <String, _PickAggregate>{};
@@ -1171,7 +1655,8 @@ class PdfDocumentService {
     for (final order in orders) {
       for (final item in order.items) {
         grandUnits += item.quantity;
-        final key = '${item.productName.toLowerCase()}__${item.packLabel.toLowerCase()}';
+        final key =
+            '${item.productName.toLowerCase()}__${item.packLabel.toLowerCase()}';
         final agg = aggMap.putIfAbsent(
           key,
           () => _PickAggregate(
@@ -1188,6 +1673,55 @@ class PdfDocumentService {
         final cmp = a.productName.compareTo(b.productName);
         return cmp != 0 ? cmp : a.packLabel.compareTo(b.packLabel);
       });
+
+    final warmReqs = <({
+      String text,
+      double fontSize,
+      bool bold,
+      double maxWidth,
+      pw.TextAlign align,
+    })>[
+      (
+        text: '${profile.brandName}   •   Generated: ${df.format(DateTime.now())}',
+        fontSize: 8.5,
+        bold: false,
+        maxWidth: 320,
+        align: pw.TextAlign.left,
+      ),
+      for (final agg in aggregates)
+        (
+          text: agg.productName,
+          fontSize: 8.5,
+          bold: true,
+          maxWidth: 165,
+          align: pw.TextAlign.left,
+        ),
+      for (final o in orders) ...[
+        (
+          text: '${o.customerName}\n${o.phone}',
+          fontSize: 8.2,
+          bold: false,
+          maxWidth: 130,
+          align: pw.TextAlign.left,
+        ),
+        (
+          text: o.itemsSummary.isEmpty ? '-' : o.itemsSummary,
+          fontSize: 8.2,
+          bold: false,
+          maxWidth: 170,
+          align: pw.TextAlign.left,
+        ),
+      ],
+    ];
+    await _warmCache(malCache, fonts, warmReqs);
+
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(
+        base: fonts.regular,
+        bold: fonts.bold,
+        fontFallback: fonts.fallback,
+      ),
+    );
 
     pdf.addPage(
       pw.MultiPage(
@@ -1206,12 +1740,15 @@ class PdfDocumentService {
                     style: pw.TextStyle(
                       fontSize: 15,
                       fontWeight: pw.FontWeight.bold,
-                      color: brandColor,
+                      color: _black,
                     ),
                   ),
-                  pw.Text(
+                  _pdfText(
                     '${profile.brandName}   •   Generated: ${df.format(DateTime.now())}',
-                    style: pw.TextStyle(fontSize: 8.5, color: mutedText),
+                    fonts: fonts,
+                    malCache: malCache,
+                    fontSize: 8.5,
+                    maxWidth: 320,
                   ),
                 ],
               ),
@@ -1219,15 +1756,15 @@ class PdfDocumentService {
                 padding:
                     const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: pw.BoxDecoration(
-                  color: lightBg,
-                  border: pw.Border.all(color: borderGrey),
-                  borderRadius: pw.BorderRadius.circular(5),
+                  color: _white,
+                  border: pw.Border.all(color: _black, width: 1.0),
                 ),
                 child: pw.Text(
                   '${orders.length} Orders  |  $grandUnits Total Packs',
                   style: pw.TextStyle(
                     fontSize: 9.5,
                     fontWeight: pw.FontWeight.bold,
+                    color: _black,
                   ),
                 ),
               ),
@@ -1240,12 +1777,12 @@ class PdfDocumentService {
             style: pw.TextStyle(
               fontSize: 10.5,
               fontWeight: pw.FontWeight.bold,
-              color: brandColor,
+              color: _black,
             ),
           ),
           pw.SizedBox(height: 6),
           pw.Table(
-            border: pw.TableBorder.all(color: borderGrey, width: 0.6),
+            border: pw.TableBorder.all(color: _black, width: 0.7),
             columnWidths: const {
               0: pw.FixedColumnWidth(24),
               1: pw.FlexColumnWidth(2.6),
@@ -1256,7 +1793,12 @@ class PdfDocumentService {
             },
             children: [
               pw.TableRow(
-                decoration: pw.BoxDecoration(color: brandColor),
+                decoration: const pw.BoxDecoration(
+                  color: _white,
+                  border: pw.Border(
+                    bottom: pw.BorderSide(color: _black, width: 1.3),
+                  ),
+                ),
                 children: [
                   _th('#'),
                   _th('Product Name', align: pw.TextAlign.left),
@@ -1272,7 +1814,18 @@ class PdfDocumentService {
                 return pw.TableRow(
                   children: [
                     _td('$i', align: pw.TextAlign.center),
-                    _td(agg.productName, bold: true),
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.symmetric(
+                          horizontal: 5, vertical: 5),
+                      child: _pdfText(
+                        agg.productName,
+                        fonts: fonts,
+                        malCache: malCache,
+                        fontSize: 8.5,
+                        bold: true,
+                        maxWidth: 165,
+                      ),
+                    ),
                     _td(agg.packLabel, align: pw.TextAlign.center),
                     _td('${agg.totalQty}',
                         align: pw.TextAlign.center, bold: true),
@@ -1289,30 +1842,35 @@ class PdfDocumentService {
             style: pw.TextStyle(
               fontSize: 10.5,
               fontWeight: pw.FontWeight.bold,
-              color: brandColor,
+              color: _black,
             ),
           ),
           pw.SizedBox(height: 6),
           pw.Table(
-            border: pw.TableBorder.all(color: borderGrey, width: 0.6),
+            border: pw.TableBorder.all(color: _black, width: 0.7),
             columnWidths: const {
               0: pw.FixedColumnWidth(24),
               1: pw.FixedColumnWidth(72),
               2: pw.FlexColumnWidth(2.2),
               3: pw.FlexColumnWidth(2.8),
-              4: pw.FixedColumnWidth(62),
+              4: pw.FixedColumnWidth(68),
               5: pw.FixedColumnWidth(48),
             },
             children: [
               pw.TableRow(
-                decoration: pw.BoxDecoration(color: lightBg),
+                decoration: const pw.BoxDecoration(
+                  color: _white,
+                  border: pw.Border(
+                    bottom: pw.BorderSide(color: _black, width: 1.3),
+                  ),
+                ),
                 children: [
-                  _td('#', bold: true, align: pw.TextAlign.center),
-                  _td('Inv / Ref', bold: true),
-                  _td('Customer', bold: true),
-                  _td('Items', bold: true),
-                  _td('Payment', bold: true, align: pw.TextAlign.center),
-                  _td('Packed', bold: true, align: pw.TextAlign.center),
+                  _th('#'),
+                  _th('Inv / Ref', align: pw.TextAlign.left),
+                  _th('Customer', align: pw.TextAlign.left),
+                  _th('Items', align: pw.TextAlign.left),
+                  _th('Payment'),
+                  _th('Packed'),
                 ],
               ),
               ...orders.asMap().entries.map((entry) {
@@ -1322,9 +1880,34 @@ class PdfDocumentService {
                   children: [
                     _td('$i', align: pw.TextAlign.center),
                     _td(o.displayInvoiceNumber, bold: true),
-                    _td('${o.customerName}\n${o.phone}'),
-                    _td(o.itemsSummary.isEmpty ? '-' : o.itemsSummary),
-                    _td(o.paymentStatus, align: pw.TextAlign.center),
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.symmetric(
+                          horizontal: 5, vertical: 5),
+                      child: _pdfText(
+                        '${o.customerName}\n${o.phone}',
+                        fonts: fonts,
+                        malCache: malCache,
+                        fontSize: 8.2,
+                        maxWidth: 130,
+                      ),
+                    ),
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.symmetric(
+                          horizontal: 5, vertical: 5),
+                      child: _pdfText(
+                        o.itemsSummary.isEmpty ? '-' : o.itemsSummary,
+                        fonts: fonts,
+                        malCache: malCache,
+                        fontSize: 8.2,
+                        maxWidth: 170,
+                      ),
+                    ),
+                    _td(
+                      o.paymentMode.isNotEmpty
+                          ? '${o.paymentStatus}\n(${o.paymentMode})'
+                          : o.paymentStatus,
+                      align: pw.TextAlign.center,
+                    ),
                     _td('[   ]', align: pw.TextAlign.center),
                   ],
                 );
@@ -1359,8 +1942,8 @@ class PdfDocumentService {
         text,
         textAlign: align,
         style: pw.TextStyle(
-          color: PdfColors.white,
-          fontSize: 8,
+          color: _black,
+          fontSize: 8.2,
           fontWeight: pw.FontWeight.bold,
         ),
       ),
@@ -1378,6 +1961,7 @@ class PdfDocumentService {
         text,
         textAlign: align,
         style: pw.TextStyle(
+          color: _black,
           fontSize: 8.2,
           fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
         ),
@@ -1392,9 +1976,11 @@ class PdfDocumentService {
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
           pw.Text('$k ',
-              style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold)),
+              style: pw.TextStyle(
+                  fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: _black)),
           pw.Expanded(
-            child: pw.Text(v, style: const pw.TextStyle(fontSize: 8.5)),
+            child: pw.Text(v,
+                style: const pw.TextStyle(fontSize: 8.5, color: _black)),
           ),
         ],
       ),
@@ -1415,6 +2001,7 @@ class PdfDocumentService {
           pw.Text(
             label,
             style: pw.TextStyle(
+              color: _black,
               fontSize: fontSize,
               fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
             ),
@@ -1422,6 +2009,7 @@ class PdfDocumentService {
           pw.Text(
             value,
             style: pw.TextStyle(
+              color: _black,
               fontSize: fontSize,
               fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
             ),

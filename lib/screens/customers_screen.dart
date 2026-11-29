@@ -7,6 +7,7 @@ import '../services/app_strings.dart';
 import '../services/excel_import_service.dart';
 import '../services/firestore_service.dart';
 import '../services/lakfa_seed_data.dart';
+import '../services/pincode_service.dart';
 import '../services/ui_helpers.dart';
 import '../services/whatsapp_service.dart';
 import '../widgets/message_history_view.dart';
@@ -56,141 +57,230 @@ class _CustomersScreenState extends State<CustomersScreen> {
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final phoneCtrl = TextEditingController(text: existing?.phone ?? '');
     final addrCtrl = TextEditingController(text: existing?.address ?? '');
+    final pinCtrl = TextEditingController(text: existing?.pincode ?? '');
+    final distCtrl = TextEditingController(text: existing?.district ?? '');
+    final stateCtrl = TextEditingController(text: existing?.state ?? '');
     final notesCtrl = TextEditingController(text: existing?.notes ?? '');
+    bool lookingUpPin = false;
+
+    Future<void> lookupPin(
+        String raw, StateSetter setModalState) async {
+      final pin = raw.replaceAll(RegExp(r'[^0-9]'), '');
+      if (pin.length != 6) return;
+      setModalState(() => lookingUpPin = true);
+      final res = await PincodeService.lookup(pin);
+      if (!ctxMountedCheck(context)) return;
+      setModalState(() {
+        lookingUpPin = false;
+        if (res != null) {
+          if (res.district.isNotEmpty) distCtrl.text = res.district;
+          stateCtrl.text = res.state;
+        }
+      });
+    }
 
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (ctx) => Center(
-        heightFactor: 1,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 540),
-          child: Padding(
-            padding: EdgeInsets.only(
-              left: 16,
-              right: 16,
-              top: 16,
-              bottom: MediaQuery.of(ctx).viewInsets.bottom + 16,
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    existing == null
-                        ? s.t('add_customer')
-                        : s.t('edit_customer'),
-                    style: const TextStyle(
-                        fontSize: 17, fontWeight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: InputDecoration(
-                      labelText: s.t('customer_name'),
-                      isDense: true,
-                      border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10)),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 540),
+            child: Padding(
+              padding: EdgeInsets.only(
+                left: 16,
+                right: 16,
+                top: 16,
+                bottom: MediaQuery.of(ctx).viewInsets.bottom + 16,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      existing == null
+                          ? s.t('add_customer')
+                          : s.t('edit_customer'),
+                      style: const TextStyle(
+                          fontSize: 17, fontWeight: FontWeight.w800),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: phoneCtrl,
-                    keyboardType: TextInputType.phone,
-                    decoration: InputDecoration(
-                      labelText: s.t('whatsapp_number'),
-                      isDense: true,
-                      border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10)),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: addrCtrl,
-                    maxLines: 2,
-                    decoration: InputDecoration(
-                      labelText: s.t('delivery_address'),
-                      isDense: true,
-                      border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10)),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: notesCtrl,
-                    decoration: InputDecoration(
-                      labelText: s.t('notes'),
-                      isDense: true,
-                      border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10)),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          child: Text(s.t('cancel')),
-                        ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: InputDecoration(
+                        labelText: s.t('customer_name'),
+                        isDense: true,
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10)),
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: FilledButton(
-                          onPressed: () async {
-                            if (phoneCtrl.text.trim().isEmpty &&
-                                nameCtrl.text.trim().isEmpty) {
-                              UiHelpers.showFeedback(
-                                  ctx, s.t('enter_phone_first'),
-                                  isError: true);
-                              return;
-                            }
-                            if (existing != null) {
-                              final ok = await UiHelpers.confirmDialog(
-                                ctx,
-                                title: s.t('confirm_save'),
-                                message: s.t('save_changes_q'),
-                                confirmLabel: s.t('save'),
-                                cancelLabel: s.t('cancel'),
-                              );
-                              if (!ok) return;
-                            }
-                            final now = DateTime.now();
-                            final model = CustomerModel(
-                              id: existing?.id ?? '',
-                              name: nameCtrl.text.trim().isEmpty
-                                  ? 'Customer'
-                                  : nameCtrl.text.trim(),
-                              phone: phoneCtrl.text.trim(),
-                              address: addrCtrl.text.trim(),
-                              notes: notesCtrl.text.trim(),
-                              source: existing?.source ?? 'manual',
-                              createdAt: existing?.createdAt ?? now,
-                              updatedAt: now,
-                            );
-                            try {
-                              await widget.service.saveCustomer(model);
-                              if (ctx.mounted) Navigator.pop(ctx);
-                              if (context.mounted) {
-                                UiHelpers.showFeedback(
-                                    context, s.t('customer_saved'));
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: phoneCtrl,
+                      keyboardType: TextInputType.phone,
+                      decoration: InputDecoration(
+                        labelText: s.t('whatsapp_number'),
+                        isDense: true,
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: addrCtrl,
+                      maxLines: 2,
+                      decoration: InputDecoration(
+                        labelText: s.t('delivery_address'),
+                        isDense: true,
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: pinCtrl,
+                            keyboardType: TextInputType.number,
+                            maxLength: 6,
+                            onChanged: (v) async {
+                              final clean =
+                                  v.replaceAll(RegExp(r'[^0-9]'), '');
+                              if (clean.length == 6) {
+                                await lookupPin(clean, setModalState);
                               }
-                            } catch (_) {
-                              if (context.mounted) {
+                            },
+                            decoration: InputDecoration(
+                              labelText: s.t('pincode'),
+                              counterText: '',
+                              isDense: true,
+                              border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10)),
+                              suffixIcon: lookingUpPin
+                                  ? const Padding(
+                                      padding: EdgeInsets.all(10),
+                                      child: SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(
+                                            strokeWidth: 2),
+                                      ),
+                                    )
+                                  : IconButton(
+                                      icon: const Icon(Icons.search_rounded,
+                                          size: 17),
+                                      onPressed: () =>
+                                          lookupPin(pinCtrl.text, setModalState),
+                                    ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: distCtrl,
+                            decoration: InputDecoration(
+                              labelText: s.t('district'),
+                              isDense: true,
+                              border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10)),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: stateCtrl,
+                      decoration: InputDecoration(
+                        labelText: s.t('state_label'),
+                        isDense: true,
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: notesCtrl,
+                      decoration: InputDecoration(
+                        labelText: s.t('notes'),
+                        isDense: true,
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            child: Text(s.t('cancel')),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: FilledButton(
+                            onPressed: () async {
+                              if (phoneCtrl.text.trim().isEmpty &&
+                                  nameCtrl.text.trim().isEmpty) {
                                 UiHelpers.showFeedback(
-                                    context, s.t('action_failed'),
+                                    ctx, s.t('enter_phone_first'),
                                     isError: true);
+                                return;
                               }
-                            }
-                          },
-                          child: Text(s.t('save')),
+                              if (existing != null) {
+                                final ok = await UiHelpers.confirmDialog(
+                                  ctx,
+                                  title: s.t('confirm_save'),
+                                  message: s.t('save_changes_q'),
+                                  confirmLabel: s.t('save'),
+                                  cancelLabel: s.t('cancel'),
+                                );
+                                if (!ok) return;
+                              }
+                              final now = DateTime.now();
+                              final model = CustomerModel(
+                                id: existing?.id ?? '',
+                                name: nameCtrl.text.trim().isEmpty
+                                    ? 'Customer'
+                                    : nameCtrl.text.trim(),
+                                phone: phoneCtrl.text.trim(),
+                                address: addrCtrl.text.trim(),
+                                pincode: pinCtrl.text.trim(),
+                                district: distCtrl.text.trim(),
+                                state: stateCtrl.text.trim(),
+                                notes: notesCtrl.text.trim(),
+                                source: existing?.source ?? 'manual',
+                                createdAt: existing?.createdAt ?? now,
+                                updatedAt: now,
+                              );
+                              try {
+                                await widget.service.saveCustomer(model);
+                                if (ctx.mounted) Navigator.pop(ctx);
+                                if (context.mounted) {
+                                  UiHelpers.showFeedback(
+                                      context, s.t('customer_saved'));
+                                }
+                              } catch (_) {
+                                if (context.mounted) {
+                                  UiHelpers.showFeedback(
+                                      context, s.t('action_failed'),
+                                      isError: true);
+                                }
+                              }
+                            },
+                            child: Text(s.t('save')),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                ],
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -198,6 +288,8 @@ class _CustomersScreenState extends State<CustomersScreen> {
       ),
     );
   }
+
+  bool ctxMountedCheck(BuildContext ctx) => ctx.mounted;
 
   Future<void> _handleExcelUpload(BuildContext context, AppStrings s) async {
     try {
@@ -673,6 +765,9 @@ class _CustomersScreenState extends State<CustomersScreen> {
                   final q = _query.toLowerCase();
                   return c.name.toLowerCase().contains(q) ||
                       c.phone.contains(q) ||
+                      c.pincode.contains(q) ||
+                      c.state.toLowerCase().contains(q) ||
+                      c.district.toLowerCase().contains(q) ||
                       c.address.toLowerCase().contains(q);
                 }).toList();
 

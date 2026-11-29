@@ -7,6 +7,7 @@ import '../models/template_model.dart';
 import '../services/app_strings.dart';
 import '../services/firestore_service.dart';
 import '../services/pdf_document_service.dart';
+import '../services/pincode_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
 import '../services/whatsapp_service.dart';
@@ -142,6 +143,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
     String selectedPay = OrderModel.paymentStatuses.contains(order.paymentStatus)
         ? order.paymentStatus
         : 'Pending';
+    String selectedMode = OrderModel.paymentModes.contains(order.paymentMode)
+        ? order.paymentMode
+        : 'UPI';
     final paidCtrl = TextEditingController(
       text: order.paidAmount > 0 ? '${order.paidAmount.toInt()}' : '',
     );
@@ -185,6 +189,24 @@ class _OrdersScreenState extends State<OrdersScreen> {
                           paidCtrl.text = '0';
                         }
                       });
+                    }
+                  },
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: selectedMode,
+                  isDense: true,
+                  decoration: InputDecoration(
+                    labelText: s.t('payment_mode'),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                  items: OrderModel.paymentModes
+                      .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) {
+                      setDialogState(() => selectedMode = v);
                     }
                   },
                 ),
@@ -232,6 +254,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
           orderId: order.id,
           paymentStatus: selectedPay,
           paidAmount: paidAmt,
+          paymentMode: selectedMode,
         );
         if (mounted) {
           UiHelpers.showFeedback(context, s.t('payment_updated'));
@@ -249,6 +272,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
     final nameCtrl = TextEditingController(text: order.customerName);
     final phoneCtrl = TextEditingController(text: order.phone);
     final addrCtrl = TextEditingController(text: order.address);
+    final pinCtrl = TextEditingController(text: order.pincode);
+    final distCtrl = TextEditingController(text: order.district);
+    final supplyCtrl = TextEditingController(text: order.placeOfSupply);
+    final gstinCtrl = TextEditingController(text: order.customerGstin);
     final trackCtrl = TextEditingController(text: order.trackingId);
     final notesCtrl = TextEditingController(text: order.notes);
     String editOrderStatus = OrderModel.statuses.contains(order.status)
@@ -258,6 +285,11 @@ class _OrdersScreenState extends State<OrdersScreen> {
         OrderModel.paymentStatuses.contains(order.paymentStatus)
             ? order.paymentStatus
             : 'Pending';
+    String editPayMode = OrderModel.paymentModes.contains(order.paymentMode)
+        ? order.paymentMode
+        : 'UPI';
+    bool editInterState = order.isInterState;
+    bool lookingUpPin = false;
     final paidAmtCtrl = TextEditingController(
       text: order.paidAmount > 0 ? '${order.paidAmount.toInt()}' : '',
     );
@@ -320,6 +352,123 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 Row(
                   children: [
                     Expanded(
+                      child: TextField(
+                        controller: pinCtrl,
+                        keyboardType: TextInputType.number,
+                        maxLength: 6,
+                        onChanged: (v) async {
+                          final clean = v.replaceAll(RegExp(r'[^0-9]'), '');
+                          if (clean.length == 6) {
+                            setModalState(() => lookingUpPin = true);
+                            final res = await PincodeService.lookup(clean);
+                            if (!ctx.mounted) return;
+                            setModalState(() {
+                              lookingUpPin = false;
+                              if (res != null) {
+                                if (res.district.isNotEmpty) {
+                                  distCtrl.text = res.district;
+                                }
+                                supplyCtrl.text = res.state;
+                                final verified =
+                                    PincodeService.verifyInterStateSupply(
+                                  businessState: widget.profile.businessState,
+                                  businessStateCode:
+                                      widget.profile.businessStateCode,
+                                  businessPincode:
+                                      widget.profile.businessPincode,
+                                  customerState: supplyCtrl.text,
+                                  customerPincode: pinCtrl.text,
+                                );
+                                if (verified != null) editInterState = verified;
+                              }
+                            });
+                          }
+                        },
+                        decoration: InputDecoration(
+                          labelText: s.t('pincode'),
+                          counterText: '',
+                          isDense: true,
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                          suffixIcon: lookingUpPin
+                              ? const Padding(
+                                  padding: EdgeInsets.all(10),
+                                  child: SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2),
+                                  ),
+                                )
+                              : null,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: distCtrl,
+                        decoration: InputDecoration(
+                          labelText: s.t('district'),
+                          isDense: true,
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: supplyCtrl,
+                        onChanged: (_) {
+                          final verified = PincodeService.verifyInterStateSupply(
+                            businessState: widget.profile.businessState,
+                            businessStateCode: widget.profile.businessStateCode,
+                            businessPincode: widget.profile.businessPincode,
+                            customerState: supplyCtrl.text,
+                            customerPincode: pinCtrl.text,
+                          );
+                          if (verified != null) {
+                            setModalState(() => editInterState = verified);
+                          }
+                        },
+                        decoration: InputDecoration(
+                          labelText: s.t('place_of_supply'),
+                          isDense: true,
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: gstinCtrl,
+                        decoration: InputDecoration(
+                          labelText: s.t('customer_gstin'),
+                          isDense: true,
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: Text(s.t('inter_state_igst'),
+                      style: const TextStyle(fontSize: 12)),
+                  value: editInterState,
+                  onChanged: (v) => setModalState(() => editInterState = v),
+                ),
+                Row(
+                  children: [
+                    Expanded(
                       child: DropdownButtonFormField<String>(
                         initialValue: editOrderStatus,
                         isDense: true,
@@ -361,6 +510,24 @@ class _OrdersScreenState extends State<OrdersScreen> {
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: editPayMode,
+                  isDense: true,
+                  decoration: InputDecoration(
+                    labelText: s.t('payment_mode'),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                  items: OrderModel.paymentModes
+                      .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) {
+                      setModalState(() => editPayMode = v);
+                    }
+                  },
                 ),
                 if (editPayStatus == 'Partial') ...[
                   const SizedBox(height: 8),
@@ -432,8 +599,14 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                   : nameCtrl.text.trim(),
                               phone: phoneCtrl.text.trim(),
                               address: addrCtrl.text.trim(),
+                              pincode: pinCtrl.text.trim(),
+                              district: distCtrl.text.trim(),
+                              placeOfSupply: supplyCtrl.text.trim(),
+                              customerGstin: gstinCtrl.text.trim().toUpperCase(),
+                              isInterState: editInterState,
                               status: editOrderStatus,
                               paymentStatus: editPayStatus,
+                              paymentMode: editPayMode,
                               paidAmount: resolvedPaidAmt,
                               paidAt: editPayStatus == 'Pending'
                                   ? null
@@ -939,8 +1112,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                     ),
                                     TextSpan(
                                       text: order.isPartialPaid
-                                          ? 'Pay: Partial (${TemplateEngine.formatMoney(order.effectivePaidAmount)}/${TemplateEngine.formatMoney(order.totalAmount)})'
-                                          : 'Pay: ${order.paymentStatus}',
+                                          ? 'Pay: Partial (${TemplateEngine.formatMoney(order.effectivePaidAmount)}/${TemplateEngine.formatMoney(order.totalAmount)})${order.paymentMode.isNotEmpty ? " · ${order.paymentMode}" : ""}'
+                                          : 'Pay: ${order.paymentStatus}${order.paymentMode.isNotEmpty ? " · ${order.paymentMode}" : ""}',
                                       style: TextStyle(color: payColor),
                                     ),
                                   ],
@@ -1061,7 +1234,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                   ],
                                 ),
                               ),
-                            if (order.address.isNotEmpty) ...[
+                            if (order.address.isNotEmpty ||
+                                order.pincode.isNotEmpty ||
+                                order.placeOfSupply.isNotEmpty) ...[
                               const SizedBox(height: 6),
                               Container(
                                 width: double.infinity,
@@ -1070,8 +1245,17 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                   color: Colors.grey.shade100,
                                   borderRadius: BorderRadius.circular(8),
                                 ),
-                                child: Text('Address: ${order.address}',
-                                    style: const TextStyle(fontSize: 11.5)),
+                                child: Text(
+                                  'Address: ${[
+                                    if (order.address.isNotEmpty) order.address,
+                                    if (order.district.isNotEmpty) order.district,
+                                    if (order.placeOfSupply.isNotEmpty)
+                                      order.placeOfSupply,
+                                    if (order.pincode.isNotEmpty)
+                                      'PIN: ${order.pincode}',
+                                  ].join(', ')}',
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
                               ),
                             ],
                             if (order.notes.isNotEmpty) ...[

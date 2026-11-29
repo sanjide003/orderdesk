@@ -4,6 +4,7 @@ import '../models/business_profile.dart';
 import '../models/delivery_rules.dart';
 import '../services/app_strings.dart';
 import '../services/firestore_service.dart';
+import '../services/pincode_service.dart';
 import '../services/ui_helpers.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -33,6 +34,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late TextEditingController _phoneCtrl;
   late TextEditingController _gstinCtrl;
   late TextEditingController _bizAddressCtrl;
+  late TextEditingController _bizPincodeCtrl;
   late TextEditingController _bizStateCtrl;
   late TextEditingController _bizStateCodeCtrl;
   late TextEditingController _invoicePrefixCtrl;
@@ -52,6 +54,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late List<CustomProfileField> _customFields;
   final List<TextEditingController> _customValueCtrls = [];
   bool _saving = false;
+  bool _lookingUpBizPin = false;
 
   static const List<int> _presetColors = [
     0xFF0F766E,
@@ -71,6 +74,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _phoneCtrl = TextEditingController();
     _gstinCtrl = TextEditingController();
     _bizAddressCtrl = TextEditingController();
+    _bizPincodeCtrl = TextEditingController();
     _bizStateCtrl = TextEditingController();
     _bizStateCodeCtrl = TextEditingController();
     _invoicePrefixCtrl = TextEditingController();
@@ -95,6 +99,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _phoneCtrl.text = profile.phone;
     _gstinCtrl.text = profile.gstin;
     _bizAddressCtrl.text = profile.businessAddress;
+    _bizPincodeCtrl.text = profile.businessPincode;
     _bizStateCtrl.text = profile.businessState;
     _bizStateCodeCtrl.text = profile.businessStateCode;
     _invoicePrefixCtrl.text = profile.invoicePrefix;
@@ -129,6 +134,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _phoneCtrl.dispose();
     _gstinCtrl.dispose();
     _bizAddressCtrl.dispose();
+    _bizPincodeCtrl.dispose();
     _bizStateCtrl.dispose();
     _bizStateCodeCtrl.dispose();
     _invoicePrefixCtrl.dispose();
@@ -147,6 +153,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
       c.dispose();
     }
     super.dispose();
+  }
+
+  Future<void> _lookupBusinessPincode(String raw, AppStrings s) async {
+    final pin = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    if (pin.length != 6) return;
+    setState(() => _lookingUpBizPin = true);
+    final res = await PincodeService.lookup(pin);
+    if (!mounted) return;
+    setState(() {
+      _lookingUpBizPin = false;
+      if (res != null) {
+        _bizStateCtrl.text = res.state;
+        if (res.stateCode.isNotEmpty) {
+          _bizStateCodeCtrl.text = res.stateCode;
+        }
+      }
+    });
+    if (res == null && mounted) {
+      UiHelpers.showFeedback(context, s.t('pincode_not_found'), isError: true);
+    }
   }
 
   Future<void> _openCustomFieldDialog(AppStrings s, {int? editIndex}) async {
@@ -269,6 +295,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           phone: _phoneCtrl.text.trim(),
           gstin: _gstinCtrl.text.trim().toUpperCase(),
           businessAddress: _bizAddressCtrl.text.trim(),
+          businessPincode: _bizPincodeCtrl.text.trim(),
           businessState: _bizStateCtrl.text.trim(),
           businessStateCode: _bizStateCodeCtrl.text.trim(),
           invoicePrefix: _invoicePrefixCtrl.text.trim().isEmpty
@@ -450,14 +477,56 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     maxLines: 2),
                                 _pairFields(
                                   wide,
-                                  _field(_bizStateCtrl, s.t('business_state')),
-                                  _pairFields(
-                                    true,
-                                    _field(_bizStateCodeCtrl,
-                                        s.t('business_state_code')),
-                                    _field(_invoicePrefixCtrl,
-                                        s.t('invoice_prefix')),
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: TextField(
+                                      controller: _bizPincodeCtrl,
+                                      keyboardType: TextInputType.number,
+                                      maxLength: 6,
+                                      onChanged: (v) {
+                                        if (v.replaceAll(RegExp(r'[^0-9]'), '').length == 6) {
+                                          _lookupBusinessPincode(v, s);
+                                        }
+                                      },
+                                      decoration: InputDecoration(
+                                        labelText: s.t('business_pincode'),
+                                        counterText: '',
+                                        floatingLabelBehavior:
+                                            FloatingLabelBehavior.always,
+                                        isDense: true,
+                                        border: OutlineInputBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(10)),
+                                        suffixIcon: _lookingUpBizPin
+                                            ? const Padding(
+                                                padding: EdgeInsets.all(10),
+                                                child: SizedBox(
+                                                  width: 16,
+                                                  height: 16,
+                                                  child: CircularProgressIndicator(
+                                                      strokeWidth: 2),
+                                                ),
+                                              )
+                                            : IconButton(
+                                                tooltip: s.t('lookup_pincode'),
+                                                icon: const Icon(
+                                                    Icons.search_rounded,
+                                                    size: 18),
+                                                onPressed: () =>
+                                                    _lookupBusinessPincode(
+                                                        _bizPincodeCtrl.text, s),
+                                              ),
+                                      ),
+                                    ),
                                   ),
+                                  _field(_bizStateCtrl, s.t('business_state')),
+                                ),
+                                _pairFields(
+                                  wide,
+                                  _field(_bizStateCodeCtrl,
+                                      s.t('business_state_code')),
+                                  _field(_invoicePrefixCtrl,
+                                      s.t('invoice_prefix')),
                                 ),
                                 _field(_invoiceTermsCtrl, s.t('invoice_terms')),
                                 const Divider(height: 14),
