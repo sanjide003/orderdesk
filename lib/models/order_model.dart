@@ -7,6 +7,11 @@ class OrderItem {
   final double unitPrice;
   final double packDeliveryCharge;
   final int quantity;
+  final String hsnCode;
+  final double gstPercent;
+  final bool gstInclusive;
+  final double taxableAmount;
+  final double taxAmount;
 
   const OrderItem({
     required this.productId,
@@ -15,10 +20,43 @@ class OrderItem {
     required this.unitPrice,
     required this.packDeliveryCharge,
     required this.quantity,
+    this.hsnCode = '',
+    this.gstPercent = 0,
+    this.gstInclusive = true,
+    this.taxableAmount = 0,
+    this.taxAmount = 0,
   });
 
   double get lineSubtotal => unitPrice * quantity;
   double get lineDelivery => packDeliveryCharge * quantity;
+
+  OrderItem copyWith({
+    String? productId,
+    String? productName,
+    String? packLabel,
+    double? unitPrice,
+    double? packDeliveryCharge,
+    int? quantity,
+    String? hsnCode,
+    double? gstPercent,
+    bool? gstInclusive,
+    double? taxableAmount,
+    double? taxAmount,
+  }) {
+    return OrderItem(
+      productId: productId ?? this.productId,
+      productName: productName ?? this.productName,
+      packLabel: packLabel ?? this.packLabel,
+      unitPrice: unitPrice ?? this.unitPrice,
+      packDeliveryCharge: packDeliveryCharge ?? this.packDeliveryCharge,
+      quantity: quantity ?? this.quantity,
+      hsnCode: hsnCode ?? this.hsnCode,
+      gstPercent: gstPercent ?? this.gstPercent,
+      gstInclusive: gstInclusive ?? this.gstInclusive,
+      taxableAmount: taxableAmount ?? this.taxableAmount,
+      taxAmount: taxAmount ?? this.taxAmount,
+    );
+  }
 
   factory OrderItem.fromMap(Map<String, dynamic> map) {
     return OrderItem(
@@ -28,6 +66,11 @@ class OrderItem {
       unitPrice: ((map['unitPrice'] ?? 0) as num).toDouble(),
       packDeliveryCharge: ((map['packDeliveryCharge'] ?? 0) as num).toDouble(),
       quantity: (map['quantity'] ?? 1) as int,
+      hsnCode: (map['hsnCode'] ?? '') as String,
+      gstPercent: ((map['gstPercent'] ?? 0) as num).toDouble(),
+      gstInclusive: (map['gstInclusive'] ?? true) as bool,
+      taxableAmount: ((map['taxableAmount'] ?? 0) as num).toDouble(),
+      taxAmount: ((map['taxAmount'] ?? 0) as num).toDouble(),
     );
   }
 
@@ -38,6 +81,11 @@ class OrderItem {
         'unitPrice': unitPrice,
         'packDeliveryCharge': packDeliveryCharge,
         'quantity': quantity,
+        'hsnCode': hsnCode,
+        'gstPercent': gstPercent,
+        'gstInclusive': gstInclusive,
+        'taxableAmount': taxableAmount,
+        'taxAmount': taxAmount,
       };
 }
 
@@ -46,8 +94,14 @@ class OrderModel {
   final String customerName;
   final String phone;
   final String address;
+  final String customerGstin;
+  final String placeOfSupply;
+  final bool isInterState;
+  final String invoiceNumber;
   final List<OrderItem> items;
   final double subtotal;
+  final double taxableSubtotal;
+  final double totalTax;
   final double discountPercent;
   final double discountAmount;
   final double deliveryCharge;
@@ -84,8 +138,14 @@ class OrderModel {
     required this.customerName,
     required this.phone,
     this.address = '',
+    this.customerGstin = '',
+    this.placeOfSupply = '',
+    this.isInterState = false,
+    this.invoiceNumber = '',
     required this.items,
     required this.subtotal,
+    this.taxableSubtotal = 0,
+    this.totalTax = 0,
     this.discountPercent = 0,
     this.discountAmount = 0,
     required this.deliveryCharge,
@@ -102,6 +162,15 @@ class OrderModel {
     this.dispatchedAt,
     this.deletedAt,
   });
+
+  String get displayInvoiceNumber {
+    if (invoiceNumber.trim().isNotEmpty) return invoiceNumber.trim();
+    final cleanId = id.trim();
+    if (cleanId.isEmpty) return 'INV-NEW';
+    final shortId =
+        cleanId.length > 6 ? cleanId.substring(0, 6).toUpperCase() : cleanId.toUpperCase();
+    return 'INV-$shortId';
+  }
 
   bool get isReviewDue {
     if (reviewSent || dispatchedAt == null) return false;
@@ -134,8 +203,14 @@ class OrderModel {
     String? customerName,
     String? phone,
     String? address,
+    String? customerGstin,
+    String? placeOfSupply,
+    bool? isInterState,
+    String? invoiceNumber,
     List<OrderItem>? items,
     double? subtotal,
+    double? taxableSubtotal,
+    double? totalTax,
     double? discountPercent,
     double? discountAmount,
     double? deliveryCharge,
@@ -157,8 +232,14 @@ class OrderModel {
       customerName: customerName ?? this.customerName,
       phone: phone ?? this.phone,
       address: address ?? this.address,
+      customerGstin: customerGstin ?? this.customerGstin,
+      placeOfSupply: placeOfSupply ?? this.placeOfSupply,
+      isInterState: isInterState ?? this.isInterState,
+      invoiceNumber: invoiceNumber ?? this.invoiceNumber,
       items: items ?? this.items,
       subtotal: subtotal ?? this.subtotal,
+      taxableSubtotal: taxableSubtotal ?? this.taxableSubtotal,
+      totalTax: totalTax ?? this.totalTax,
       discountPercent: discountPercent ?? this.discountPercent,
       discountAmount: discountAmount ?? this.discountAmount,
       deliveryCharge: deliveryCharge ?? this.deliveryCharge,
@@ -263,10 +344,16 @@ class OrderModel {
       customerName: (map['customerName'] ?? '') as String,
       phone: (map['phone'] ?? '') as String,
       address: (map['address'] ?? '') as String,
+      customerGstin: (map['customerGstin'] ?? '') as String,
+      placeOfSupply: (map['placeOfSupply'] ?? '') as String,
+      isInterState: (map['isInterState'] ?? false) as bool,
+      invoiceNumber: (map['invoiceNumber'] ?? '') as String,
       items: rawItems
           .map((e) => OrderItem.fromMap(Map<String, dynamic>.from(e as Map)))
           .toList(),
       subtotal: ((map['subtotal'] ?? 0) as num).toDouble(),
+      taxableSubtotal: ((map['taxableSubtotal'] ?? 0) as num).toDouble(),
+      totalTax: ((map['totalTax'] ?? 0) as num).toDouble(),
       discountPercent: ((map['discountPercent'] ?? 0) as num).toDouble(),
       discountAmount: ((map['discountAmount'] ?? 0) as num).toDouble(),
       deliveryCharge: ((map['deliveryCharge'] ?? 0) as num).toDouble(),
@@ -291,8 +378,14 @@ class OrderModel {
         'customerName': customerName,
         'phone': phone,
         'address': address,
+        'customerGstin': customerGstin,
+        'placeOfSupply': placeOfSupply,
+        'isInterState': isInterState,
+        'invoiceNumber': invoiceNumber,
         'items': items.map((e) => e.toMap()).toList(),
         'subtotal': subtotal,
+        'taxableSubtotal': taxableSubtotal,
+        'totalTax': totalTax,
         'discountPercent': discountPercent,
         'discountAmount': discountAmount,
         'deliveryCharge': deliveryCharge,

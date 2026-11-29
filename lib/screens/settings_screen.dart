@@ -28,8 +28,15 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   late TextEditingController _brandCtrl;
+  late TextEditingController _legalNameCtrl;
   late TextEditingController _taglineCtrl;
   late TextEditingController _phoneCtrl;
+  late TextEditingController _gstinCtrl;
+  late TextEditingController _bizAddressCtrl;
+  late TextEditingController _bizStateCtrl;
+  late TextEditingController _bizStateCodeCtrl;
+  late TextEditingController _invoicePrefixCtrl;
+  late TextEditingController _invoiceTermsCtrl;
   late TextEditingController _websiteCtrl;
   late TextEditingController _instaCtrl;
   late TextEditingController _instaUrlCtrl;
@@ -59,8 +66,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     _brandCtrl = TextEditingController();
+    _legalNameCtrl = TextEditingController();
     _taglineCtrl = TextEditingController();
     _phoneCtrl = TextEditingController();
+    _gstinCtrl = TextEditingController();
+    _bizAddressCtrl = TextEditingController();
+    _bizStateCtrl = TextEditingController();
+    _bizStateCodeCtrl = TextEditingController();
+    _invoicePrefixCtrl = TextEditingController();
+    _invoiceTermsCtrl = TextEditingController();
     _websiteCtrl = TextEditingController();
     _instaCtrl = TextEditingController();
     _instaUrlCtrl = TextEditingController();
@@ -76,8 +90,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   void _applyFromData(BusinessProfile profile, DeliveryRules rules) {
     _brandCtrl.text = profile.brandName;
+    _legalNameCtrl.text = profile.legalName;
     _taglineCtrl.text = profile.tagline;
     _phoneCtrl.text = profile.phone;
+    _gstinCtrl.text = profile.gstin;
+    _bizAddressCtrl.text = profile.businessAddress;
+    _bizStateCtrl.text = profile.businessState;
+    _bizStateCodeCtrl.text = profile.businessStateCode;
+    _invoicePrefixCtrl.text = profile.invoicePrefix;
+    _invoiceTermsCtrl.text = profile.invoiceTerms;
     _websiteCtrl.text = profile.website;
     _instaCtrl.text = profile.instagramHandle;
     _instaUrlCtrl.text = profile.instagramUrl;
@@ -103,8 +124,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void dispose() {
     _brandCtrl.dispose();
+    _legalNameCtrl.dispose();
     _taglineCtrl.dispose();
     _phoneCtrl.dispose();
+    _gstinCtrl.dispose();
+    _bizAddressCtrl.dispose();
+    _bizStateCtrl.dispose();
+    _bizStateCodeCtrl.dispose();
+    _invoicePrefixCtrl.dispose();
+    _invoiceTermsCtrl.dispose();
     _websiteCtrl.dispose();
     _instaCtrl.dispose();
     _instaUrlCtrl.dispose();
@@ -236,8 +264,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await widget.service.saveBusinessProfile(
         latestProfile.copyWith(
           brandName: _brandCtrl.text.trim(),
+          legalName: _legalNameCtrl.text.trim(),
           tagline: _taglineCtrl.text.trim(),
           phone: _phoneCtrl.text.trim(),
+          gstin: _gstinCtrl.text.trim().toUpperCase(),
+          businessAddress: _bizAddressCtrl.text.trim(),
+          businessState: _bizStateCtrl.text.trim(),
+          businessStateCode: _bizStateCodeCtrl.text.trim(),
+          invoicePrefix: _invoicePrefixCtrl.text.trim().isEmpty
+              ? 'INV-'
+              : _invoicePrefixCtrl.text.trim(),
+          invoiceTerms: _invoiceTermsCtrl.text.trim(),
           website: _websiteCtrl.text.trim(),
           instagramHandle: _instaCtrl.text.trim(),
           instagramUrl: _instaUrlCtrl.text.trim(),
@@ -272,12 +309,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _field(TextEditingController ctrl, String label,
-      {TextInputType? type}) {
+      {TextInputType? type, int maxLines = 1}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: TextField(
         controller: ctrl,
         keyboardType: type,
+        maxLines: maxLines,
         decoration: InputDecoration(
           labelText: label,
           floatingLabelBehavior: FloatingLabelBehavior.always,
@@ -401,6 +439,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                       type: TextInputType.phone),
                                 ),
                                 _field(_taglineCtrl, s.t('tagline')),
+                                const Divider(height: 14),
+                                _sectionSubhead(s.t('profile_group_gst')),
+                                _pairFields(
+                                  wide,
+                                  _field(_legalNameCtrl, s.t('legal_name')),
+                                  _field(_gstinCtrl, s.t('gstin_label')),
+                                ),
+                                _field(_bizAddressCtrl, s.t('business_address'),
+                                    maxLines: 2),
+                                _pairFields(
+                                  wide,
+                                  _field(_bizStateCtrl, s.t('business_state')),
+                                  _pairFields(
+                                    true,
+                                    _field(_bizStateCodeCtrl,
+                                        s.t('business_state_code')),
+                                    _field(_invoicePrefixCtrl,
+                                        s.t('invoice_prefix')),
+                                  ),
+                                ),
+                                _field(_invoiceTermsCtrl, s.t('invoice_terms')),
                                 const Divider(height: 14),
                                 _sectionSubhead(
                                     s.t('profile_group_shipping_payment')),

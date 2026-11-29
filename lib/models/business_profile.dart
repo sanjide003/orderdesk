@@ -35,8 +35,15 @@ class CustomProfileField {
 
 class BusinessProfile {
   final String brandName;
+  final String legalName;
   final String tagline;
   final String phone;
+  final String businessAddress;
+  final String businessState;
+  final String businessStateCode;
+  final String gstin;
+  final String invoicePrefix;
+  final String invoiceTerms;
   final String website;
   final String instagramHandle;
   final String instagramUrl;
@@ -50,8 +57,15 @@ class BusinessProfile {
 
   const BusinessProfile({
     required this.brandName,
+    this.legalName = '',
     required this.tagline,
     required this.phone,
+    this.businessAddress = '',
+    this.businessState = '',
+    this.businessStateCode = '',
+    this.gstin = '',
+    this.invoicePrefix = 'INV-',
+    this.invoiceTerms = 'Thank you for your business!',
     required this.website,
     required this.instagramHandle,
     required this.instagramUrl,
@@ -68,27 +82,44 @@ class BusinessProfile {
     final rawCustom = (map['customFields'] as List<dynamic>? ?? []);
     return BusinessProfile(
       brandName: (map['brandName'] ?? 'OrderDesk') as String,
+      legalName: (map['legalName'] ?? '') as String,
       tagline: (map['tagline'] ?? '') as String,
       phone: (map['phone'] ?? '') as String,
+      businessAddress: (map['businessAddress'] ?? '') as String,
+      businessState: (map['businessState'] ?? '') as String,
+      businessStateCode: (map['businessStateCode'] ?? '') as String,
+      gstin: (map['gstin'] ?? '') as String,
+      invoicePrefix: (map['invoicePrefix'] ?? 'INV-') as String,
+      invoiceTerms:
+          (map['invoiceTerms'] ?? 'Thank you for your business!') as String,
       website: (map['website'] ?? '') as String,
       instagramHandle: (map['instagramHandle'] ?? '') as String,
       instagramUrl: (map['instagramUrl'] ?? '') as String,
       reviewUrl: (map['reviewUrl'] ?? '') as String,
       courierName: (map['courierName'] ?? 'DTDC Courier') as String,
       trackingUrl: (map['trackingUrl'] ?? '') as String,
-      paymentBankLabel: (map['paymentBankLabel'] ?? 'UPI / Bank QR Code') as String,
+      paymentBankLabel:
+          (map['paymentBankLabel'] ?? 'UPI / Bank QR Code') as String,
       appLanguage: (map['appLanguage'] ?? 'en') as String,
       primaryColorHex: (map['primaryColorHex'] ?? 0xFF0F766E) as int,
       customFields: rawCustom
-          .map((e) => CustomProfileField.fromMap(Map<String, dynamic>.from(e as Map)))
+          .map((e) =>
+              CustomProfileField.fromMap(Map<String, dynamic>.from(e as Map)))
           .toList(),
     );
   }
 
   Map<String, dynamic> toMap() => {
         'brandName': brandName,
+        'legalName': legalName,
         'tagline': tagline,
         'phone': phone,
+        'businessAddress': businessAddress,
+        'businessState': businessState,
+        'businessStateCode': businessStateCode,
+        'gstin': gstin,
+        'invoicePrefix': invoicePrefix,
+        'invoiceTerms': invoiceTerms,
         'website': website,
         'instagramHandle': instagramHandle,
         'instagramUrl': instagramUrl,
@@ -103,8 +134,15 @@ class BusinessProfile {
 
   BusinessProfile copyWith({
     String? brandName,
+    String? legalName,
     String? tagline,
     String? phone,
+    String? businessAddress,
+    String? businessState,
+    String? businessStateCode,
+    String? gstin,
+    String? invoicePrefix,
+    String? invoiceTerms,
     String? website,
     String? instagramHandle,
     String? instagramUrl,
@@ -118,8 +156,15 @@ class BusinessProfile {
   }) {
     return BusinessProfile(
       brandName: brandName ?? this.brandName,
+      legalName: legalName ?? this.legalName,
       tagline: tagline ?? this.tagline,
       phone: phone ?? this.phone,
+      businessAddress: businessAddress ?? this.businessAddress,
+      businessState: businessState ?? this.businessState,
+      businessStateCode: businessStateCode ?? this.businessStateCode,
+      gstin: gstin ?? this.gstin,
+      invoicePrefix: invoicePrefix ?? this.invoicePrefix,
+      invoiceTerms: invoiceTerms ?? this.invoiceTerms,
       website: website ?? this.website,
       instagramHandle: instagramHandle ?? this.instagramHandle,
       instagramUrl: instagramUrl ?? this.instagramUrl,

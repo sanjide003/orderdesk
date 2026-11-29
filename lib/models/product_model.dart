@@ -35,6 +35,9 @@ class ProductModel {
   final String name;
   final String origin;
   final bool active;
+  final String hsnCode;
+  final double gstPercent;
+  final bool gstInclusive;
   final List<ProductPack> packs;
   final List<String> highlights;
   final String posterCaptionMl;
@@ -48,6 +51,9 @@ class ProductModel {
     required this.name,
     this.origin = '',
     this.active = true,
+    this.hsnCode = '',
+    this.gstPercent = 0,
+    this.gstInclusive = true,
     required this.packs,
     this.highlights = const [],
     this.posterCaptionMl = '',
@@ -62,6 +68,9 @@ class ProductModel {
     String? name,
     String? origin,
     bool? active,
+    String? hsnCode,
+    double? gstPercent,
+    bool? gstInclusive,
     List<ProductPack>? packs,
     List<String>? highlights,
     String? posterCaptionMl,
@@ -75,6 +84,9 @@ class ProductModel {
       name: name ?? this.name,
       origin: origin ?? this.origin,
       active: active ?? this.active,
+      hsnCode: hsnCode ?? this.hsnCode,
+      gstPercent: gstPercent ?? this.gstPercent,
+      gstInclusive: gstInclusive ?? this.gstInclusive,
       packs: packs ?? this.packs,
       highlights: highlights ?? this.highlights,
       posterCaptionMl: posterCaptionMl ?? this.posterCaptionMl,
@@ -101,6 +113,9 @@ class ProductModel {
       name: (map['name'] ?? '') as String,
       origin: (map['origin'] ?? '') as String,
       active: (map['active'] ?? true) as bool,
+      hsnCode: (map['hsnCode'] ?? '') as String,
+      gstPercent: ((map['gstPercent'] ?? 0) as num).toDouble(),
+      gstInclusive: (map['gstInclusive'] ?? true) as bool,
       packs: rawPacks
           .map((e) => ProductPack.fromMap(Map<String, dynamic>.from(e as Map)))
           .toList(),
@@ -117,6 +132,9 @@ class ProductModel {
         'name': name,
         'origin': origin,
         'active': active,
+        'hsnCode': hsnCode,
+        'gstPercent': gstPercent,
+        'gstInclusive': gstInclusive,
         'packs': packs.map((e) => e.toMap()).toList(),
         'highlights': highlights,
         'posterCaptionMl': posterCaptionMl,

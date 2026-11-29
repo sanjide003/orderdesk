@@ -14,6 +14,7 @@ class DashboardScreen extends StatefulWidget {
   final List<OrderModel> orders;
   final AppStrings s;
   final void Function(int tabIndex) onNavigateTab;
+  final VoidCallback onOpenBills;
   final VoidCallback onOpenProducts;
   final VoidCallback onOpenCustomers;
   final VoidCallback onOpenBulkWhatsApp;
@@ -27,6 +28,7 @@ class DashboardScreen extends StatefulWidget {
     required this.orders,
     required this.s,
     required this.onNavigateTab,
+    required this.onOpenBills,
     required this.onOpenProducts,
     required this.onOpenCustomers,
     required this.onOpenBulkWhatsApp,
@@ -460,6 +462,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   color: Colors.blue.shade700,
                   title: s.t('tile_orders'),
                   onTap: () => widget.onNavigateTab(3),
+                ),
+                _ModuleTile(
+                  icon: Icons.picture_as_pdf_rounded,
+                  color: const Color(0xFFEA580C),
+                  title: s.t('tile_bills_print'),
+                  onTap: widget.onOpenBills,
                 ),
                 _ModuleTile(
                   icon: Icons.inventory_2_rounded,

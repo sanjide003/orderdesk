@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import '../models/business_profile.dart';
 import '../models/customer_model.dart';
 import '../models/delivery_rules.dart';
@@ -40,6 +41,8 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   final _phoneCtrl = TextEditingController();
   final _nameCtrl = TextEditingController();
   final _addressCtrl = TextEditingController();
+  final _customerGstinCtrl = TextEditingController();
+  final _placeOfSupplyCtrl = TextEditingController();
   final _manualDeliveryCtrl = TextEditingController();
   final _discountPercentCtrl = TextEditingController();
   final _discountFlatCtrl = TextEditingController();
@@ -48,6 +51,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   String _payLang = 'ml';
   String _paymentStatus = 'Pending';
   String _orderStatus = 'New Inquiry';
+  bool _isInterState = false;
 
   @override
   void initState() {
@@ -76,6 +80,8 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
     _phoneCtrl.dispose();
     _nameCtrl.dispose();
     _addressCtrl.dispose();
+    _customerGstinCtrl.dispose();
+    _placeOfSupplyCtrl.dispose();
     _manualDeliveryCtrl.dispose();
     _discountPercentCtrl.dispose();
     _discountFlatCtrl.dispose();
@@ -97,6 +103,9 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
             unitPrice: pack.price,
             packDeliveryCharge: pack.deliveryCharge,
             quantity: qty,
+            hsnCode: product.hsnCode,
+            gstPercent: product.gstPercent,
+            gstInclusive: product.gstInclusive,
           ));
         }
       }
@@ -109,6 +118,8 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       _phoneCtrl.clear();
       _nameCtrl.clear();
       _addressCtrl.clear();
+      _customerGstinCtrl.clear();
+      _placeOfSupplyCtrl.clear();
       _manualDeliveryCtrl.clear();
       _discountPercentCtrl.clear();
       _discountFlatCtrl.clear();
@@ -116,6 +127,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       _cartQty.clear();
       _paymentStatus = 'Pending';
       _orderStatus = 'New Inquiry';
+      _isInterState = false;
     });
   }
 
@@ -216,15 +228,26 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
         ? 'Address Received'
         : _orderStatus;
     final now = DateTime.now();
+    final prefix = widget.profile.invoicePrefix.trim().isEmpty
+        ? 'INV-'
+        : widget.profile.invoicePrefix.trim();
+    final invNo = '$prefix${DateFormat('yyMMdd-HHmm').format(now)}';
+    final resolvedCustomerName = _nameCtrl.text.trim().isEmpty
+        ? 'Customer'
+        : _nameCtrl.text.trim();
     final order = OrderModel(
       id: '',
-      customerName: _nameCtrl.text.trim().isEmpty
-          ? 'Customer'
-          : _nameCtrl.text.trim(),
+      customerName: resolvedCustomerName,
       phone: _phoneCtrl.text.trim(),
       address: _addressCtrl.text.trim(),
-      items: items,
+      customerGstin: _customerGstinCtrl.text.trim().toUpperCase(),
+      placeOfSupply: _placeOfSupplyCtrl.text.trim(),
+      isInterState: _isInterState,
+      invoiceNumber: invNo,
+      items: calc.resolvedItems.isNotEmpty ? calc.resolvedItems : items,
       subtotal: calc.subtotal,
+      taxableSubtotal: calc.taxableTotal,
+      totalTax: calc.taxTotal,
       discountPercent: calc.discountPercent,
       discountAmount: calc.discountAmount,
       deliveryCharge: calc.deliveryCharge,
@@ -249,10 +272,12 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
           templateBody: payTpl.bodyForLang(_payLang),
           profile: widget.profile,
           products: widget.products,
-          orderItems: items,
+          orderItems: order.items,
           subtotal: calc.subtotal,
           discountAmount: calc.discountAmount,
           discountPercent: calc.discountPercent,
+          taxAmount: calc.taxTotal,
+          exclusiveTaxAdded: calc.exclusiveTaxAdded,
           deliveryCharge: calc.deliveryCharge,
           totalAmount: calc.total,
           paidAmount: resolvedPaidAmt,
@@ -260,6 +285,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
           customerName: order.customerName,
           customerPhone: order.phone,
           customerAddress: order.address,
+          invoiceNumber: invNo,
           packSummary: order.itemsSummary,
           includeOrderBillHeader: true,
         );
@@ -392,6 +418,42 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                   border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(10)),
                 ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _customerGstinCtrl,
+                      decoration: InputDecoration(
+                        labelText: s.t('customer_gstin'),
+                        isDense: true,
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _placeOfSupplyCtrl,
+                      decoration: InputDecoration(
+                        labelText: s.t('place_of_supply'),
+                        isDense: true,
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: Text(s.t('inter_state_igst'),
+                    style: const TextStyle(fontSize: 12)),
+                value: _isInterState,
+                onChanged: (v) => setState(() => _isInterState = v),
               ),
             ],
           ),
@@ -606,6 +668,18 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                         fontWeight: FontWeight.w700,
                         color: Color(0xFF0F766E),
                         fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                  if (calc.taxTotal > 0) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      '${s.t("taxable_value")}: ${TemplateEngine.formatMoney(calc.taxableTotal)}  ·  ${s.t("gst_amount_label")} (${calc.exclusiveTaxAdded > 0 ? "+" : "Incl."}): ${TemplateEngine.formatMoney(calc.taxTotal)}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.grey.shade700,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ],

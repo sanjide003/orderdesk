@@ -13,6 +13,7 @@ import '../services/firestore_service.dart';
 import '../services/lakfa_seed_data.dart';
 import '../services/ui_helpers.dart';
 import '../widgets/update_dialog.dart';
+import 'bills_screen.dart';
 import 'bin_screen.dart';
 import 'bulk_whatsapp_screen.dart';
 import 'customers_screen.dart';
@@ -173,8 +174,13 @@ class _HomeShellState extends State<HomeShell> {
                                     });
                                   }
 
+                                  final isMobileShellTab =
+                                      _tabIndex <= 3 || _tabIndex == 10;
                                   final mobileTab =
-                                      _tabIndex > 3 ? 0 : _tabIndex;
+                                      isMobileShellTab ? _tabIndex : 0;
+                                  final mobileNavIndex = _tabIndex == 10
+                                      ? 4
+                                      : (mobileTab <= 3 ? mobileTab : 0);
                                   final activeTab =
                                       isDesktop ? _tabIndex : mobileTab;
                                   final canExitNow = _tabHistory.isEmpty &&
@@ -191,7 +197,9 @@ class _HomeShellState extends State<HomeShell> {
                                       setState(() {
                                         _lastBackPressedAt = null;
                                         var prev = _tabHistory.removeLast();
-                                        if (!isDesktop && prev > 3) {
+                                        if (!isDesktop &&
+                                            prev > 3 &&
+                                            prev != 10) {
                                           prev = 0;
                                         }
                                         _tabIndex = prev;
@@ -343,6 +351,7 @@ class _HomeShellState extends State<HomeShell> {
                                       orders: orders,
                                       s: s,
                                       onNavigateTab: selectTab,
+                                      onOpenBills: () => selectTab(10),
                                       onOpenProducts: openProducts,
                                       onOpenCustomers: openCustomers,
                                       onOpenBulkWhatsApp: openBulkWhatsApp,
@@ -449,6 +458,14 @@ class _HomeShellState extends State<HomeShell> {
                                       s: s,
                                       embedded: true,
                                     ),
+                                    BillsScreen(
+                                      service: _service,
+                                      profile: profile,
+                                      products: products,
+                                      orders: orders,
+                                      s: s,
+                                      embedded: true,
+                                    ),
                                   ];
 
                                   final navItems = [
@@ -478,6 +495,13 @@ class _HomeShellState extends State<HomeShell> {
                                       icon: Icons.receipt_long_outlined,
                                       selectedIcon: Icons.receipt_long_rounded,
                                       label: s.t('tile_orders'),
+                                    ),
+                                    _SidebarItem(
+                                      index: 10,
+                                      icon: Icons.picture_as_pdf_outlined,
+                                      selectedIcon:
+                                          Icons.picture_as_pdf_rounded,
+                                      label: s.t('tile_bills_print'),
                                     ),
                                     _SidebarItem(
                                       index: 4,
@@ -1012,11 +1036,12 @@ class _HomeShellState extends State<HomeShell> {
                                     body: allPages[mobileTab],
                                     bottomNavigationBar: NavigationBar(
                                       height: 60,
-                                      selectedIndex: mobileTab,
+                                      selectedIndex: mobileNavIndex,
                                       labelBehavior:
                                           NavigationDestinationLabelBehavior
                                               .alwaysShow,
-                                      onDestinationSelected: selectTab,
+                                      onDestinationSelected: (navIdx) =>
+                                          selectTab(navIdx == 4 ? 10 : navIdx),
                                       destinations: [
                                         NavigationDestination(
                                           icon: const Icon(
@@ -1055,6 +1080,15 @@ class _HomeShellState extends State<HomeShell> {
                                               Icons.receipt_long,
                                               size: 21),
                                           label: s.t('nav_orders'),
+                                        ),
+                                        NavigationDestination(
+                                          icon: const Icon(
+                                              Icons.picture_as_pdf_outlined,
+                                              size: 21),
+                                          selectedIcon: const Icon(
+                                              Icons.picture_as_pdf_rounded,
+                                              size: 21),
+                                          label: s.t('nav_bills'),
                                         ),
                                       ],
                                     ),

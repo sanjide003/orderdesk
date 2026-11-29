@@ -39,6 +39,9 @@ class LakfaSeedData {
       name: 'Lakfa Tuna Pickle',
       origin: 'Made in Chetlat Island, Lakshadweep',
       active: true,
+      hsnCode: '2103',
+      gstPercent: 5,
+      gstInclusive: true,
       packs: [
         ProductPack(
           label: '350g',
@@ -137,17 +140,20 @@ class LakfaSeedData {
       order: 5,
       title: 'Payment Details & Total',
       stage: 'payment',
-      bodyMl: '{{order_bill}}\n\n'
+      bodyMl: '👋 നമസ്കാരം *{{customer_name}}*,\n\n'
+          '{{order_bill}}\n\n'
           '*Payment Details*\n'
           'മുകളിൽ നൽകിയിരിക്കുന്ന {{payment_bank}} സ്കാൻ ചെയ്ത് പേയ്മെന്റ് ചെയ്യുക.\n\n'
           'പേയ്മെന്റ് പൂർത്തിയാക്കിയ ശേഷം Payment Screenshot ഈ ചാറ്റിൽ അയച്ചുതരുക. നന്ദി.\n\n'
           '*{{brand_name}}*\n`{{tagline}}`',
-      bodyEn: '{{order_bill}}\n\n'
+      bodyEn: '👋 Hello *{{customer_name}}*,\n\n'
+          '{{order_bill}}\n\n'
           '*Payment Details*\n'
           'Please scan the {{payment_bank}} shared above to complete your payment.\n\n'
           'Please share the payment screenshot in this chat after paying. Thank you!\n\n'
           '*{{brand_name}}*\n`{{tagline}}`',
-      bodyManglish: '{{order_bill}}\n\n'
+      bodyManglish: '👋 Namaskaram *{{customer_name}}*,\n\n'
+          '{{order_bill}}\n\n'
           '*Payment Details*\n'
           'Mukalil nalkiyirikkunna {{payment_bank}} scan cheythu payment cheyyuka.\n\n'
           'Payment kazhinjal dayavayi Payment Screenshot ee chat-il ayachutharuka. Nandi!\n\n'

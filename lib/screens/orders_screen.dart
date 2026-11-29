@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../models/business_profile.dart';
 import '../models/order_model.dart';
@@ -5,6 +6,7 @@ import '../models/product_model.dart';
 import '../models/template_model.dart';
 import '../services/app_strings.dart';
 import '../services/firestore_service.dart';
+import '../services/pdf_document_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
 import '../services/whatsapp_service.dart';
@@ -496,6 +498,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
       subtotal: order.subtotal,
       discountAmount: order.discountAmount,
       discountPercent: order.discountPercent,
+      taxAmount: order.totalTax,
       deliveryCharge: order.deliveryCharge,
       totalAmount: order.totalAmount,
       paidAmount: order.effectivePaidAmount,
@@ -503,9 +506,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
       customerName: order.customerName,
       customerPhone: order.phone,
       customerAddress: order.address,
+      invoiceNumber: order.displayInvoiceNumber,
       packSummary: order.itemsSummary,
       trackingId: trackingIdOverride ?? order.trackingId,
-      includeOrderBillHeader: stage == 'payment' && order.items.isNotEmpty,
+      includeOrderBillHeader: stage == 'payment',
     );
     await WhatsAppService.openDirectChat(
       phone: order.phone,
@@ -520,6 +524,56 @@ class _OrdersScreenState extends State<OrdersScreen> {
         mode: 'order_stage',
       ),
     );
+  }
+
+  Future<void> _openOrderPdfChooser({
+    required String title,
+    required String filename,
+    required Future<Uint8List> Function() buildBytes,
+  }) async {
+    final s = widget.s;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(title,
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: () => Navigator.pop(ctx, 'download'),
+                icon: const Icon(Icons.download_rounded, size: 18),
+                label: Text(s.t('download_pdf')),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.pop(ctx, 'print'),
+                icon: const Icon(Icons.print_rounded, size: 18),
+                label: Text(s.t('print_preview_a4')),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (action == null) return;
+    try {
+      final bytes = await buildBytes();
+      if (action == 'download') {
+        await PdfDocumentService.downloadOrSharePdf(bytes, filename);
+      } else {
+        await PdfDocumentService.printOrPreviewA4(bytes, filename);
+      }
+    } catch (_) {
+      if (mounted) {
+        UiHelpers.showFeedback(context, s.t('action_failed'), isError: true);
+      }
+    }
   }
 
   Future<void> _quickSendPayment(OrderModel order) async {
@@ -1114,6 +1168,64 @@ class _OrdersScreenState extends State<OrdersScreen> {
                               ),
                               const SizedBox(height: 6),
                             ],
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                    onPressed: () => _openOrderPdfChooser(
+                                      title:
+                                          '${s.t("gst_invoice_pdf")} (${order.displayInvoiceNumber})',
+                                      filename:
+                                          '${order.displayInvoiceNumber}_invoice.pdf',
+                                      buildBytes: () => PdfDocumentService
+                                          .buildGstTaxInvoicesPdf(
+                                        orders: [order],
+                                        profile: widget.profile,
+                                        products: widget.products,
+                                      ),
+                                    ),
+                                    icon: const Icon(
+                                        Icons.picture_as_pdf_outlined,
+                                        size: 14),
+                                    label: Text(s.t('gst_invoice_pdf'),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 11)),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                    onPressed: () => _openOrderPdfChooser(
+                                      title:
+                                          '${s.t("packing_slip_pdf")} (${order.displayInvoiceNumber})',
+                                      filename:
+                                          '${order.displayInvoiceNumber}_packing_slip.pdf',
+                                      buildBytes: () => PdfDocumentService
+                                          .buildPackingSlipsPdf(
+                                        orders: [order],
+                                        profile: widget.profile,
+                                        twoPerPage: false,
+                                      ),
+                                    ),
+                                    icon: const Icon(
+                                        Icons.local_shipping_outlined,
+                                        size: 14),
+                                    label: Text(s.t('packing_slip_pdf'),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 11)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
                             Row(
                               children: [
                                 Expanded(

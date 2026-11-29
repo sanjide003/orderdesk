@@ -142,11 +142,20 @@ class ProductsScreen extends StatelessWidget {
       BuildContext context, AppStrings s, [ProductModel? existing]) async {
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final originCtrl = TextEditingController(text: existing?.origin ?? '');
+    final hsnCtrl = TextEditingController(text: existing?.hsnCode ?? '');
+    final gstCtrl = TextEditingController(
+      text: existing != null && existing.gstPercent > 0
+          ? (existing.gstPercent == existing.gstPercent.roundToDouble()
+              ? '${existing.gstPercent.toInt()}'
+              : '${existing.gstPercent}')
+          : '0',
+    );
     final highlightsCtrl =
         TextEditingController(text: existing?.highlights.join('\n') ?? '');
     final packs = List<ProductPack>.from(existing?.packs ??
         [const ProductPack(label: '500g', price: 500, deliveryCharge: 50)]);
     bool active = existing?.active ?? true;
+    bool gstInclusive = existing?.gstInclusive ?? true;
 
     await showModalBottomSheet(
       context: context,
@@ -175,19 +184,93 @@ class ProductsScreen extends StatelessWidget {
                   controller: nameCtrl,
                   decoration: InputDecoration(
                     labelText: s.t('product_name'),
+                    floatingLabelBehavior: FloatingLabelBehavior.always,
                     isDense: true,
                     border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(10)),
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 TextField(
                   controller: originCtrl,
                   decoration: InputDecoration(
                     labelText: s.t('origin_subtitle'),
+                    floatingLabelBehavior: FloatingLabelBehavior.always,
                     isDense: true,
                     border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(s.t('gst_settings'),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w700, fontSize: 13)),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: hsnCtrl,
+                        decoration: InputDecoration(
+                          labelText: s.t('hsn_code'),
+                          hintText: '2103',
+                          floatingLabelBehavior: FloatingLabelBehavior.always,
+                          isDense: true,
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: gstCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: InputDecoration(
+                          labelText: s.t('gst_percent'),
+                          suffixText: '%',
+                          floatingLabelBehavior: FloatingLabelBehavior.always,
+                          isDense: true,
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  children: [0, 5, 12, 18, 28].map((rate) {
+                    return ActionChip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text('$rate%', style: const TextStyle(fontSize: 11)),
+                      onPressed: () =>
+                          setModalState(() => gstCtrl.text = '$rate'),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 6),
+                SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<bool>(
+                    style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                    segments: [
+                      ButtonSegment(
+                        value: true,
+                        label: Text(s.t('gst_inclusive'),
+                            style: const TextStyle(fontSize: 11)),
+                      ),
+                      ButtonSegment(
+                        value: false,
+                        label: Text(s.t('gst_exclusive'),
+                            style: const TextStyle(fontSize: 11)),
+                      ),
+                    ],
+                    selected: {gstInclusive},
+                    onSelectionChanged: (set) =>
+                        setModalState(() => gstInclusive = set.first),
                   ),
                 ),
                 SwitchListTile(
@@ -311,6 +394,9 @@ class ProductsScreen extends StatelessWidget {
                             name: nameCtrl.text.trim(),
                             origin: originCtrl.text.trim(),
                             active: active,
+                            hsnCode: hsnCtrl.text.trim(),
+                            gstPercent: double.tryParse(gstCtrl.text.trim()) ?? 0,
+                            gstInclusive: gstInclusive,
                             packs: packs,
                             highlights: highlightsCtrl.text
                                 .split('\n')
@@ -396,6 +482,15 @@ class ProductsScreen extends StatelessWidget {
                                         style: TextStyle(
                                             fontSize: 11,
                                             color: Colors.grey.shade600)),
+                                  if (p.gstPercent > 0 || p.hsnCode.isNotEmpty)
+                                    Text(
+                                      'GST ${p.gstPercent == p.gstPercent.roundToDouble() ? p.gstPercent.toInt() : p.gstPercent}% (${p.gstInclusive ? "Incl." : "Excl."})${p.hsnCode.isNotEmpty ? " · HSN ${p.hsnCode}" : ""}',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: primary,
+                                      ),
+                                    ),
                                 ],
                               ),
                             ),

@@ -41,12 +41,18 @@ class TemplateEngine {
     required double subtotal,
     double discountAmount = 0,
     double discountPercent = 0,
+    double taxAmount = 0,
+    double exclusiveTaxAdded = 0,
     required double deliveryCharge,
     required double totalAmount,
+    String customerName = '',
     String packSummary = '',
   }) {
     final buffer = StringBuffer();
     buffer.writeln('*Order Summary*');
+    if (customerName.trim().isNotEmpty) {
+      buffer.writeln('• *Customer:* ${customerName.trim()}');
+    }
     if (items.isNotEmpty) {
       buffer.writeln(buildOrderItemsText(items));
     } else if (packSummary.trim().isNotEmpty) {
@@ -54,9 +60,16 @@ class TemplateEngine {
     }
     buffer.writeln();
     buffer.writeln('• Product Total: ${formatMoney(subtotal)}');
-    buffer.writeln(
-      '• Discount: ${formatDiscount(discountAmount, discountPercent: discountPercent)}',
-    );
+    if (discountAmount > 0) {
+      buffer.writeln(
+        '• Discount: ${formatDiscount(discountAmount, discountPercent: discountPercent)}',
+      );
+    }
+    if (exclusiveTaxAdded > 0) {
+      buffer.writeln('• GST (Extra): ${formatMoney(exclusiveTaxAdded)}');
+    } else if (taxAmount > 0) {
+      buffer.writeln('• GST (Incl.): ${formatMoney(taxAmount)}');
+    }
     final deliveryLine =
         deliveryCharge <= 0 ? '*Free Delivery*' : formatMoney(deliveryCharge);
     buffer.writeln('• Delivery Charge: $deliveryLine');
@@ -106,6 +119,8 @@ class TemplateEngine {
     double subtotal = 0,
     double discountAmount = 0,
     double discountPercent = 0,
+    double taxAmount = 0,
+    double exclusiveTaxAdded = 0,
     double deliveryCharge = 0,
     double totalAmount = 0,
     double paidAmount = 0,
@@ -113,6 +128,7 @@ class TemplateEngine {
     String customerName = '',
     String customerPhone = '',
     String customerAddress = '',
+    String invoiceNumber = '',
     String packSummary = '',
     String trackingId = 'RXXXXXXXXXX',
     bool includeOrderBillHeader = false,
@@ -126,13 +142,17 @@ class TemplateEngine {
         : (packSummary.isNotEmpty
             ? '• $packSummary'
             : (activeProd?.name ?? 'Order'));
+    final cleanCustomerName = customerName.trim();
     final billBlock = buildOrderBillBlock(
       items: orderItems,
       subtotal: subtotal,
       discountAmount: discountAmount,
       discountPercent: discountPercent,
+      taxAmount: taxAmount,
+      exclusiveTaxAdded: exclusiveTaxAdded,
       deliveryCharge: deliveryCharge,
       totalAmount: totalAmount,
+      customerName: cleanCustomerName,
       packSummary: packSummary,
     );
     final discountLine = formatDiscount(
@@ -144,6 +164,8 @@ class TemplateEngine {
       '{{brand_name}}': profile.brandName,
       '{{tagline}}': profile.tagline,
       '{{phone}}': profile.phone,
+      '{{gstin}}': profile.gstin,
+      '{{business_address}}': profile.businessAddress,
       '{{website}}': profile.website,
       '{{instagram_handle}}': profile.instagramHandle,
       '{{instagram_url}}': profile.instagramUrl,
@@ -152,9 +174,11 @@ class TemplateEngine {
       '{{tracking_url}}': profile.trackingUrl,
       '{{payment_bank}}': profile.paymentBankLabel,
       '{{customer_name}}':
-          customerName.trim().isEmpty ? 'Customer' : customerName.trim(),
+          cleanCustomerName.isEmpty ? 'Customer' : cleanCustomerName,
       '{{customer_phone}}': customerPhone.trim(),
       '{{customer_address}}': customerAddress.trim(),
+      '{{invoice_number}}': invoiceNumber.trim(),
+      '{{tax_amount}}': formatMoney(taxAmount),
       '{{product_name}}': activeProd?.name ?? profile.brandName,
       '{{product_origin}}': activeProd?.origin ?? '',
       '{{product_highlights}}': activeProd?.highlights.join('\n') ?? '',
@@ -196,6 +220,10 @@ class TemplateEngine {
         orderItems.isNotEmpty &&
         !hasBillPlaceholder) {
       output = '$billBlock\n\n$output';
+    } else if (includeOrderBillHeader &&
+        cleanCustomerName.isNotEmpty &&
+        !output.toLowerCase().contains(cleanCustomerName.toLowerCase())) {
+      output = '*Customer:* $cleanCustomerName\n\n$output';
     }
     return output;
   }
@@ -205,6 +233,9 @@ class TemplateEngine {
       '{{customer_name}}',
       '{{brand_name}}',
       '{{tagline}}',
+      '{{gstin}}',
+      '{{business_address}}',
+      '{{invoice_number}}',
       '{{product_name}}',
       '{{product_list}}',
       '{{product_origin}}',
@@ -213,6 +244,7 @@ class TemplateEngine {
       '{{order_items}}',
       '{{subtotal}}',
       '{{discount}}',
+      '{{tax_amount}}',
       '{{delivery_charge}}',
       '{{total_amount}}',
       '{{paid_amount}}',
