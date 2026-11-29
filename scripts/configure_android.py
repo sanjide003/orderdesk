@@ -1,9 +1,46 @@
 #!/usr/bin/env python3
 import base64
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
+
+
+def _resolve_installed_ndk_version() -> str | None:
+    sdk_candidates = [
+        os.environ.get("ANDROID_HOME", "").strip(),
+        os.environ.get("ANDROID_SDK_ROOT", "").strip(),
+        "/usr/local/lib/android/sdk",
+    ]
+    versions: list[tuple[tuple[int, ...], str]] = []
+    seen_dirs: set[Path] = set()
+    for candidate in sdk_candidates:
+        if not candidate:
+            continue
+        ndk_root = Path(candidate) / "ndk"
+        if not ndk_root.is_dir() or ndk_root in seen_dirs:
+            continue
+        seen_dirs.add(ndk_root)
+        for child in ndk_root.iterdir():
+            if not child.is_dir():
+                continue
+            if not (child / "source.properties").is_file():
+                continue
+            parts: list[int] = []
+            valid = True
+            for part in child.name.split("."):
+                if part.isdigit():
+                    parts.append(int(part))
+                else:
+                    valid = False
+                    break
+            if valid and parts:
+                versions.append((tuple(parts), child.name))
+    if not versions:
+        return None
+    versions.sort(key=lambda item: item[0], reverse=True)
+    return versions[0][1]
 
 
 def main() -> None:
@@ -101,10 +138,19 @@ def main() -> None:
             m = m.replace("</application>", provider, 1)
         manifest_path.write_text(m)
 
+    installed_ndk = _resolve_installed_ndk_version()
     kts_path = Path("android/app/build.gradle.kts")
     groovy_path = Path("android/app/build.gradle")
     if kts_path.exists():
         g = kts_path.read_text()
+        if installed_ndk and re.search(r"ndkVersion\s*=\s*flutter\.ndkVersion", g):
+            g = re.sub(
+                r"ndkVersion\s*=\s*flutter\.ndkVersion",
+                f'ndkVersion = "{installed_ndk}"',
+                g,
+                count=1,
+            )
+            print(f"Configured Android ndkVersion = {installed_ndk} (pre-installed)")
         if "key.properties" not in g:
             imports = (
                 "import java.util.Properties\n"
@@ -155,6 +201,14 @@ def main() -> None:
         kts_path.write_text(g)
     elif groovy_path.exists():
         g = groovy_path.read_text()
+        if installed_ndk and re.search(r"ndkVersion\s+flutter\.ndkVersion", g):
+            g = re.sub(
+                r"ndkVersion\s+flutter\.ndkVersion",
+                f'ndkVersion "{installed_ndk}"',
+                g,
+                count=1,
+            )
+            print(f"Configured Android ndkVersion = {installed_ndk} (pre-installed)")
         if "key.properties" not in g:
             header = (
                 "def keystoreProperties = new Properties()\n"

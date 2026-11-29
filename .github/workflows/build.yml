@@ -34,6 +34,30 @@ jobs:
           path: ~/.android-signing
           key: orderdesk-release-keystore-v1
 
+      - name: Free Disk Space & Verify Android NDK
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost || true
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          rm -rf "$SDK_ROOT/.temp" "$SDK_ROOT/.downloadIntermediates" || true
+          if [ -d "$SDK_ROOT/ndk" ]; then
+            for dir in "$SDK_ROOT/ndk"/*; do
+              if [ -d "$dir" ] && [ ! -f "$dir/source.properties" ]; then
+                echo "Removing incomplete NDK directory: $dir"
+                rm -rf "$dir"
+              fi
+            done
+          fi
+          FOUND_NDK=$(find "$SDK_ROOT/ndk" -maxdepth 2 -name "source.properties" 2>/dev/null | head -n 1 || true)
+          if [ -z "$FOUND_NDK" ]; then
+            echo "No valid pre-installed NDK found; installing via sdkmanager..."
+            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+            "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" "ndk;28.2.13676358" \
+              || "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" "ndk;27.2.12479018"
+          else
+            echo "Pre-installed Android NDK found:"
+            ls -1 "$SDK_ROOT/ndk"
+          fi
+
       - name: Generate Android Platform Files (com.wapp.orderdesk)
         run: |
           if [ ! -f "android/app/src/main/AndroidManifest.xml" ]; then
