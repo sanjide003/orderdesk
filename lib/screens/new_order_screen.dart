@@ -60,6 +60,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   bool _isInterState = false;
   bool _supplyVerified = false;
   bool _lookingUpPin = false;
+  String? _activeSuggestField;
 
   TextEditingController _qtyControllerFor(String key) {
     return _qtyCtrls.putIfAbsent(key, () {
@@ -91,7 +92,183 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
     _pincodeCtrl.text = c.pincode;
     _districtCtrl.text = c.district;
     _placeOfSupplyCtrl.text = c.state;
+    _activeSuggestField = null;
     _syncSupplyType();
+  }
+
+  void _selectSuggestedCustomer(CustomerModel c) {
+    setState(() => _applyPrefill(c));
+    FocusScope.of(context).unfocus();
+  }
+
+  List<CustomerModel> _matchCustomersForPhone(List<CustomerModel> customers) {
+    final digits = _phoneCtrl.text.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length < 2) return const [];
+    final matches = customers.where((c) {
+      final cDigits = c.phone.replaceAll(RegExp(r'[^0-9]'), '');
+      final norm = FirestoreService.normalizePhoneKey(c.phone);
+      return cDigits.contains(digits) || norm.contains(digits);
+    }).toList();
+    matches.sort((a, b) {
+      final aNorm = FirestoreService.normalizePhoneKey(a.phone);
+      final bNorm = FirestoreService.normalizePhoneKey(b.phone);
+      final aStarts = aNorm.startsWith(digits) ? 0 : 1;
+      final bStarts = bNorm.startsWith(digits) ? 0 : 1;
+      if (aStarts != bStarts) return aStarts.compareTo(bStarts);
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+    return matches.take(6).toList();
+  }
+
+  List<CustomerModel> _matchCustomersForName(List<CustomerModel> customers) {
+    final q = _nameCtrl.text.trim().toLowerCase();
+    if (q.isEmpty) return const [];
+    final matches = customers.where((c) {
+      return c.name.toLowerCase().contains(q) ||
+          c.district.toLowerCase().contains(q) ||
+          c.address.toLowerCase().contains(q);
+    }).toList();
+    matches.sort((a, b) {
+      final aStarts = a.name.toLowerCase().startsWith(q) ? 0 : 1;
+      final bStarts = b.name.toLowerCase().startsWith(q) ? 0 : 1;
+      if (aStarts != bStarts) return aStarts.compareTo(bStarts);
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+    return matches.take(6).toList();
+  }
+
+  Widget _buildSuggestionDropdown(
+      List<CustomerModel> matches, AppStrings s) {
+    if (matches.isEmpty) return const SizedBox.shrink();
+    return Container(
+      margin: const EdgeInsets.only(top: 4),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.teal.shade300),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.06),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: Colors.teal.shade50,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(9)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.auto_awesome_rounded,
+                    size: 13, color: Colors.teal.shade800),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    s.t('matching_customers'),
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.teal.shade900,
+                    ),
+                  ),
+                ),
+                InkWell(
+                  onTap: () => setState(() => _activeSuggestField = null),
+                  child: Padding(
+                    padding: const EdgeInsets.all(2),
+                    child: Icon(Icons.close_rounded,
+                        size: 14, color: Colors.teal.shade800),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 190),
+            child: ListView.separated(
+              shrinkWrap: true,
+              padding: EdgeInsets.zero,
+              itemCount: matches.length,
+              separatorBuilder: (_, __) => const Divider(height: 1),
+              itemBuilder: (_, idx) {
+                final c = matches[idx];
+                final locParts = [
+                  if (c.district.isNotEmpty) c.district,
+                  if (c.state.isNotEmpty) c.state,
+                  if (c.pincode.isNotEmpty) c.pincode,
+                ].join(', ');
+                final subText = [
+                  if (c.phone.isNotEmpty) c.phone,
+                  if (locParts.isNotEmpty)
+                    locParts
+                  else if (c.address.isNotEmpty)
+                    c.address,
+                ].join(' · ');
+                return InkWell(
+                  onTap: () => _selectSuggestedCustomer(c),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 7),
+                    child: Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 13,
+                          backgroundColor: Colors.teal.shade100,
+                          child: Text(
+                            c.name.isNotEmpty ? c.name[0].toUpperCase() : 'C',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.teal.shade900,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                c.name.isEmpty ? c.phone : c.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              if (subText.isNotEmpty)
+                                Text(
+                                  subText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    color: Colors.grey.shade700,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        Icon(Icons.north_west_rounded,
+                            size: 14, color: Colors.teal.shade700),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   void _syncSupplyType() {
@@ -196,6 +373,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       _orderStatus = 'New Inquiry';
       _isInterState = false;
       _supplyVerified = false;
+      _activeSuggestField = null;
     });
   }
 
@@ -478,6 +656,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                 controller: _phoneCtrl,
                 keyboardType: TextInputType.phone,
                 onChanged: (val) {
+                  final digits = val.replaceAll(RegExp(r'[^0-9]'), '');
                   final norm = FirestoreService.normalizePhoneKey(val);
                   if (norm.length == 10 && customers.isNotEmpty) {
                     final match = customers.cast<CustomerModel?>().firstWhere(
@@ -506,9 +685,16 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                           match.state.isNotEmpty) {
                         _placeOfSupplyCtrl.text = match.state;
                       }
-                      setState(_syncSupplyType);
+                      setState(() {
+                        _syncSupplyType();
+                        _activeSuggestField = null;
+                      });
+                      return;
                     }
                   }
+                  setState(() {
+                    _activeSuggestField = digits.length >= 2 ? 'phone' : null;
+                  });
                 },
                 decoration: InputDecoration(
                   labelText: s.t('whatsapp_number'),
@@ -518,9 +704,18 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                       borderRadius: BorderRadius.circular(10)),
                 ),
               ),
+              if (_activeSuggestField == 'phone')
+                _buildSuggestionDropdown(
+                    _matchCustomersForPhone(customers), s),
               const SizedBox(height: 8),
               TextField(
                 controller: _nameCtrl,
+                onChanged: (val) {
+                  setState(() {
+                    _activeSuggestField =
+                        val.trim().isNotEmpty ? 'name' : null;
+                  });
+                },
                 decoration: InputDecoration(
                   labelText: s.t('customer_name'),
                   prefixIcon: const Icon(Icons.person_outline, size: 18),
@@ -529,6 +724,9 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                       borderRadius: BorderRadius.circular(10)),
                 ),
               ),
+              if (_activeSuggestField == 'name')
+                _buildSuggestionDropdown(
+                    _matchCustomersForName(customers), s),
               const SizedBox(height: 8),
               TextField(
                 controller: _addressCtrl,

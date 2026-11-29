@@ -1683,30 +1683,6 @@ class _OrdersScreenState extends State<OrdersScreen> {
                             ],
                             const SizedBox(height: 10),
                             Builder(builder: (context) {
-                              final compactOutlined = OutlinedButton.styleFrom(
-                                minimumSize: const Size(0, 32),
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 4),
-                                tapTargetSize:
-                                    MaterialTapTargetSize.shrinkWrap,
-                                visualDensity: VisualDensity.compact,
-                              );
-                              ButtonStyle compactFilled(Color bg) =>
-                                  FilledButton.styleFrom(
-                                    backgroundColor: bg,
-                                    foregroundColor: Colors.white,
-                                    minimumSize: const Size(0, 32),
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 10, vertical: 4),
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                    visualDensity: VisualDensity.compact,
-                                  );
-                              const compactIconConstraints = BoxConstraints(
-                                minWidth: 32,
-                                minHeight: 32,
-                              );
-
                               final defaultStage =
                                   TemplateEngine.resolveOrderStage(
                                 orderStatus: order.status,
@@ -1714,94 +1690,107 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                 paymentMode: order.paymentMode,
                                 hasItems: order.items.isNotEmpty,
                               );
+                              final needReview =
+                                  (order.status == 'Dispatched' ||
+                                          order.status == 'Delivered') &&
+                                      !order.reviewSent;
 
                               return Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  if (order.isPaymentPending) ...[
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: OutlinedButton.icon(
-                                            style: OutlinedButton.styleFrom(
-                                              foregroundColor:
-                                                  const Color(0xFF0F766E),
-                                              side: const BorderSide(
-                                                  color: Color(0xFF0F766E)),
-                                              minimumSize: const Size(0, 32),
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                      horizontal: 10,
-                                                      vertical: 4),
-                                              tapTargetSize:
-                                                  MaterialTapTargetSize
-                                                      .shrinkWrap,
-                                              visualDensity:
-                                                  VisualDensity.compact,
-                                            ),
-                                            onPressed: () =>
-                                                _quickSendPayment(order),
-                                            icon: const Icon(
-                                                Icons.qr_code_2_rounded,
-                                                size: 14),
-                                            label: Text(s.t('send_payment'),
-                                                style: const TextStyle(
-                                                    fontSize: 11)),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Expanded(
-                                          child: FilledButton.icon(
-                                            style: compactFilled(
-                                                Colors.blue.shade700),
-                                            onPressed: () =>
-                                                _quickMarkPaid(order),
-                                            icon: const Icon(
-                                                Icons.check_circle_outline,
-                                                size: 14),
-                                            label: Text(s.t('mark_paid'),
-                                                style: const TextStyle(
-                                                    fontSize: 11)),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 6),
-                                  ],
-                                  if (canDispatch) ...[
-                                    FilledButton.icon(
-                                      style:
-                                          compactFilled(Colors.purple.shade700),
-                                      onPressed: () => _quickDispatch(order),
-                                      icon: const Icon(
-                                          Icons.local_shipping_outlined,
-                                          size: 14),
-                                      label: Text(s.t('dispatch_order'),
-                                          style: const TextStyle(fontSize: 11)),
-                                    ),
-                                    const SizedBox(height: 6),
-                                  ] else if ((order.status == 'Dispatched' ||
-                                          order.status == 'Delivered') &&
-                                      !order.reviewSent) ...[
-                                    FilledButton.icon(
-                                      style:
-                                          compactFilled(Colors.teal.shade700),
-                                      onPressed: () => _quickSendReview(order),
-                                      icon: const Icon(
-                                          Icons.star_outline_rounded,
-                                          size: 14),
-                                      label: Text(s.t('send_review'),
-                                          style: const TextStyle(fontSize: 11)),
-                                    ),
-                                    const SizedBox(height: 6),
-                                  ],
                                   Row(
                                     children: [
                                       Expanded(
-                                        child: OutlinedButton.icon(
-                                          style: compactOutlined,
-                                          onPressed: () =>
-                                              _openOrderPdfChooser(
+                                        child: _CompactOrderActionBtn(
+                                          icon: Icons.send_rounded,
+                                          label: s.t('btn_wa'),
+                                          color: const Color(0xFF16A34A),
+                                          filled: true,
+                                          onTap: () => _openStageWhatsApp(
+                                            order,
+                                            defaultStage,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Expanded(
+                                        child: _CompactOrderActionBtn(
+                                          icon: order.isPaymentPending
+                                              ? Icons.qr_code_2_rounded
+                                              : Icons.payments_outlined,
+                                          label: s.t('btn_pay'),
+                                          color: const Color(0xFF0F766E),
+                                          onTap: () => order.isPaymentPending
+                                              ? _quickSendPayment(order)
+                                              : _openPaymentDialog(order),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Expanded(
+                                        child: _CompactOrderActionBtn(
+                                          icon: order.isPaymentPending
+                                              ? Icons.check_circle_outline
+                                              : Icons.tune_rounded,
+                                          label: order.isPaymentPending
+                                              ? s.t('btn_paid')
+                                              : s.t('btn_pay_info'),
+                                          color: Colors.blue.shade700,
+                                          filled: order.isPaymentPending,
+                                          onTap: () => order.isPaymentPending
+                                              ? _quickMarkPaid(order)
+                                              : _openPaymentDialog(order),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Expanded(
+                                        child: _CompactOrderActionBtn(
+                                          icon: canDispatch
+                                              ? Icons.local_shipping_outlined
+                                              : (needReview
+                                                  ? Icons.star_outline_rounded
+                                                  : Icons.track_changes_rounded),
+                                          label: canDispatch
+                                              ? s.t('btn_dispatch')
+                                              : (needReview
+                                                  ? s.t('btn_review')
+                                                  : s.t('btn_track')),
+                                          color: canDispatch
+                                              ? Colors.purple.shade700
+                                              : (needReview
+                                                  ? Colors.teal.shade700
+                                                  : Colors.purple.shade700),
+                                          filled: canDispatch || needReview,
+                                          onTap: () {
+                                            if (canDispatch) {
+                                              _quickDispatch(order);
+                                            } else if (needReview) {
+                                              _quickSendReview(order);
+                                            } else {
+                                              _openEditOrderSheet(order);
+                                            }
+                                          },
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Expanded(
+                                        child: _CompactOrderActionBtn(
+                                          icon: Icons.swap_horiz_rounded,
+                                          label: s.t('btn_status'),
+                                          color: Colors.blueGrey.shade700,
+                                          onTap: () => _openStatusDialog(order),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 5),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: _CompactOrderActionBtn(
+                                          icon: Icons.picture_as_pdf_outlined,
+                                          label: s.t('btn_invoice'),
+                                          color: Colors.indigo.shade700,
+                                          onTap: () => _openOrderPdfChooser(
                                             title:
                                                 '${s.t("gst_invoice_pdf")} (${order.displayInvoiceNumber})',
                                             filename:
@@ -1813,22 +1802,15 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                               products: widget.products,
                                             ),
                                           ),
-                                          icon: const Icon(
-                                              Icons.picture_as_pdf_outlined,
-                                              size: 14),
-                                          label: Text(s.t('gst_invoice_pdf'),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                  fontSize: 11)),
                                         ),
                                       ),
-                                      const SizedBox(width: 6),
+                                      const SizedBox(width: 4),
                                       Expanded(
-                                        child: OutlinedButton.icon(
-                                          style: compactOutlined,
-                                          onPressed: () =>
-                                              _openOrderPdfChooser(
+                                        child: _CompactOrderActionBtn(
+                                          icon: Icons.inventory_2_outlined,
+                                          label: s.t('btn_slip'),
+                                          color: const Color(0xFFEA580C),
+                                          onTap: () => _openOrderPdfChooser(
                                             title:
                                                 '${s.t("packing_slip_pdf")} (${order.displayInvoiceNumber})',
                                             filename:
@@ -1840,137 +1822,73 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                               twoPerPage: false,
                                             ),
                                           ),
-                                          icon: const Icon(
-                                              Icons.local_shipping_outlined,
-                                              size: 14),
-                                          label: Text(s.t('packing_slip_pdf'),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                  fontSize: 11)),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: OutlinedButton.icon(
-                                          style: compactOutlined,
-                                          onPressed: () =>
-                                              _openPaymentDialog(order),
-                                          icon: const Icon(
-                                              Icons.payments_outlined,
-                                              size: 14),
-                                          label: Text(s.t('update_payment'),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                  fontSize: 11)),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Expanded(
-                                        child: OutlinedButton.icon(
-                                          style: compactOutlined,
-                                          onPressed: () =>
-                                              _openStatusDialog(order),
-                                          icon: const Icon(Icons.swap_horiz,
-                                              size: 14),
-                                          label: Text(s.t('update_status'),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                  fontSize: 11)),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: FilledButton.icon(
-                                          style: compactFilled(
-                                              const Color(0xFF16A34A)),
-                                          onPressed: () => _openStageWhatsApp(
-                                            order,
-                                            defaultStage,
-                                          ),
-                                          icon: const Icon(Icons.send_rounded,
-                                              size: 14),
-                                          label: Text(s.t('send_whatsapp'),
-                                              style: const TextStyle(
-                                                  fontSize: 11)),
                                         ),
                                       ),
                                       const SizedBox(width: 4),
-                                      IconButton(
-                                        visualDensity: VisualDensity.compact,
-                                        constraints: compactIconConstraints,
-                                        padding: const EdgeInsets.all(4),
-                                        tooltip: s.t('view_msg_logs'),
-                                        onPressed: () =>
-                                            showOrderMessageHistorySheet(
-                                          context: context,
-                                          service: widget.service,
-                                          s: s,
-                                          primaryColor: primary,
-                                          orderId: order.id,
-                                          customerName: order.customerName,
-                                          phone: order.phone,
-                                          order: order,
-                                          profile: widget.profile,
-                                          products: widget.products,
-                                          templates: widget.templates,
+                                      Expanded(
+                                        child: _CompactOrderActionBtn(
+                                          icon: Icons.history_rounded,
+                                          label: s.t('btn_logs'),
+                                          color: Colors.deepPurple.shade600,
+                                          onTap: () =>
+                                              showOrderMessageHistorySheet(
+                                            context: context,
+                                            service: widget.service,
+                                            s: s,
+                                            primaryColor: primary,
+                                            orderId: order.id,
+                                            customerName: order.customerName,
+                                            phone: order.phone,
+                                            order: order,
+                                            profile: widget.profile,
+                                            products: widget.products,
+                                            templates: widget.templates,
+                                          ),
                                         ),
-                                        icon: const Icon(Icons.history_rounded,
-                                            size: 18),
                                       ),
-                                      IconButton(
-                                        visualDensity: VisualDensity.compact,
-                                        constraints: compactIconConstraints,
-                                        padding: const EdgeInsets.all(4),
-                                        tooltip: s.t('edit'),
-                                        onPressed: () =>
-                                            _openEditOrderSheet(order),
-                                        icon: const Icon(Icons.edit_outlined,
-                                            size: 17),
+                                      const SizedBox(width: 4),
+                                      Expanded(
+                                        child: _CompactOrderActionBtn(
+                                          icon: Icons.edit_outlined,
+                                          label: s.t('btn_edit'),
+                                          color: Colors.teal.shade800,
+                                          onTap: () =>
+                                              _openEditOrderSheet(order),
+                                        ),
                                       ),
-                                      IconButton(
-                                        visualDensity: VisualDensity.compact,
-                                        constraints: compactIconConstraints,
-                                        padding: const EdgeInsets.all(4),
-                                        tooltip: s.t('delete'),
-                                        onPressed: () async {
-                                          final confirm =
-                                              await UiHelpers.confirmDialog(
-                                            context,
-                                            title: s.t('confirm_delete'),
-                                            message: s.t('delete_order_q'),
-                                            confirmLabel: s.t('delete'),
-                                            cancelLabel: s.t('cancel'),
-                                            isDestructive: true,
-                                          );
-                                          if (!confirm) return;
-                                          try {
-                                            await widget.service
-                                                .softDeleteOrder(order.id);
-                                            if (context.mounted) {
-                                              UiHelpers.showFeedback(context,
-                                                  s.t('order_moved_bin'));
+                                      const SizedBox(width: 4),
+                                      Expanded(
+                                        child: _CompactOrderActionBtn(
+                                          icon: Icons.delete_outline,
+                                          label: s.t('btn_delete'),
+                                          color: Colors.red.shade700,
+                                          onTap: () async {
+                                            final confirm =
+                                                await UiHelpers.confirmDialog(
+                                              context,
+                                              title: s.t('confirm_delete'),
+                                              message: s.t('delete_order_q'),
+                                              confirmLabel: s.t('delete'),
+                                              cancelLabel: s.t('cancel'),
+                                              isDestructive: true,
+                                            );
+                                            if (!confirm) return;
+                                            try {
+                                              await widget.service
+                                                  .softDeleteOrder(order.id);
+                                              if (context.mounted) {
+                                                UiHelpers.showFeedback(context,
+                                                    s.t('order_moved_bin'));
+                                              }
+                                            } catch (_) {
+                                              if (context.mounted) {
+                                                UiHelpers.showFeedback(context,
+                                                    s.t('action_failed'),
+                                                    isError: true);
+                                              }
                                             }
-                                          } catch (_) {
-                                            if (context.mounted) {
-                                              UiHelpers.showFeedback(context,
-                                                  s.t('action_failed'),
-                                                  isError: true);
-                                            }
-                                          }
-                                        },
-                                        icon: const Icon(Icons.delete_outline,
-                                            size: 17, color: Colors.red),
+                                          },
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -2017,6 +1935,66 @@ class _OrdersScreenState extends State<OrdersScreen> {
         setState(() => _filterPayment = val ? payStatus : '');
       },
       visualDensity: VisualDensity.compact,
+    );
+  }
+}
+
+class _CompactOrderActionBtn extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final bool filled;
+  final VoidCallback onTap;
+
+  const _CompactOrderActionBtn({
+    required this.icon,
+    required this.label,
+    required this.color,
+    this.filled = false,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = filled ? Colors.white : color;
+    final bg = filled ? color : color.withValues(alpha: 0.06);
+    final borderColor =
+        filled ? color : color.withValues(alpha: 0.35);
+
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          height: 44,
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: borderColor, width: 1),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 15, color: fg),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w700,
+                  color: fg,
+                  height: 1.05,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

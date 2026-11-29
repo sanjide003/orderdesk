@@ -430,6 +430,47 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ],
         );
 
+        Widget workspaceSection(String subHeading, List<Widget> tiles) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6, top: 2),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 3,
+                      height: 12,
+                      decoration: BoxDecoration(
+                        color: primary,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      subHeading,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.grey.shade700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              GridView.count(
+                crossAxisCount: 4,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                crossAxisSpacing: 6,
+                mainAxisSpacing: 6,
+                childAspectRatio: isWide ? 1.12 : 0.88,
+                children: tiles,
+              ),
+            ],
+          );
+        }
+
         final modulesGrid = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -437,76 +478,74 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 style:
                     const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
             const SizedBox(height: 8),
-            GridView.count(
-              crossAxisCount: 3,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              crossAxisSpacing: 8,
-              mainAxisSpacing: 8,
-              childAspectRatio: isWide ? 1.25 : 0.96,
-              children: [
-                _ModuleTile(
-                  icon: Icons.format_list_numbered_rounded,
-                  color: const Color(0xFF16A34A),
-                  title: s.t('tile_templates'),
-                  onTap: () => widget.onNavigateTab(1),
-                ),
-                _ModuleTile(
-                  icon: Icons.add_shopping_cart_rounded,
-                  color: primary,
-                  title: s.t('tile_new_order'),
-                  onTap: () => widget.onNavigateTab(2),
-                ),
-                _ModuleTile(
-                  icon: Icons.receipt_long_rounded,
-                  color: Colors.blue.shade700,
-                  title: s.t('tile_orders'),
-                  onTap: () => widget.onNavigateTab(3),
-                ),
-                _ModuleTile(
-                  icon: Icons.picture_as_pdf_rounded,
-                  color: const Color(0xFFEA580C),
-                  title: s.t('tile_bills_print'),
-                  onTap: widget.onOpenBills,
-                ),
-                _ModuleTile(
-                  icon: Icons.inventory_2_rounded,
-                  color: Colors.amber.shade800,
-                  title: s.t('tile_products'),
-                  onTap: widget.onOpenProducts,
-                ),
-                _ModuleTile(
-                  icon: Icons.people_alt_rounded,
-                  color: Colors.indigo.shade700,
-                  title: s.t('tile_customers'),
-                  onTap: widget.onOpenCustomers,
-                ),
-                _ModuleTile(
-                  icon: Icons.campaign_rounded,
-                  color: const Color(0xFF0D9488),
-                  title: s.t('tile_bulk_whatsapp'),
-                  onTap: widget.onOpenBulkWhatsApp,
-                ),
-                _ModuleTile(
-                  icon: Icons.history_rounded,
-                  color: Colors.deepPurple.shade600,
-                  title: s.t('tile_message_logs'),
-                  onTap: widget.onOpenMessageHistory,
-                ),
-                _ModuleTile(
-                  icon: Icons.delete_sweep_rounded,
-                  color: Colors.red.shade700,
-                  title: s.t('tile_bin'),
-                  onTap: widget.onOpenBin,
-                ),
-                _ModuleTile(
-                  icon: Icons.tune_rounded,
-                  color: Colors.blueGrey.shade700,
-                  title: s.t('tile_business_app'),
-                  onTap: widget.onOpenSettings,
-                ),
-              ],
-            ),
+            workspaceSection(s.t('ws_sales_billing'), [
+              _ModuleTile(
+                icon: Icons.add_shopping_cart_rounded,
+                color: primary,
+                title: s.t('tile_new_order'),
+                onTap: () => widget.onNavigateTab(2),
+              ),
+              _ModuleTile(
+                icon: Icons.receipt_long_rounded,
+                color: Colors.blue.shade700,
+                title: s.t('tile_orders'),
+                onTap: () => widget.onNavigateTab(3),
+              ),
+              _ModuleTile(
+                icon: Icons.picture_as_pdf_rounded,
+                color: const Color(0xFFEA580C),
+                title: s.t('tile_bills_print'),
+                onTap: widget.onOpenBills,
+              ),
+              _ModuleTile(
+                icon: Icons.inventory_2_rounded,
+                color: Colors.amber.shade800,
+                title: s.t('tile_products'),
+                onTap: widget.onOpenProducts,
+              ),
+            ]),
+            const SizedBox(height: 10),
+            workspaceSection(s.t('ws_customers_whatsapp'), [
+              _ModuleTile(
+                icon: Icons.people_alt_rounded,
+                color: Colors.indigo.shade700,
+                title: s.t('tile_customers'),
+                onTap: widget.onOpenCustomers,
+              ),
+              _ModuleTile(
+                icon: Icons.format_list_numbered_rounded,
+                color: const Color(0xFF16A34A),
+                title: s.t('tile_templates'),
+                onTap: () => widget.onNavigateTab(1),
+              ),
+              _ModuleTile(
+                icon: Icons.campaign_rounded,
+                color: const Color(0xFF0D9488),
+                title: s.t('tile_bulk_whatsapp'),
+                onTap: widget.onOpenBulkWhatsApp,
+              ),
+              _ModuleTile(
+                icon: Icons.history_rounded,
+                color: Colors.deepPurple.shade600,
+                title: s.t('tile_message_logs'),
+                onTap: widget.onOpenMessageHistory,
+              ),
+            ]),
+            const SizedBox(height: 10),
+            workspaceSection(s.t('ws_system_settings'), [
+              _ModuleTile(
+                icon: Icons.tune_rounded,
+                color: Colors.blueGrey.shade700,
+                title: s.t('tile_business_app'),
+                onTap: widget.onOpenSettings,
+              ),
+              _ModuleTile(
+                icon: Icons.delete_sweep_rounded,
+                color: Colors.red.shade700,
+                title: s.t('tile_bin'),
+                onTap: widget.onOpenBin,
+              ),
+            ]),
           ],
         );
 
@@ -801,35 +840,35 @@ class _ModuleTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(12),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(color: Colors.black12),
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Container(
-              width: 42,
-              height: 42,
+              width: 34,
+              height: 34,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: color.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(10),
               ),
-              child: Icon(icon, size: 22, color: color),
+              child: Icon(icon, size: 18, color: color),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Text(
               title,
               textAlign: TextAlign.center,
               style: const TextStyle(
                 fontWeight: FontWeight.w700,
-                fontSize: 11.5,
-                height: 1.2,
+                fontSize: 10.5,
+                height: 1.15,
               ),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
