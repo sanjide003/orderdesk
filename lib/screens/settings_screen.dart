@@ -4,7 +4,6 @@ import '../models/business_profile.dart';
 import '../models/delivery_rules.dart';
 import '../services/app_strings.dart';
 import '../services/firestore_service.dart';
-import '../services/lakfa_seed_data.dart';
 import '../services/ui_helpers.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -129,56 +128,73 @@ class _SettingsScreenState extends State<SettingsScreen> {
         : '';
     final labelCtrl = TextEditingController(text: existing?.label ?? '');
     final valueCtrl = TextEditingController(text: currentVal);
+    String? nameError;
     final result = await showDialog<CustomProfileField>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(existing == null
-            ? s.t('add_custom_field')
-            : s.t('edit_custom_field')),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: labelCtrl,
-              decoration: InputDecoration(
-                labelText: s.t('field_label'),
-                isDense: true,
-                border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10)),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(existing == null
+              ? s.t('add_custom_field')
+              : s.t('edit_custom_field')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: valueCtrl,
+                autofocus: true,
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(
+                  labelText: s.t('field_value'),
+                  floatingLabelBehavior: FloatingLabelBehavior.always,
+                  isDense: true,
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                ),
               ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: valueCtrl,
-              decoration: InputDecoration(
-                labelText: s.t('field_value'),
-                isDense: true,
-                border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10)),
+              const SizedBox(height: 12),
+              TextField(
+                controller: labelCtrl,
+                onChanged: (_) {
+                  if (nameError != null) {
+                    setDialogState(() => nameError = null);
+                  }
+                },
+                decoration: InputDecoration(
+                  labelText: s.t('field_label'),
+                  floatingLabelBehavior: FloatingLabelBehavior.always,
+                  errorText: nameError,
+                  isDense: true,
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                ),
               ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(s.t('cancel'))),
+            FilledButton(
+              onPressed: () {
+                final lbl = labelCtrl.text.trim();
+                if (lbl.isEmpty) {
+                  setDialogState(
+                      () => nameError = s.t('field_name_required'));
+                  return;
+                }
+                Navigator.pop(
+                  ctx,
+                  CustomProfileField(
+                    key: CustomProfileField.normalizeKey(lbl),
+                    label: lbl,
+                    value: valueCtrl.text.trim(),
+                  ),
+                );
+              },
+              child: Text(s.t('save')),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(s.t('cancel'))),
-          FilledButton(
-            onPressed: () {
-              final lbl = labelCtrl.text.trim();
-              if (lbl.isEmpty) return;
-              Navigator.pop(
-                ctx,
-                CustomProfileField(
-                  key: CustomProfileField.normalizeKey(lbl),
-                  label: lbl,
-                  value: valueCtrl.text.trim(),
-                ),
-              );
-            },
-            child: Text(s.t('save')),
-          ),
-        ],
       ),
     );
     if (result != null) {
@@ -255,43 +271,51 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _confirmLoadDefaults(AppStrings s) async {
-    final ok = await UiHelpers.confirmDialog(
-      context,
-      title: s.t('load_lakfa_defaults'),
-      message: s.t('load_defaults_q'),
-      confirmLabel: s.t('save'),
-      cancelLabel: s.t('cancel'),
-    );
-    if (!ok) return;
-    try {
-      await widget.service.seedLakfaDefaults();
-      if (mounted) {
-        setState(() {
-          _applyFromData(LakfaSeedData.profile, LakfaSeedData.deliveryRules);
-        });
-        UiHelpers.showFeedback(context, s.t('defaults_loaded'));
-      }
-    } catch (_) {
-      if (mounted) {
-        UiHelpers.showFeedback(context, s.t('action_failed'), isError: true);
-      }
-    }
-  }
-
   Widget _field(TextEditingController ctrl, String label,
       {TextInputType? type}) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: 10),
       child: TextField(
         controller: ctrl,
         keyboardType: type,
         decoration: InputDecoration(
           labelText: label,
+          floatingLabelBehavior: FloatingLabelBehavior.always,
           isDense: true,
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
         ),
       ),
+    );
+  }
+
+  Widget _sectionSubhead(String title) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 8),
+      child: Text(
+        title,
+        style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+          color: Colors.grey.shade700,
+          letterSpacing: 0.2,
+        ),
+      ),
+    );
+  }
+
+  Widget _pairFields(bool wide, Widget first, Widget second) {
+    if (!wide) {
+      return Column(
+        children: [first, second],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: first),
+        const SizedBox(width: 10),
+        Expanded(child: second),
+      ],
     );
   }
 
@@ -363,55 +387,84 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       const SizedBox(height: 10),
                       _CardBox(
                         title: s.t('business_profile'),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _field(_brandCtrl, s.t('brand_name')),
-                            _field(_taglineCtrl, s.t('tagline')),
-                            _field(_phoneCtrl, s.t('business_phone'),
-                                type: TextInputType.phone),
-                            _field(_websiteCtrl, s.t('website')),
-                            _field(_instaCtrl, s.t('instagram_handle')),
-                            _field(_instaUrlCtrl, s.t('instagram_url')),
-                            _field(_reviewCtrl, s.t('review_url')),
-                            _field(_courierCtrl, s.t('courier_name')),
-                            _field(_trackingUrlCtrl, s.t('tracking_url')),
-                            _field(_bankCtrl, s.t('payment_bank')),
-                            const SizedBox(height: 4),
-                            Text(s.t('theme_color'),
-                                style: TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.grey.shade700)),
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 8,
-                              children: _presetColors.map((hex) {
-                                final selected = _colorHex == hex;
-                                return InkWell(
-                                  onTap: () {
-                                    setState(() => _colorHex = hex);
-                                    widget.service.colorNotifier.value = hex;
-                                  },
-                                  child: Container(
-                                    width: 30,
-                                    height: 30,
-                                    decoration: BoxDecoration(
-                                      color: Color(hex),
-                                      shape: BoxShape.circle,
-                                      border: selected
-                                          ? Border.all(
-                                              color: Colors.black, width: 2.5)
-                                          : null,
-                                    ),
-                                    child: selected
-                                        ? const Icon(Icons.check,
-                                            size: 16, color: Colors.white)
-                                        : null,
-                                  ),
-                                );
-                              }).toList(),
-                            ),
-                          ],
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final wide = constraints.maxWidth >= 560;
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _sectionSubhead(s.t('profile_group_brand')),
+                                _pairFields(
+                                  wide,
+                                  _field(_brandCtrl, s.t('brand_name')),
+                                  _field(_phoneCtrl, s.t('business_phone'),
+                                      type: TextInputType.phone),
+                                ),
+                                _field(_taglineCtrl, s.t('tagline')),
+                                const Divider(height: 14),
+                                _sectionSubhead(
+                                    s.t('profile_group_shipping_payment')),
+                                _pairFields(
+                                  wide,
+                                  _field(_courierCtrl, s.t('courier_name')),
+                                  _field(_bankCtrl, s.t('payment_bank')),
+                                ),
+                                _field(_trackingUrlCtrl, s.t('tracking_url'),
+                                    type: TextInputType.url),
+                                const Divider(height: 14),
+                                _sectionSubhead(s.t('profile_group_links')),
+                                _pairFields(
+                                  wide,
+                                  _field(_websiteCtrl, s.t('website'),
+                                      type: TextInputType.url),
+                                  _field(_instaCtrl, s.t('instagram_handle')),
+                                ),
+                                _pairFields(
+                                  wide,
+                                  _field(_instaUrlCtrl, s.t('instagram_url'),
+                                      type: TextInputType.url),
+                                  _field(_reviewCtrl, s.t('review_url'),
+                                      type: TextInputType.url),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(s.t('theme_color'),
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.grey.shade700)),
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 8,
+                                  children: _presetColors.map((hex) {
+                                    final selected = _colorHex == hex;
+                                    return InkWell(
+                                      onTap: () {
+                                        setState(() => _colorHex = hex);
+                                        widget.service.colorNotifier.value =
+                                            hex;
+                                      },
+                                      child: Container(
+                                        width: 30,
+                                        height: 30,
+                                        decoration: BoxDecoration(
+                                          color: Color(hex),
+                                          shape: BoxShape.circle,
+                                          border: selected
+                                              ? Border.all(
+                                                  color: Colors.black,
+                                                  width: 2.5)
+                                              : null,
+                                        ),
+                                        child: selected
+                                            ? const Icon(Icons.check,
+                                                size: 16, color: Colors.white)
+                                            : null,
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                              ],
+                            );
+                          },
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -446,6 +499,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                         decoration: InputDecoration(
                                           labelText:
                                               '${cf.label} ({{${cf.key}}})',
+                                          floatingLabelBehavior:
+                                              FloatingLabelBehavior.always,
                                           isDense: true,
                                           border: OutlineInputBorder(
                                             borderRadius:
@@ -571,43 +626,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ],
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: () => _confirmLoadDefaults(s),
-                              icon: const Icon(Icons.auto_fix_high, size: 16),
-                              label: Text(s.t('load_lakfa_defaults'),
-                                  style: const TextStyle(fontSize: 12)),
-                            ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.red,
+                            side: BorderSide(color: Colors.red.shade200),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
                           ),
-                          const SizedBox(width: 8),
-                          TextButton.icon(
-                            onPressed: () async {
-                              final ok = await UiHelpers.confirmDialog(
-                                context,
-                                title: s.t('confirm_sign_out'),
-                                message: s.t('sign_out_q'),
-                                confirmLabel: s.t('sign_out'),
-                                cancelLabel: s.t('cancel'),
-                                isDestructive: true,
-                              );
-                              if (!ok) return;
-                              if (!widget.embedded &&
-                                  context.mounted &&
-                                  Navigator.canPop(context)) {
-                                Navigator.pop(context);
-                              }
-                              await FirebaseAuth.instance.signOut();
-                            },
-                            icon: const Icon(Icons.logout,
-                                size: 16, color: Colors.red),
-                            label: Text(s.t('sign_out'),
-                                style: const TextStyle(
-                                    fontSize: 12, color: Colors.red)),
-                          ),
-                        ],
+                          onPressed: () async {
+                            final ok = await UiHelpers.confirmDialog(
+                              context,
+                              title: s.t('confirm_sign_out'),
+                              message: s.t('sign_out_q'),
+                              confirmLabel: s.t('sign_out'),
+                              cancelLabel: s.t('cancel'),
+                              isDestructive: true,
+                            );
+                            if (!ok) return;
+                            if (!widget.embedded &&
+                                context.mounted &&
+                                Navigator.canPop(context)) {
+                              Navigator.pop(context);
+                            }
+                            await FirebaseAuth.instance.signOut();
+                          },
+                          icon: const Icon(Icons.logout, size: 18),
+                          label: Text(s.t('sign_out'),
+                              style: const TextStyle(
+                                  fontSize: 13, fontWeight: FontWeight.w600)),
+                        ),
                       ),
                     ],
                   ),
