@@ -378,6 +378,7 @@ class _HomeShellState extends State<HomeShell> {
                                     OrdersScreen(
                                       service: _service,
                                       profile: profile,
+                                      rules: rules,
                                       products: products,
                                       templates: templates,
                                       orders: orders,

@@ -1,8 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../models/business_profile.dart';
 import '../models/message_log_model.dart';
+import '../models/order_model.dart';
+import '../models/product_model.dart';
+import '../models/template_model.dart';
 import '../services/app_strings.dart';
 import '../services/firestore_service.dart';
+import '../services/template_engine.dart';
+import '../services/ui_helpers.dart';
+import '../services/whatsapp_service.dart';
 import 'whatsapp_rich_text.dart';
 
 enum MessageTimePreset { all, today, yesterday, last7Days, custom }
@@ -15,6 +22,7 @@ class MessageHistoryView extends StatefulWidget {
   final String? filterCustomerPhone;
   final String? headerSubtitle;
   final bool compact;
+  final Widget? topBanner;
 
   const MessageHistoryView({
     super.key,
@@ -25,6 +33,7 @@ class MessageHistoryView extends StatefulWidget {
     this.filterCustomerPhone,
     this.headerSubtitle,
     this.compact = false,
+    this.topBanner,
   });
 
   @override
@@ -148,6 +157,80 @@ class _MessageHistoryViewState extends State<MessageHistoryView> {
       default:
         return s.t('mode_direct');
     }
+  }
+
+  Widget _messageActionRow({
+    required String message,
+    required String phone,
+    required String recipientName,
+    String orderId = '',
+    String customerId = '',
+    String templateId = '',
+    String templateTitle = '',
+    String stage = '',
+    String lang = '',
+    String mode = 'direct',
+  }) {
+    final s = widget.s;
+    final compactOutlinedStyle = OutlinedButton.styleFrom(
+      minimumSize: const Size(0, 30),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+    );
+    final compactFilledStyle = FilledButton.styleFrom(
+      backgroundColor: const Color(0xFF16A34A),
+      foregroundColor: Colors.white,
+      minimumSize: const Size(0, 30),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+    );
+
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        OutlinedButton.icon(
+          style: compactOutlinedStyle,
+          onPressed: () async {
+            await WhatsAppService.copyMessage(message);
+            if (mounted) {
+              UiHelpers.showFeedback(context, s.t('copied'));
+            }
+          },
+          icon: const Icon(Icons.copy_rounded, size: 13),
+          label: Text(s.t('copy'), style: const TextStyle(fontSize: 11)),
+        ),
+        OutlinedButton.icon(
+          style: compactOutlinedStyle,
+          onPressed: () => WhatsAppService.shareMessage(message),
+          icon: const Icon(Icons.share_outlined, size: 13),
+          label: Text(s.t('share'), style: const TextStyle(fontSize: 11)),
+        ),
+        if (phone.trim().isNotEmpty)
+          FilledButton.icon(
+            style: compactFilledStyle,
+            onPressed: () => WhatsAppService.openDirectChat(
+              phone: phone,
+              message: message,
+              logMeta: WhatsAppLogMeta(
+                recipientName: recipientName,
+                orderId: orderId,
+                customerId: customerId,
+                templateId: templateId,
+                templateTitle: templateTitle,
+                stage: stage,
+                lang: lang,
+                mode: mode,
+              ),
+            ),
+            icon: const Icon(Icons.send_rounded, size: 13),
+            label: Text(s.t('send_whatsapp'),
+                style: const TextStyle(fontSize: 11)),
+          ),
+      ],
+    );
   }
 
   @override
@@ -311,7 +394,7 @@ class _MessageHistoryViewState extends State<MessageHistoryView> {
                 return true;
               }).toList();
 
-              if (filtered.isEmpty) {
+              if (filtered.isEmpty && widget.topBanner == null) {
                 return Center(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
@@ -336,54 +419,100 @@ class _MessageHistoryViewState extends State<MessageHistoryView> {
                 );
               }
 
-              return ListView.separated(
+              return ListView(
                 padding: const EdgeInsets.fromLTRB(12, 10, 12, 24),
-                itemCount: filtered.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 8),
-                itemBuilder: (ctx, i) {
-                  final log = filtered[i];
-                  final localTime = log.sentAt.toLocal();
-                  final formattedTime =
-                      DateFormat('dd MMM yyyy · hh:mm:ss a').format(localTime);
-                  final title = log.recipientName.isNotEmpty
-                      ? '${log.recipientName} · ${log.phone}'
-                      : (log.phone.isNotEmpty ? log.phone : 'WhatsApp');
-                  final subtitleParts = <String>[
-                    _modeLabel(log.mode),
-                    if (log.templateTitle.isNotEmpty) log.templateTitle,
-                    formattedTime,
-                  ];
-
-                  return Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.black12),
+                children: [
+                  if (widget.topBanner != null) ...[
+                    widget.topBanner!,
+                    const SizedBox(height: 10),
+                  ],
+                  if (filtered.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 28),
+                      child: Column(
+                        children: [
+                          Icon(Icons.history_toggle_off_rounded,
+                              size: 40, color: Colors.grey.shade400),
+                          const SizedBox(height: 8),
+                          Text(
+                            s.t('no_messages_logged'),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Colors.grey.shade600,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: Column(
+                  for (int i = 0; i < filtered.length; i++) ...[
+                    Builder(
+                      builder: (ctx) {
+                        final log = filtered[i];
+                        final localTime = log.sentAt.toLocal();
+                        final formattedTime =
+                            DateFormat('dd MMM yyyy · hh:mm:ss a')
+                                .format(localTime);
+                        final title = log.recipientName.isNotEmpty
+                            ? '${log.recipientName} · ${log.phone}'
+                            : (log.phone.isNotEmpty ? log.phone : 'WhatsApp');
+                        final subtitleParts = <String>[
+                          _modeLabel(log.mode),
+                          if (log.templateTitle.isNotEmpty) log.templateTitle,
+                          formattedTime,
+                        ];
+                        final targetPhone = log.phone.trim().isNotEmpty
+                            ? log.phone
+                            : (widget.filterCustomerPhone ?? '');
+
+                        return Container(
+                          margin: EdgeInsets.only(
+                              bottom: i < filtered.length - 1 ? 8 : 0),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: Colors.black12),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    title,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 13,
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          title,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 13,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          subtitleParts.join(' · '),
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: Colors.grey.shade700,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures()
+                                            ],
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
-                                  const SizedBox(height: 2),
                                   Text(
-                                    subtitleParts.join(' · '),
+                                    DateFormat('hh:mm a').format(localTime),
                                     style: TextStyle(
                                       fontSize: 11.5,
-                                      color: Colors.grey.shade700,
+                                      fontWeight: FontWeight.w700,
+                                      color: primary,
                                       fontFeatures: const [
                                         FontFeature.tabularFigures()
                                       ],
@@ -391,43 +520,45 @@ class _MessageHistoryViewState extends State<MessageHistoryView> {
                                   ),
                                 ],
                               ),
-                            ),
-                            Text(
-                              DateFormat('hh:mm a').format(localTime),
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: primary,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures()
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (log.messagePreview.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(9),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFE7FFDB),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: WhatsAppRichText(
-                              text: log.messagePreview,
-                              baseStyle: const TextStyle(
-                                fontSize: 12,
-                                height: 1.35,
-                                color: Color(0xFF111B21),
-                              ),
-                            ),
+                              if (log.messagePreview.isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(9),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFE7FFDB),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: WhatsAppRichText(
+                                    text: log.messagePreview,
+                                    baseStyle: const TextStyle(
+                                      fontSize: 12,
+                                      height: 1.35,
+                                      color: Color(0xFF111B21),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                _messageActionRow(
+                                  message: log.messagePreview,
+                                  phone: targetPhone,
+                                  recipientName: log.recipientName,
+                                  orderId: log.orderId,
+                                  customerId: log.customerId,
+                                  templateId: log.templateId,
+                                  templateTitle: log.templateTitle,
+                                  stage: log.stage,
+                                  lang: log.lang,
+                                  mode: log.mode,
+                                ),
+                              ],
+                            ],
                           ),
-                        ],
-                      ],
+                        );
+                      },
                     ),
-                  );
-                },
+                  ],
+                ],
               );
             },
           ),
@@ -473,6 +604,173 @@ class _MessageHistoryViewState extends State<MessageHistoryView> {
   }
 }
 
+class _OrderReadyMessageBanner extends StatelessWidget {
+  final OrderModel order;
+  final BusinessProfile profile;
+  final List<ProductModel> products;
+  final List<TemplateModel> templates;
+  final AppStrings s;
+  final Color primaryColor;
+
+  const _OrderReadyMessageBanner({
+    required this.order,
+    required this.profile,
+    required this.products,
+    required this.templates,
+    required this.s,
+    required this.primaryColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final built = TemplateEngine.buildOrderStatusMessage(
+      profile: profile,
+      products: products,
+      templates: templates,
+      lang: profile.appLanguage,
+      orderStatus: order.status,
+      paymentStatus: order.paymentStatus,
+      paymentMode: order.paymentMode,
+      orderItems: order.items,
+      subtotal: order.subtotal,
+      discountAmount: order.discountAmount,
+      discountPercent: order.discountPercent,
+      taxAmount: order.totalTax,
+      deliveryCharge: order.deliveryCharge,
+      totalAmount: order.totalAmount,
+      paidAmount: order.effectivePaidAmount,
+      balanceDue: order.balanceDue,
+      customerName: order.customerName,
+      customerPhone: order.phone,
+      customerAddress: order.address,
+      invoiceNumber: order.displayInvoiceNumber,
+      packSummary: order.itemsSummary,
+      trackingId: order.trackingId,
+    );
+
+    final compactOutlinedStyle = OutlinedButton.styleFrom(
+      minimumSize: const Size(0, 30),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+    );
+    final compactFilledStyle = FilledButton.styleFrom(
+      backgroundColor: const Color(0xFF16A34A),
+      foregroundColor: Colors.white,
+      minimumSize: const Size(0, 30),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: primaryColor.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.mark_chat_unread_outlined,
+                  size: 16, color: primaryColor),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  s.t('ready_order_message'),
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12.5,
+                    color: primaryColor,
+                  ),
+                ),
+              ),
+              Text(
+                '${order.status} · ${order.paymentStatus}',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.grey.shade700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            s.t('not_sent_yet_hint'),
+            style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(
+              color: const Color(0xFFE7FFDB),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: WhatsAppRichText(
+              text: built.message,
+              baseStyle: const TextStyle(
+                fontSize: 12,
+                height: 1.35,
+                color: Color(0xFF111B21),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              OutlinedButton.icon(
+                style: compactOutlinedStyle,
+                onPressed: () async {
+                  await WhatsAppService.copyMessage(built.message);
+                  if (context.mounted) {
+                    UiHelpers.showFeedback(context, s.t('copied'));
+                  }
+                },
+                icon: const Icon(Icons.copy_rounded, size: 13),
+                label: Text(s.t('copy'), style: const TextStyle(fontSize: 11)),
+              ),
+              OutlinedButton.icon(
+                style: compactOutlinedStyle,
+                onPressed: () => WhatsAppService.shareMessage(built.message),
+                icon: const Icon(Icons.share_outlined, size: 13),
+                label: Text(s.t('share'), style: const TextStyle(fontSize: 11)),
+              ),
+              if (order.phone.trim().isNotEmpty)
+                FilledButton.icon(
+                  style: compactFilledStyle,
+                  onPressed: () => WhatsAppService.openDirectChat(
+                    phone: order.phone,
+                    message: built.message,
+                    logMeta: WhatsAppLogMeta(
+                      recipientName: order.customerName,
+                      orderId: order.id,
+                      templateId: built.template?.id ?? 'cod_confirm',
+                      templateTitle:
+                          built.template?.title ?? 'COD Confirmation',
+                      stage: built.stage,
+                      lang: profile.appLanguage,
+                      mode: 'order_stage',
+                    ),
+                  ),
+                  icon: const Icon(Icons.send_rounded, size: 13),
+                  label: Text(s.t('send_whatsapp'),
+                      style: const TextStyle(fontSize: 11)),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 Future<void> showOrderMessageHistorySheet({
   required BuildContext context,
   required FirestoreService service,
@@ -481,6 +779,10 @@ Future<void> showOrderMessageHistorySheet({
   required String orderId,
   required String customerName,
   required String phone,
+  OrderModel? order,
+  BusinessProfile? profile,
+  List<ProductModel> products = const [],
+  List<TemplateModel> templates = const [],
 }) {
   return showModalBottomSheet(
     context: context,
@@ -521,6 +823,16 @@ Future<void> showOrderMessageHistorySheet({
               filterOrderId: orderId,
               filterCustomerPhone: phone,
               compact: true,
+              topBanner: (order != null && profile != null)
+                  ? _OrderReadyMessageBanner(
+                      order: order,
+                      profile: profile,
+                      products: products,
+                      templates: templates,
+                      s: s,
+                      primaryColor: primaryColor,
+                    )
+                  : null,
             ),
           ),
         ],

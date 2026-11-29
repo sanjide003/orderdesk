@@ -5,6 +5,7 @@ import 'package:orderdesk/models/delivery_rules.dart';
 import 'package:orderdesk/models/order_model.dart';
 import 'package:orderdesk/models/product_model.dart';
 import 'package:orderdesk/services/delivery_calculator.dart';
+import 'package:orderdesk/services/lakfa_seed_data.dart';
 import 'package:orderdesk/services/pdf_document_service.dart';
 import 'package:orderdesk/services/pincode_service.dart';
 import 'package:orderdesk/services/template_engine.dart';
@@ -135,10 +136,159 @@ void main() {
       );
       expect(customNoPlaceholderMsg.contains('Rashid Ali'), isTrue);
     });
+
+    test('resolves exact WhatsApp stage from Order Status, Payment Status, and Payment Mode', () {
+      expect(
+        TemplateEngine.resolveOrderStage(
+          orderStatus: 'Confirmed',
+          paymentStatus: 'Paid',
+          paymentMode: 'UPI',
+          hasItems: true,
+        ),
+        'paid',
+      );
+      expect(
+        TemplateEngine.resolveOrderStage(
+          orderStatus: 'Address Received',
+          paymentStatus: 'Pending',
+          paymentMode: 'COD',
+          hasItems: true,
+        ),
+        'cod',
+      );
+      expect(
+        TemplateEngine.resolveOrderStage(
+          orderStatus: 'Dispatched',
+          paymentStatus: 'Paid',
+          paymentMode: 'UPI',
+          hasItems: true,
+        ),
+        'dispatched',
+      );
+      expect(
+        TemplateEngine.resolveOrderStage(
+          orderStatus: 'Review Sent',
+          paymentStatus: 'Paid',
+          paymentMode: 'UPI',
+          hasItems: true,
+        ),
+        'review',
+      );
+      expect(
+        TemplateEngine.resolveOrderStage(
+          orderStatus: 'Address Received',
+          paymentStatus: 'Partial',
+          paymentMode: 'UPI',
+          hasItems: true,
+        ),
+        'payment',
+      );
+      expect(
+        TemplateEngine.resolveOrderStage(
+          orderStatus: 'New Inquiry',
+          paymentStatus: 'Pending',
+          paymentMode: 'UPI',
+          hasItems: false,
+        ),
+        'address',
+      );
+    });
+
+    test('builds distinct COD, Paid, and Partial status messages with customer name', () {
+      const items = [
+        OrderItem(
+          productId: 'p_incl',
+          productName: 'ട്യൂണ അച്ചാർ',
+          packLabel: '500g',
+          unitPrice: 525,
+          packDeliveryCharge: 40,
+          quantity: 1,
+        ),
+      ];
+      final codBuilt = TemplateEngine.buildOrderStatusMessage(
+        profile: testProfile,
+        products: testProducts,
+        templates: LakfaSeedData.templates,
+        lang: 'en',
+        orderStatus: 'Address Received',
+        paymentStatus: 'Pending',
+        paymentMode: 'COD',
+        orderItems: items,
+        subtotal: 525,
+        deliveryCharge: 40,
+        totalAmount: 565,
+        customerName: 'Niyas',
+        customerPhone: '9876543210',
+        customerAddress: 'Kochi',
+        invoiceNumber: 'INV-1',
+        packSummary: 'ട്യൂണ അച്ചാർ (500g) x1',
+      );
+      expect(codBuilt.stage, 'cod');
+      expect(codBuilt.message.contains('Cash on Delivery'), isTrue);
+      expect(codBuilt.message.contains('Niyas'), isTrue);
+      expect(codBuilt.message.contains('scan the'), isFalse);
+
+      final paidBuilt = TemplateEngine.buildOrderStatusMessage(
+        profile: testProfile,
+        products: testProducts,
+        templates: LakfaSeedData.templates,
+        lang: 'en',
+        orderStatus: 'Confirmed',
+        paymentStatus: 'Paid',
+        paymentMode: 'UPI',
+        orderItems: items,
+        subtotal: 525,
+        deliveryCharge: 40,
+        totalAmount: 565,
+        paidAmount: 565,
+        customerName: 'Shabna',
+        customerPhone: '9876543210',
+        customerAddress: 'Kochi',
+        invoiceNumber: 'INV-2',
+        packSummary: 'ട്യൂണ അച്ചാർ (500g) x1',
+      );
+      expect(paidBuilt.stage, 'paid');
+      expect(paidBuilt.message.contains('Payment Received'), isTrue);
+      expect(paidBuilt.message.contains('Shabna'), isTrue);
+
+      final partialBuilt = TemplateEngine.buildOrderStatusMessage(
+        profile: testProfile,
+        products: testProducts,
+        templates: LakfaSeedData.templates,
+        lang: 'en',
+        orderStatus: 'Address Received',
+        paymentStatus: 'Partial',
+        paymentMode: 'UPI',
+        orderItems: items,
+        subtotal: 525,
+        deliveryCharge: 40,
+        totalAmount: 565,
+        paidAmount: 200,
+        balanceDue: 365,
+        customerName: 'Haris',
+        customerPhone: '9876543210',
+        customerAddress: 'Kochi',
+        invoiceNumber: 'INV-3',
+        packSummary: 'ട്യൂണ അച്ചാർ (500g) x1',
+      );
+      expect(partialBuilt.stage, 'payment');
+      expect(partialBuilt.message.contains('Haris'), isTrue);
+      expect(partialBuilt.message.contains('₹365'), isTrue);
+    });
   });
 
   group('Pincode supply verification & OrderModel paymentMode', () {
-    test('detects intra-state vs inter-state accurately from state or pincode', () {
+    test('detects intra-state vs inter-state and returns null when customer pincode/state omitted', () {
+      expect(
+        PincodeService.verifyInterStateSupply(
+          businessState: 'Kerala',
+          businessStateCode: '32',
+          businessPincode: '682016',
+          customerState: '',
+          customerPincode: '',
+        ),
+        isNull,
+      );
       expect(
         PincodeService.verifyInterStateSupply(
           businessState: 'Kerala',

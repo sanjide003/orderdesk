@@ -442,7 +442,7 @@ class PdfDocumentService {
       customerState: order.placeOfSupply,
       customerPincode: order.pincode,
     );
-    final isInterState = order.isInterState || (verifiedInterState ?? false);
+    final isInterState = verifiedInterState ?? order.isInterState;
 
     return _ResolvedOrderTotals(
       lines: lines,
@@ -615,13 +615,9 @@ class PdfDocumentService {
           build: (ctx) => pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.stretch,
             children: [
-              // Pure B&W Header Box
-              pw.Container(
-                padding: const pw.EdgeInsets.all(12),
-                decoration: pw.BoxDecoration(
-                  color: _white,
-                  border: pw.Border.all(color: _black, width: 1.0),
-                ),
+              // Pure B&W Borderless Header
+              pw.Padding(
+                padding: const pw.EdgeInsets.only(bottom: 6),
                 child: pw.Row(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
@@ -698,23 +694,15 @@ class PdfDocumentService {
                     pw.Column(
                       crossAxisAlignment: pw.CrossAxisAlignment.end,
                       children: [
-                        pw.Container(
-                          padding: const pw.EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 4),
-                          decoration: pw.BoxDecoration(
-                            color: _white,
-                            border: pw.Border.all(color: _black, width: 1.5),
-                          ),
-                          child: pw.Text(
-                            'TAX INVOICE',
-                            style: pw.TextStyle(
-                              color: _black,
-                              fontWeight: pw.FontWeight.bold,
-                              fontSize: 11,
-                            ),
+                        pw.Text(
+                          'TAX INVOICE',
+                          style: pw.TextStyle(
+                            color: _black,
+                            fontWeight: pw.FontWeight.bold,
+                            fontSize: 13,
                           ),
                         ),
-                        pw.SizedBox(height: 6),
+                        pw.SizedBox(height: 5),
                         pw.Text(
                           'Invoice No: ${order.displayInvoiceNumber}',
                           style: pw.TextStyle(
@@ -750,20 +738,17 @@ class PdfDocumentService {
                   ],
                 ),
               ),
-              pw.SizedBox(height: 10),
+              pw.Divider(color: _black, thickness: 0.8),
+              pw.SizedBox(height: 6),
 
-              // Bill To & Supply/Dispatch Details (Order Status Removed)
+              // Borderless Bill To & Supply/Dispatch Details
               pw.Row(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
                   pw.Expanded(
                     flex: 6,
-                    child: pw.Container(
-                      padding: const pw.EdgeInsets.all(10),
-                      decoration: pw.BoxDecoration(
-                        color: _white,
-                        border: pw.Border.all(color: _black, width: 0.8),
-                      ),
+                    child: pw.Padding(
+                      padding: const pw.EdgeInsets.only(right: 8),
                       child: pw.Column(
                         crossAxisAlignment: pw.CrossAxisAlignment.start,
                         children: [
@@ -821,40 +806,33 @@ class PdfDocumentService {
                   pw.SizedBox(width: 10),
                   pw.Expanded(
                     flex: 4,
-                    child: pw.Container(
-                      padding: const pw.EdgeInsets.all(10),
-                      decoration: pw.BoxDecoration(
-                        color: _white,
-                        border: pw.Border.all(color: _black, width: 0.8),
-                      ),
-                      child: pw.Column(
-                        crossAxisAlignment: pw.CrossAxisAlignment.start,
-                        children: [
-                          pw.Text(
-                            'SUPPLY & DISPATCH',
-                            style: pw.TextStyle(
-                              fontSize: 8.5,
-                              fontWeight: pw.FontWeight.bold,
-                              color: _black,
-                            ),
+                    child: pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Text(
+                          'SUPPLY & DISPATCH',
+                          style: pw.TextStyle(
+                            fontSize: 8.5,
+                            fontWeight: pw.FontWeight.bold,
+                            color: _black,
                           ),
-                          pw.SizedBox(height: 4),
-                          _kvLine(
-                            'Supply Type:',
-                            taxData.isInterState
-                                ? 'Inter-State (IGST)'
-                                : 'Intra-State (CGST+SGST)',
-                          ),
-                          if (placeText.isNotEmpty)
-                            _kvLine('Place of Supply:', placeText),
-                          if (order.paymentMode.trim().isNotEmpty)
-                            _kvLine('Payment Mode:', order.paymentMode.trim()),
-                          if (profile.courierName.trim().isNotEmpty)
-                            _kvLine('Courier:', profile.courierName),
-                          if (order.trackingId.trim().isNotEmpty)
-                            _kvLine('Tracking ID:', order.trackingId),
-                        ],
-                      ),
+                        ),
+                        pw.SizedBox(height: 4),
+                        _kvLine(
+                          'Supply Type:',
+                          taxData.isInterState
+                              ? 'Inter-State (IGST)'
+                              : 'Intra-State (CGST+SGST)',
+                        ),
+                        if (placeText.isNotEmpty)
+                          _kvLine('Place of Supply:', placeText),
+                        if (order.paymentMode.trim().isNotEmpty)
+                          _kvLine('Payment Mode:', order.paymentMode.trim()),
+                        if (profile.courierName.trim().isNotEmpty)
+                          _kvLine('Courier:', profile.courierName),
+                        if (order.trackingId.trim().isNotEmpty)
+                          _kvLine('Tracking ID:', order.trackingId),
+                      ],
                     ),
                   ),
                 ],
@@ -1041,12 +1019,8 @@ class PdfDocumentService {
                   pw.SizedBox(width: 12),
                   pw.Expanded(
                     flex: 4,
-                    child: pw.Container(
-                      padding: const pw.EdgeInsets.all(10),
-                      decoration: pw.BoxDecoration(
-                        color: _white,
-                        border: pw.Border.all(color: _black, width: 0.9),
-                      ),
+                    child: pw.Padding(
+                      padding: const pw.EdgeInsets.only(top: 2),
                       child: pw.Column(
                         children: [
                           _totalRow(
@@ -1117,63 +1091,59 @@ class PdfDocumentService {
               ),
 
               pw.Spacer(),
-              // Footer / Bank & Signatory (Pure B&W)
-              pw.Container(
-                padding: const pw.EdgeInsets.only(top: 10),
-                decoration: const pw.BoxDecoration(
-                  border: pw.Border(top: pw.BorderSide(color: _black, width: 0.9)),
-                ),
-                child: pw.Row(
-                  crossAxisAlignment: pw.CrossAxisAlignment.end,
-                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                  children: [
-                    pw.Expanded(
-                      child: pw.Column(
-                        crossAxisAlignment: pw.CrossAxisAlignment.start,
-                        children: [
-                          if (profile.paymentBankLabel.trim().isNotEmpty)
-                            _pdfText(
-                              'Bank / UPI Details: ${profile.paymentBankLabel}',
-                              fonts: fonts,
-                              malCache: malCache,
-                              fontSize: 8.5,
-                              bold: true,
-                              maxWidth: 280,
-                            ),
-                          pw.SizedBox(height: 2),
+              // Borderless Footer / Bank & Signatory (Pure B&W)
+              pw.Divider(color: _black, thickness: 0.8),
+              pw.SizedBox(height: 6),
+              pw.Row(
+                crossAxisAlignment: pw.CrossAxisAlignment.end,
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Expanded(
+                    child: pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        if (profile.paymentBankLabel.trim().isNotEmpty)
                           _pdfText(
-                            profile.invoiceTerms.trim().isNotEmpty
-                                ? profile.invoiceTerms.trim()
-                                : 'Thank you for your business!',
+                            'Bank / UPI Details: ${profile.paymentBankLabel}',
                             fonts: fonts,
                             malCache: malCache,
-                            fontSize: 8,
+                            fontSize: 8.5,
+                            bold: true,
                             maxWidth: 280,
                           ),
-                        ],
-                      ),
-                    ),
-                    pw.Column(
-                      crossAxisAlignment: pw.CrossAxisAlignment.end,
-                      children: [
+                        pw.SizedBox(height: 2),
                         _pdfText(
-                          'For $sellerTitle',
+                          profile.invoiceTerms.trim().isNotEmpty
+                              ? profile.invoiceTerms.trim()
+                              : 'Thank you for your business!',
                           fonts: fonts,
                           malCache: malCache,
-                          fontSize: 9,
-                          bold: true,
-                          maxWidth: 200,
-                          align: pw.TextAlign.right,
-                        ),
-                        pw.SizedBox(height: 22),
-                        pw.Text(
-                          'Authorized Signatory',
-                          style: const pw.TextStyle(fontSize: 8, color: _black),
+                          fontSize: 8,
+                          maxWidth: 280,
                         ),
                       ],
                     ),
-                  ],
-                ),
+                  ),
+                  pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.end,
+                    children: [
+                      _pdfText(
+                        'For $sellerTitle',
+                        fonts: fonts,
+                        malCache: malCache,
+                        fontSize: 9,
+                        bold: true,
+                        maxWidth: 200,
+                        align: pw.TextAlign.right,
+                      ),
+                      pw.SizedBox(height: 22),
+                      pw.Text(
+                        'Authorized Signatory',
+                        style: const pw.TextStyle(fontSize: 8, color: _black),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ],
           ),
@@ -1291,16 +1261,12 @@ class PdfDocumentService {
       final toPhoneSize = compact ? 10.5 : 12.0;
       final toAddrSize = compact ? 10.2 : 11.5;
 
-      return pw.Container(
-        padding: pw.EdgeInsets.all(compact ? 10 : 14),
-        decoration: pw.BoxDecoration(
-          color: _white,
-          border: pw.Border.all(color: _black, width: 1.1),
-        ),
+      return pw.Padding(
+        padding: pw.EdgeInsets.all(compact ? 6 : 8),
         child: pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
           children: [
-            // Top Slip Bar
+            // Top Slip Bar (Borderless)
             pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: [
@@ -1325,20 +1291,12 @@ class PdfDocumentService {
                   crossAxisAlignment: pw.CrossAxisAlignment.end,
                   children: [
                     if (profile.courierName.trim().isNotEmpty)
-                      pw.Container(
-                        padding: const pw.EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: pw.BoxDecoration(
-                          color: _white,
-                          border: pw.Border.all(color: _black, width: 0.9),
-                        ),
-                        child: pw.Text(
-                          profile.courierName.trim(),
-                          style: pw.TextStyle(
-                            fontSize: 8.5,
-                            fontWeight: pw.FontWeight.bold,
-                            color: _black,
-                          ),
+                      pw.Text(
+                        profile.courierName.trim(),
+                        style: pw.TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _black,
                         ),
                       ),
                     if (order.trackingId.trim().isNotEmpty)
@@ -1357,19 +1315,18 @@ class PdfDocumentService {
                 ),
               ],
             ),
-            pw.SizedBox(height: compact ? 7 : 11),
+            pw.SizedBox(height: compact ? 8 : 12),
 
-            // ENLARGED FROM & SHIP TO ADDRESS BLOCKS
+            // ENLARGED FROM (borderless) & SHIP TO (ONLY BOX ON SLIP)
             pw.Row(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
                 pw.Expanded(
                   flex: 4,
-                  child: pw.Container(
-                    padding: pw.EdgeInsets.all(compact ? 8 : 10),
-                    decoration: pw.BoxDecoration(
-                      color: _white,
-                      border: pw.Border.all(color: _black, width: 0.9),
+                  child: pw.Padding(
+                    padding: pw.EdgeInsets.symmetric(
+                      horizontal: compact ? 4 : 6,
+                      vertical: compact ? 6 : 8,
                     ),
                     child: pw.Column(
                       crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -1478,11 +1435,11 @@ class PdfDocumentService {
                 ),
               ],
             ),
-            pw.SizedBox(height: compact ? 6 : 10),
+            pw.SizedBox(height: compact ? 8 : 12),
 
-            // Items to Pack Table (Pure B&W)
+            // Items to Pack Table (Borderless Pure B&W)
             pw.Table(
-              border: pw.TableBorder.all(color: _black, width: 0.7),
+              border: const pw.TableBorder(),
               columnWidths: const {
                 0: pw.FixedColumnWidth(24),
                 1: pw.FlexColumnWidth(4),
@@ -1492,12 +1449,6 @@ class PdfDocumentService {
               },
               children: [
                 pw.TableRow(
-                  decoration: const pw.BoxDecoration(
-                    color: _white,
-                    border: pw.Border(
-                      bottom: pw.BorderSide(color: _black, width: 1.3),
-                    ),
-                  ),
                   children: [
                     _th('#'),
                     _th('Item Name', align: pw.TextAlign.left),

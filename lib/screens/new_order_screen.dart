@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../models/business_profile.dart';
 import '../models/customer_model.dart';
@@ -51,6 +52,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   final _discountFlatCtrl = TextEditingController();
   final _paidAmountCtrl = TextEditingController();
   final Map<String, int> _cartQty = {};
+  final Map<String, TextEditingController> _qtyCtrls = {};
   String _payLang = 'ml';
   String _paymentStatus = 'Pending';
   String _paymentMode = 'UPI';
@@ -58,6 +60,13 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   bool _isInterState = false;
   bool _supplyVerified = false;
   bool _lookingUpPin = false;
+
+  TextEditingController _qtyControllerFor(String key) {
+    return _qtyCtrls.putIfAbsent(key, () {
+      final qty = _cartQty[key] ?? 0;
+      return TextEditingController(text: qty > 0 ? '$qty' : '');
+    });
+  }
 
   @override
   void initState() {
@@ -97,6 +106,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       _isInterState = verified;
       _supplyVerified = true;
     } else {
+      _isInterState = false;
       _supplyVerified = false;
     }
   }
@@ -134,6 +144,9 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
     _discountPercentCtrl.dispose();
     _discountFlatCtrl.dispose();
     _paidAmountCtrl.dispose();
+    for (final c in _qtyCtrls.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -175,6 +188,9 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       _discountFlatCtrl.clear();
       _paidAmountCtrl.clear();
       _cartQty.clear();
+      for (final c in _qtyCtrls.values) {
+        c.clear();
+      }
       _paymentStatus = 'Pending';
       _paymentMode = 'UPI';
       _orderStatus = 'New Inquiry';
@@ -270,6 +286,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
           isError: true);
       return;
     }
+    _syncSupplyType();
     final resolvedPaidAmt = _paymentStatus == 'Paid'
         ? calc.total
         : (_paymentStatus == 'Partial'
@@ -318,15 +335,15 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       if (mounted) {
         UiHelpers.showFeedback(context, widget.s.t('order_saved'));
       }
-      if (sendPayment && widget.templates.isNotEmpty) {
-        final payTpl = widget.templates.firstWhere(
-          (t) => t.stage == 'payment',
-          orElse: () => widget.templates.first,
-        );
-        final msg = TemplateEngine.render(
-          templateBody: payTpl.bodyForLang(_payLang),
+      if (sendPayment) {
+        final built = TemplateEngine.buildOrderStatusMessage(
           profile: widget.profile,
           products: widget.products,
+          templates: widget.templates,
+          lang: _payLang,
+          orderStatus: resolvedOrderStatus,
+          paymentStatus: _paymentStatus,
+          paymentMode: _paymentMode,
           orderItems: order.items,
           subtotal: calc.subtotal,
           discountAmount: calc.discountAmount,
@@ -342,17 +359,16 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
           customerAddress: order.address,
           invoiceNumber: invNo,
           packSummary: order.itemsSummary,
-          includeOrderBillHeader: true,
         );
         await WhatsAppService.openDirectChat(
           phone: order.phone,
-          message: msg,
+          message: built.message,
           logMeta: WhatsAppLogMeta(
             recipientName: order.customerName,
             orderId: orderId,
-            templateId: payTpl.id,
-            templateTitle: payTpl.title,
-            stage: payTpl.stage,
+            templateId: built.template?.id ?? 'cod_confirm',
+            templateTitle: built.template?.title ?? 'COD Confirmation',
+            stage: built.stage,
             lang: _payLang,
             mode: 'order_stage',
           ),
@@ -363,6 +379,43 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
         UiHelpers.showFeedback(context, widget.s.t('action_failed'),
             isError: true);
       }
+    }
+  }
+
+  String _sendButtonLabel(AppStrings s, String resolvedStage) {
+    switch (resolvedStage) {
+      case 'paid':
+        return s.t('save_and_send_paid');
+      case 'cod':
+        return s.t('save_and_send_cod');
+      case 'dispatched':
+        return s.t('save_and_send_dispatch');
+      case 'review':
+        return s.t('save_and_send_review');
+      case 'address':
+        return s.t('save_and_send_address');
+      default:
+        return s.t('save_and_pay_msg');
+    }
+  }
+
+  String _resolvedStageSummary(AppStrings s, String resolvedStage) {
+    switch (resolvedStage) {
+      case 'paid':
+        return 'Payment Received ($_paymentMode)';
+      case 'cod':
+        return 'COD Order Confirmation';
+      case 'dispatched':
+        return 'Order Dispatched & Tracking';
+      case 'review':
+        return 'Delivery Review Follow-up';
+      case 'address':
+        return 'Address / Order Info';
+      default:
+        if (_paymentStatus == 'Partial') {
+          return 'Partial Payment & Balance Due ($_paymentMode)';
+        }
+        return 'Payment Request ($_paymentMode)';
     }
   }
 
@@ -572,41 +625,38 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                   ),
                 ],
               ),
-              if (_supplyVerified)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Row(
-                    children: [
-                      Icon(Icons.verified_outlined,
-                          size: 15,
-                          color: _isInterState
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  children: [
+                    Icon(
+                      _supplyVerified
+                          ? Icons.verified_outlined
+                          : Icons.location_on_outlined,
+                      size: 15,
+                      color: _supplyVerified && _isInterState
+                          ? Colors.indigo.shade700
+                          : Colors.teal.shade700,
+                    ),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Text(
+                        _supplyVerified
+                            ? (_isInterState
+                                ? s.t('supply_verified_inter')
+                                : s.t('supply_verified_intra'))
+                            : s.t('supply_default_intra'),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: _supplyVerified && _isInterState
                               ? Colors.indigo.shade700
-                              : Colors.teal.shade700),
-                      const SizedBox(width: 5),
-                      Expanded(
-                        child: Text(
-                          _isInterState
-                              ? s.t('supply_verified_inter')
-                              : s.t('supply_verified_intra'),
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: _isInterState
-                                ? Colors.indigo.shade700
-                                : Colors.teal.shade700,
-                          ),
+                              : Colors.teal.shade700,
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                title: Text(s.t('inter_state_igst'),
-                    style: const TextStyle(fontSize: 12)),
-                value: _isInterState,
-                onChanged: (v) => setState(() => _isInterState = v),
               ),
             ],
           ),
@@ -629,7 +679,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
               ...widget.products.where((p) => p.active).expand((product) {
                 return product.packs.map((pack) {
                   final key = '${product.id}__${pack.label}';
-                  final qty = _cartQty[key] ?? 0;
+                  final qtyCtrl = _qtyControllerFor(key);
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Row(
@@ -650,37 +700,39 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                             ],
                           ),
                         ),
-                        Container(
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF1F5F4),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                icon: const Icon(Icons.remove, size: 16),
-                                visualDensity: VisualDensity.compact,
-                                onPressed: qty > 0
-                                    ? () => setState(
-                                        () => _cartQty[key] = qty - 1)
-                                    : null,
-                              ),
-                              Text('$qty',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 13,
-                                    fontFeatures: [
-                                      FontFeature.tabularFigures()
-                                    ],
-                                  )),
-                              IconButton(
-                                icon: const Icon(Icons.add, size: 16),
-                                visualDensity: VisualDensity.compact,
-                                onPressed: () =>
-                                    setState(() => _cartQty[key] = qty + 1),
-                              ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          width: 72,
+                          child: TextField(
+                            controller: qtyCtrl,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
                             ],
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13.5,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                            onChanged: (v) {
+                              setState(() {
+                                _cartQty[key] = int.tryParse(v.trim()) ?? 0;
+                              });
+                            },
+                            decoration: InputDecoration(
+                              hintText: '0',
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 8),
+                              filled: true,
+                              fillColor: (_cartQty[key] ?? 0) > 0
+                                  ? const Color(0xFFECFDF5)
+                                  : const Color(0xFFF8FAFC),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
                           ),
                         ),
                       ],
@@ -947,32 +999,90 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _saveOrder(calc, items),
-                      icon: const Icon(Icons.save_outlined, size: 17),
-                      label: Text(s.t('save_order'),
-                          style: const TextStyle(fontSize: 12)),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF16A34A),
-                        foregroundColor: Colors.white,
+              Builder(builder: (context) {
+                final resolvedStage = TemplateEngine.resolveOrderStage(
+                  orderStatus: (_orderStatus == 'New Inquiry' && items.isNotEmpty)
+                      ? 'Address Received'
+                      : _orderStatus,
+                  paymentStatus: _paymentStatus,
+                  paymentMode: _paymentMode,
+                  hasItems: items.isNotEmpty,
+                );
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF0FDF4),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                            color: const Color(0xFF16A34A)
+                                .withValues(alpha: 0.28)),
                       ),
-                      onPressed: () =>
-                          _saveOrder(calc, items, sendPayment: true),
-                      icon: const Icon(Icons.send_rounded, size: 16),
-                      label: Text(s.t('save_and_pay_msg'),
-                          style: const TextStyle(fontSize: 11)),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.chat_outlined,
+                              size: 14, color: Color(0xFF15803D)),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '${s.t("msg_will_send_prefix")}: ${_resolvedStageSummary(s, resolvedStage)}',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF15803D),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
-              ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(0, 38),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 6),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: () => _saveOrder(calc, items),
+                            icon: const Icon(Icons.save_outlined, size: 16),
+                            label: Text(s.t('save_order'),
+                                style: const TextStyle(fontSize: 11.5)),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFF16A34A),
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size(0, 38),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 6),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: () =>
+                                _saveOrder(calc, items, sendPayment: true),
+                            icon: const Icon(Icons.send_rounded, size: 15),
+                            label: Text(
+                              _sendButtonLabel(s, resolvedStage),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 11),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                );
+              }),
             ],
           ),
         );

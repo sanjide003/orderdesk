@@ -1,6 +1,7 @@
 import '../models/business_profile.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
+import '../models/template_model.dart';
 
 class TemplateEngine {
   static String formatMoney(double amount) {
@@ -45,6 +46,10 @@ class TemplateEngine {
     double exclusiveTaxAdded = 0,
     required double deliveryCharge,
     required double totalAmount,
+    double paidAmount = 0,
+    double balanceDue = 0,
+    String paymentStatus = '',
+    String paymentMode = '',
     String customerName = '',
     String packSummary = '',
   }) {
@@ -74,6 +79,27 @@ class TemplateEngine {
         deliveryCharge <= 0 ? '*Free Delivery*' : formatMoney(deliveryCharge);
     buffer.writeln('• Delivery Charge: $deliveryLine');
     buffer.writeln('• *Grand Total: ${formatMoney(totalAmount)}*');
+
+    final payStatusClean = paymentStatus.trim();
+    final payModeClean = paymentMode.trim();
+    if (payStatusClean == 'Paid') {
+      buffer.writeln(
+        '• *Payment Status:* Paid${payModeClean.isNotEmpty ? " ($payModeClean)" : ""}',
+      );
+    } else if (payStatusClean == 'Partial') {
+      buffer.writeln(
+        '• Paid Amount: ${formatMoney(paidAmount)}${payModeClean.isNotEmpty ? " ($payModeClean)" : ""}',
+      );
+      buffer.writeln('• *Balance Due: ${formatMoney(balanceDue)}*');
+    } else if (payModeClean == 'COD') {
+      final codDue = balanceDue > 0 ? balanceDue : totalAmount;
+      buffer.writeln('• *Payment Mode:* Cash on Delivery (COD)');
+      buffer.writeln('• *Payable on Delivery: ${formatMoney(codDue)}*');
+    } else if (payModeClean.isNotEmpty) {
+      buffer.writeln(
+        '• Payment Mode: $payModeClean (${payStatusClean.isEmpty ? "Pending" : payStatusClean})',
+      );
+    }
     return buffer.toString().trim();
   }
 
@@ -110,6 +136,188 @@ class TemplateEngine {
     return buffer.toString().trim();
   }
 
+  /// Resolves the exact WhatsApp template stage from Order Status, Payment Status,
+  /// and Payment Mode so outgoing messages always match the selected order state.
+  static String resolveOrderStage({
+    required String orderStatus,
+    required String paymentStatus,
+    required String paymentMode,
+    bool hasItems = true,
+  }) {
+    if (orderStatus == 'Review Sent') return 'review';
+    if (orderStatus == 'Dispatched' || orderStatus == 'Delivered') {
+      return 'dispatched';
+    }
+    if (paymentStatus == 'Paid') return 'paid';
+    if (paymentMode == 'COD') return 'cod';
+    if (!hasItems && orderStatus == 'New Inquiry') return 'address';
+    return 'payment';
+  }
+
+  static TemplateModel? findTemplateForStage(
+    List<TemplateModel> templates,
+    String stage,
+  ) {
+    if (templates.isEmpty) return null;
+    for (final t in templates) {
+      if (t.stage == stage && t.productId.isEmpty) return t;
+    }
+    for (final t in templates) {
+      if (t.stage == stage) return t;
+    }
+    return templates.first;
+  }
+
+  static String _buildCodConfirmationBody({
+    required String lang,
+    required String customerName,
+    required String billBlock,
+    required BusinessProfile profile,
+  }) {
+    final name = customerName.trim().isEmpty ? 'Customer' : customerName.trim();
+    final brand = profile.brandName.trim();
+    final tagline = profile.tagline.trim();
+    final footer = brand.isEmpty
+        ? ''
+        : (tagline.isEmpty ? '*$brand*' : '*$brand*\n`$tagline`');
+
+    switch (lang) {
+      case 'en':
+        return '👋 Hello *$name*,\n\n'
+            '*Order Confirmed (Cash on Delivery)* ✅\n\n'
+            '$billBlock\n\n'
+            'Please keep the total amount ready in cash at the time of delivery.\n'
+            'We will share your ${profile.courierName} tracking details once dispatched.'
+            '${footer.isNotEmpty ? "\n\n$footer" : ""}';
+      case 'manglish':
+        return '👋 Namaskaram *$name*,\n\n'
+            '*Order Confirmed (Cash on Delivery)* ✅\n\n'
+            '$billBlock\n\n'
+            'Parcel delivery samayathu thuka cash aayi kayyil karuthuka.\n'
+            'Dispatch cheytha udan ${profile.courierName} Tracking ID share cheyyam.'
+            '${footer.isNotEmpty ? "\n\n$footer" : ""}';
+      default:
+        return '👋 നമസ്കാരം *$name*,\n\n'
+            '*Cash on Delivery ഓർഡർ സ്ഥിരീകരിച്ചു* ✅\n\n'
+            '$billBlock\n\n'
+            'ഓർഡർ ഡെലിവറി ലഭിക്കുമ്പോൾ തുക ക്യാഷ് ആയി നൽകാവുന്നതാണ്.\n'
+            '${profile.courierName} വഴി ഡിസ്പാച്ച് ചെയ്ത ഉടൻ Tracking ID പങ്കുവെക്കുന്നതാണ്.'
+            '${footer.isNotEmpty ? "\n\n$footer" : ""}';
+    }
+  }
+
+  /// Builds the exact status-matched WhatsApp message + metadata for an order.
+  static ({String stage, TemplateModel? template, String message})
+      buildOrderStatusMessage({
+    required BusinessProfile profile,
+    required List<ProductModel> products,
+    required List<TemplateModel> templates,
+    required String lang,
+    required String orderStatus,
+    required String paymentStatus,
+    required String paymentMode,
+    required List<OrderItem> orderItems,
+    required double subtotal,
+    double discountAmount = 0,
+    double discountPercent = 0,
+    double taxAmount = 0,
+    double exclusiveTaxAdded = 0,
+    required double deliveryCharge,
+    required double totalAmount,
+    double paidAmount = 0,
+    double balanceDue = 0,
+    required String customerName,
+    required String customerPhone,
+    required String customerAddress,
+    required String invoiceNumber,
+    required String packSummary,
+    String trackingId = '',
+    String? stageOverride,
+  }) {
+    final stage = stageOverride ??
+        resolveOrderStage(
+          orderStatus: orderStatus,
+          paymentStatus: paymentStatus,
+          paymentMode: paymentMode,
+          hasItems: orderItems.isNotEmpty,
+        );
+
+    if (stage == 'cod') {
+      final billBlock = buildOrderBillBlock(
+        items: orderItems,
+        subtotal: subtotal,
+        discountAmount: discountAmount,
+        discountPercent: discountPercent,
+        taxAmount: taxAmount,
+        exclusiveTaxAdded: exclusiveTaxAdded,
+        deliveryCharge: deliveryCharge,
+        totalAmount: totalAmount,
+        paidAmount: paidAmount,
+        balanceDue: balanceDue,
+        paymentStatus: paymentStatus,
+        paymentMode: paymentMode,
+        customerName: customerName,
+        packSummary: packSummary,
+      );
+      return (
+        stage: 'cod',
+        template: null,
+        message: _buildCodConfirmationBody(
+          lang: lang,
+          customerName: customerName,
+          billBlock: billBlock,
+          profile: profile,
+        ),
+      );
+    }
+
+    final tpl = findTemplateForStage(templates, stage);
+    var body = tpl != null ? tpl.bodyForLang(lang) : 'Order Update';
+
+    if (stage == 'payment' &&
+        paymentStatus == 'Partial' &&
+        balanceDue > 0 &&
+        !body.contains('{{balance_due}}')) {
+      final dueNote = switch (lang) {
+        'en' =>
+          '\n\n*Paid:* ${formatMoney(paidAmount)}  ·  *Balance Due:* ${formatMoney(balanceDue)}',
+        'manglish' =>
+          '\n\n*Paid:* ${formatMoney(paidAmount)}  ·  *Balance Due:* ${formatMoney(balanceDue)}',
+        _ =>
+          '\n\n*ലഭിച്ച തുക:* ${formatMoney(paidAmount)}  ·  *ബാക്കി അടയ്ക്കേണ്ടത്:* ${formatMoney(balanceDue)}',
+      };
+      body = '$body$dueNote';
+    }
+
+    final msg = render(
+      templateBody: body,
+      profile: profile,
+      products: products,
+      orderItems: orderItems,
+      subtotal: subtotal,
+      discountAmount: discountAmount,
+      discountPercent: discountPercent,
+      taxAmount: taxAmount,
+      exclusiveTaxAdded: exclusiveTaxAdded,
+      deliveryCharge: deliveryCharge,
+      totalAmount: totalAmount,
+      paidAmount: paidAmount,
+      balanceDue: balanceDue,
+      paymentStatus: paymentStatus,
+      paymentMode: paymentMode,
+      customerName: customerName,
+      customerPhone: customerPhone,
+      customerAddress: customerAddress,
+      invoiceNumber: invoiceNumber,
+      packSummary: packSummary,
+      trackingId: trackingId,
+      includeOrderBillHeader: stage == 'payment' || stage == 'paid',
+      includeCustomerNameIfMissing: true,
+    );
+
+    return (stage: stage, template: tpl, message: msg);
+  }
+
   static String render({
     required String templateBody,
     required BusinessProfile profile,
@@ -125,6 +333,8 @@ class TemplateEngine {
     double totalAmount = 0,
     double paidAmount = 0,
     double balanceDue = 0,
+    String paymentStatus = '',
+    String paymentMode = '',
     String customerName = '',
     String customerPhone = '',
     String customerAddress = '',
@@ -132,6 +342,7 @@ class TemplateEngine {
     String packSummary = '',
     String trackingId = 'RXXXXXXXXXX',
     bool includeOrderBillHeader = false,
+    bool includeCustomerNameIfMissing = false,
   }) {
     final activeProd = selectedProduct ??
         (products.isNotEmpty ? products.first : null);
@@ -152,6 +363,10 @@ class TemplateEngine {
       exclusiveTaxAdded: exclusiveTaxAdded,
       deliveryCharge: deliveryCharge,
       totalAmount: totalAmount,
+      paidAmount: paidAmount,
+      balanceDue: balanceDue,
+      paymentStatus: paymentStatus,
+      paymentMode: paymentMode,
       customerName: cleanCustomerName,
       packSummary: packSummary,
     );
@@ -179,6 +394,8 @@ class TemplateEngine {
       '{{customer_address}}': customerAddress.trim(),
       '{{invoice_number}}': invoiceNumber.trim(),
       '{{tax_amount}}': formatMoney(taxAmount),
+      '{{payment_status}}': paymentStatus.trim(),
+      '{{payment_mode}}': paymentMode.trim(),
       '{{product_name}}': activeProd?.name ?? profile.brandName,
       '{{product_origin}}': activeProd?.origin ?? '',
       '{{product_highlights}}': activeProd?.highlights.join('\n') ?? '',
@@ -220,7 +437,7 @@ class TemplateEngine {
         orderItems.isNotEmpty &&
         !hasBillPlaceholder) {
       output = '$billBlock\n\n$output';
-    } else if (includeOrderBillHeader &&
+    } else if ((includeOrderBillHeader || includeCustomerNameIfMissing) &&
         cleanCustomerName.isNotEmpty &&
         !output.toLowerCase().contains(cleanCustomerName.toLowerCase())) {
       output = '*Customer:* $cleanCustomerName\n\n$output';
@@ -249,6 +466,8 @@ class TemplateEngine {
       '{{total_amount}}',
       '{{paid_amount}}',
       '{{balance_due}}',
+      '{{payment_status}}',
+      '{{payment_mode}}',
       '{{pack_summary}}',
       '{{tracking_id}}',
       '{{tracking_url}}',

@@ -1,10 +1,12 @@
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/business_profile.dart';
+import '../models/delivery_rules.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
 import '../models/template_model.dart';
 import '../services/app_strings.dart';
+import '../services/delivery_calculator.dart';
 import '../services/firestore_service.dart';
 import '../services/pdf_document_service.dart';
 import '../services/pincode_service.dart';
@@ -17,6 +19,7 @@ import 'bin_screen.dart';
 class OrdersScreen extends StatefulWidget {
   final FirestoreService service;
   final BusinessProfile profile;
+  final DeliveryRules rules;
   final List<ProductModel> products;
   final List<TemplateModel> templates;
   final List<OrderModel> orders;
@@ -28,6 +31,7 @@ class OrdersScreen extends StatefulWidget {
     super.key,
     required this.service,
     required this.profile,
+    this.rules = const DeliveryRules(),
     required this.products,
     required this.templates,
     required this.orders,
@@ -278,6 +282,45 @@ class _OrdersScreenState extends State<OrdersScreen> {
     final gstinCtrl = TextEditingController(text: order.customerGstin);
     final trackCtrl = TextEditingController(text: order.trackingId);
     final notesCtrl = TextEditingController(text: order.notes);
+    final discPctCtrl = TextEditingController(
+      text: order.discountPercent > 0
+          ? (order.discountPercent == order.discountPercent.roundToDouble()
+              ? '${order.discountPercent.toInt()}'
+              : order.discountPercent.toStringAsFixed(1))
+          : '',
+    );
+    final discFlatCtrl = TextEditingController(
+      text: (order.discountPercent <= 0 && order.discountAmount > 0)
+          ? (order.discountAmount == order.discountAmount.roundToDouble()
+              ? '${order.discountAmount.toInt()}'
+              : order.discountAmount.toStringAsFixed(2))
+          : '',
+    );
+
+    final baseCalc = DeliveryCalculator.calculate(
+      items: order.items,
+      rules: widget.rules,
+      discountPercent: order.discountPercent > 0 ? order.discountPercent : null,
+      discountFlatAmount:
+          (order.discountPercent <= 0 && order.discountAmount > 0)
+              ? order.discountAmount
+              : null,
+    );
+    final hasCustomDelivery =
+        (baseCalc.deliveryCharge - order.deliveryCharge).abs() > 0.01;
+    final deliveryOverrideCtrl = TextEditingController(
+      text: hasCustomDelivery
+          ? (order.deliveryCharge == order.deliveryCharge.roundToDouble()
+              ? '${order.deliveryCharge.toInt()}'
+              : order.deliveryCharge.toStringAsFixed(2))
+          : '',
+    );
+
+    final editItems = List<OrderItem>.from(order.items);
+    final qtyCtrls = editItems
+        .map((it) => TextEditingController(text: '${it.quantity}'))
+        .toList();
+
     String editOrderStatus = OrderModel.statuses.contains(order.status)
         ? order.status
         : OrderModel.statuses.first;
@@ -288,366 +331,731 @@ class _OrdersScreenState extends State<OrdersScreen> {
     String editPayMode = OrderModel.paymentModes.contains(order.paymentMode)
         ? order.paymentMode
         : 'UPI';
-    bool editInterState = order.isInterState;
+
+    bool? initialVerified = PincodeService.verifyInterStateSupply(
+      businessState: widget.profile.businessState,
+      businessStateCode: widget.profile.businessStateCode,
+      businessPincode: widget.profile.businessPincode,
+      customerState: order.placeOfSupply,
+      customerPincode: order.pincode,
+    );
+    bool editInterState = initialVerified ?? false;
+    bool supplyVerified = initialVerified != null;
     bool lookingUpPin = false;
     final paidAmtCtrl = TextEditingController(
       text: order.paidAmount > 0 ? '${order.paidAmount.toInt()}' : '',
     );
+
+    void syncEditSupply() {
+      final verified = PincodeService.verifyInterStateSupply(
+        businessState: widget.profile.businessState,
+        businessStateCode: widget.profile.businessStateCode,
+        businessPincode: widget.profile.businessPincode,
+        customerState: supplyCtrl.text,
+        customerPincode: pinCtrl.text,
+      );
+      if (verified != null) {
+        editInterState = verified;
+        supplyVerified = true;
+      } else {
+        editInterState = false;
+        supplyVerified = false;
+      }
+    }
+
+    PriceBreakdown computeEditCalc() {
+      final activeItems = editItems.where((it) => it.quantity > 0).toList();
+      return DeliveryCalculator.calculate(
+        items: activeItems,
+        rules: widget.rules,
+        manualDeliveryOverride:
+            double.tryParse(deliveryOverrideCtrl.text.trim()),
+        discountPercent: double.tryParse(discPctCtrl.text.trim()),
+        discountFlatAmount: double.tryParse(discFlatCtrl.text.trim()),
+      );
+    }
+
+    Future<void> pickProductToAdd(
+        BuildContext sheetCtx, StateSetter setModalState) async {
+      final activeProducts = widget.products.where((p) => p.active).toList();
+      final picked = await showModalBottomSheet<(ProductModel, ProductPack)>(
+        context: sheetCtx,
+        useSafeArea: true,
+        builder: (pCtx) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  s.t('add_product_item'),
+                  style: const TextStyle(
+                      fontSize: 15.5, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 8),
+                Flexible(
+                  child: activeProducts.isEmpty
+                      ? Center(child: Text(s.t('no_products')))
+                      : ListView(
+                          shrinkWrap: true,
+                          children: [
+                            for (final prod in activeProducts)
+                              for (final pack in prod.packs)
+                                ListTile(
+                                  dense: true,
+                                  title: Text('${prod.name} (${pack.label})',
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 13)),
+                                  subtitle: Text(
+                                    '${TemplateEngine.formatMoney(pack.price)} · ${pack.deliveryCharge <= 0 ? s.t("free_delivery") : "+${TemplateEngine.formatMoney(pack.deliveryCharge)}"}',
+                                    style: const TextStyle(fontSize: 11.5),
+                                  ),
+                                  trailing: const Icon(
+                                      Icons.add_circle_outline,
+                                      size: 18),
+                                  onTap: () => Navigator.pop(pCtx, (prod, pack)),
+                                ),
+                          ],
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      if (picked == null) return;
+      final (prod, pack) = picked;
+      setModalState(() {
+        final existingIdx = editItems.indexWhere(
+          (it) => it.productId == prod.id && it.packLabel == pack.label,
+        );
+        if (existingIdx >= 0) {
+          final nextQty = editItems[existingIdx].quantity + 1;
+          editItems[existingIdx] =
+              editItems[existingIdx].copyWith(quantity: nextQty);
+          qtyCtrls[existingIdx].text = '$nextQty';
+        } else {
+          editItems.add(
+            OrderItem(
+              productId: prod.id,
+              productName: prod.name,
+              packLabel: pack.label,
+              unitPrice: pack.price,
+              packDeliveryCharge: pack.deliveryCharge,
+              quantity: 1,
+              hsnCode: prod.hsnCode,
+              gstPercent: prod.gstPercent,
+              gstInclusive: prod.gstInclusive,
+            ),
+          );
+          qtyCtrls.add(TextEditingController(text: '1'));
+        }
+      });
+    }
 
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.only(
-            left: 16,
-            right: 16,
-            top: 16,
-            bottom: MediaQuery.of(ctx).viewInsets.bottom + 16,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  s.t('edit_order'),
-                  style: const TextStyle(
-                      fontSize: 17, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: nameCtrl,
-                  decoration: InputDecoration(
-                    labelText: s.t('customer_name'),
-                    isDense: true,
-                    border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10)),
+        builder: (ctx, setModalState) {
+          final editCalc = computeEditCalc();
+          return Padding(
+            padding: EdgeInsets.only(
+              left: 16,
+              right: 16,
+              top: 16,
+              bottom: MediaQuery.of(ctx).viewInsets.bottom + 16,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    s.t('edit_order'),
+                    style: const TextStyle(
+                        fontSize: 17, fontWeight: FontWeight.w800),
                   ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: phoneCtrl,
-                  keyboardType: TextInputType.phone,
-                  decoration: InputDecoration(
-                    labelText: s.t('whatsapp_number'),
-                    isDense: true,
-                    border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: addrCtrl,
-                  maxLines: 2,
-                  decoration: InputDecoration(
-                    labelText: s.t('delivery_address'),
-                    isDense: true,
-                    border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: pinCtrl,
-                        keyboardType: TextInputType.number,
-                        maxLength: 6,
-                        onChanged: (v) async {
-                          final clean = v.replaceAll(RegExp(r'[^0-9]'), '');
-                          if (clean.length == 6) {
-                            setModalState(() => lookingUpPin = true);
-                            final res = await PincodeService.lookup(clean);
-                            if (!ctx.mounted) return;
-                            setModalState(() {
-                              lookingUpPin = false;
-                              if (res != null) {
-                                if (res.district.isNotEmpty) {
-                                  distCtrl.text = res.district;
-                                }
-                                supplyCtrl.text = res.state;
-                                final verified =
-                                    PincodeService.verifyInterStateSupply(
-                                  businessState: widget.profile.businessState,
-                                  businessStateCode:
-                                      widget.profile.businessStateCode,
-                                  businessPincode:
-                                      widget.profile.businessPincode,
-                                  customerState: supplyCtrl.text,
-                                  customerPincode: pinCtrl.text,
-                                );
-                                if (verified != null) editInterState = verified;
-                              }
-                            });
-                          }
-                        },
-                        decoration: InputDecoration(
-                          labelText: s.t('pincode'),
-                          counterText: '',
-                          isDense: true,
-                          border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10)),
-                          suffixIcon: lookingUpPin
-                              ? const Padding(
-                                  padding: EdgeInsets.all(10),
-                                  child: SizedBox(
-                                    width: 14,
-                                    height: 14,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 2),
-                                  ),
-                                )
-                              : null,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: distCtrl,
-                        decoration: InputDecoration(
-                          labelText: s.t('district'),
-                          isDense: true,
-                          border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10)),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: supplyCtrl,
-                        onChanged: (_) {
-                          final verified = PincodeService.verifyInterStateSupply(
-                            businessState: widget.profile.businessState,
-                            businessStateCode: widget.profile.businessStateCode,
-                            businessPincode: widget.profile.businessPincode,
-                            customerState: supplyCtrl.text,
-                            customerPincode: pinCtrl.text,
-                          );
-                          if (verified != null) {
-                            setModalState(() => editInterState = verified);
-                          }
-                        },
-                        decoration: InputDecoration(
-                          labelText: s.t('place_of_supply'),
-                          isDense: true,
-                          border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10)),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: gstinCtrl,
-                        decoration: InputDecoration(
-                          labelText: s.t('customer_gstin'),
-                          isDense: true,
-                          border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10)),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: Text(s.t('inter_state_igst'),
-                      style: const TextStyle(fontSize: 12)),
-                  value: editInterState,
-                  onChanged: (v) => setModalState(() => editInterState = v),
-                ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: editOrderStatus,
-                        isDense: true,
-                        decoration: InputDecoration(
-                          labelText: s.t('order_status_label'),
-                          border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10)),
-                        ),
-                        items: OrderModel.statuses
-                            .map((st) =>
-                                DropdownMenuItem(value: st, child: Text(st)))
-                            .toList(),
-                        onChanged: (v) {
-                          if (v != null) {
-                            setModalState(() => editOrderStatus = v);
-                          }
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: editPayStatus,
-                        isDense: true,
-                        decoration: InputDecoration(
-                          labelText: s.t('payment_status'),
-                          border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10)),
-                        ),
-                        items: OrderModel.paymentStatuses
-                            .map((st) =>
-                                DropdownMenuItem(value: st, child: Text(st)))
-                            .toList(),
-                        onChanged: (v) {
-                          if (v != null) {
-                            setModalState(() => editPayStatus = v);
-                          }
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  initialValue: editPayMode,
-                  isDense: true,
-                  decoration: InputDecoration(
-                    labelText: s.t('payment_mode'),
-                    border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                  ),
-                  items: OrderModel.paymentModes
-                      .map((m) => DropdownMenuItem(value: m, child: Text(m)))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) {
-                      setModalState(() => editPayMode = v);
-                    }
-                  },
-                ),
-                if (editPayStatus == 'Partial') ...[
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 12),
                   TextField(
-                    controller: paidAmtCtrl,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
+                    controller: nameCtrl,
                     decoration: InputDecoration(
-                      labelText: s.t('paid_amount'),
-                      prefixText: '₹',
+                      labelText: s.t('customer_name'),
                       isDense: true,
                       border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10)),
                     ),
                   ),
-                ],
-                const SizedBox(height: 8),
-                TextField(
-                  controller: trackCtrl,
-                  decoration: InputDecoration(
-                    labelText: s.t('tracking_id'),
-                    isDense: true,
-                    border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: notesCtrl,
-                  decoration: InputDecoration(
-                    labelText: s.t('notes'),
-                    isDense: true,
-                    border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.pop(ctx),
-                        child: Text(s.t('cancel')),
-                      ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: phoneCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration: InputDecoration(
+                      labelText: s.t('whatsapp_number'),
+                      isDense: true,
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10)),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: FilledButton(
-                        onPressed: () async {
-                          final ok = await UiHelpers.confirmDialog(
-                            ctx,
-                            title: s.t('confirm_save'),
-                            message: s.t('save_changes_q'),
-                            confirmLabel: s.t('save'),
-                            cancelLabel: s.t('cancel'),
-                          );
-                          if (!ok) return;
-                          final resolvedPaidAmt = editPayStatus == 'Paid'
-                              ? order.totalAmount
-                              : (editPayStatus == 'Partial'
-                                  ? (double.tryParse(paidAmtCtrl.text.trim()) ??
-                                          0)
-                                      .clamp(0.0, order.totalAmount)
-                                  : 0.0);
-                          try {
-                            await widget.service.saveOrder(order.copyWith(
-                              customerName: nameCtrl.text.trim().isEmpty
-                                  ? order.customerName
-                                  : nameCtrl.text.trim(),
-                              phone: phoneCtrl.text.trim(),
-                              address: addrCtrl.text.trim(),
-                              pincode: pinCtrl.text.trim(),
-                              district: distCtrl.text.trim(),
-                              placeOfSupply: supplyCtrl.text.trim(),
-                              customerGstin: gstinCtrl.text.trim().toUpperCase(),
-                              isInterState: editInterState,
-                              status: editOrderStatus,
-                              paymentStatus: editPayStatus,
-                              paymentMode: editPayMode,
-                              paidAmount: resolvedPaidAmt,
-                              paidAt: editPayStatus == 'Pending'
-                                  ? null
-                                  : (order.paidAt ?? DateTime.now()),
-                              trackingId: trackCtrl.text.trim(),
-                              notes: notesCtrl.text.trim(),
-                            ));
-                            if (ctx.mounted) Navigator.pop(ctx);
-                            if (mounted) {
-                              UiHelpers.showFeedback(
-                                  context, s.t('order_updated'));
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: addrCtrl,
+                    maxLines: 2,
+                    decoration: InputDecoration(
+                      labelText: s.t('delivery_address'),
+                      isDense: true,
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: pinCtrl,
+                          keyboardType: TextInputType.number,
+                          maxLength: 6,
+                          onChanged: (v) async {
+                            final clean = v.replaceAll(RegExp(r'[^0-9]'), '');
+                            if (clean.length == 6) {
+                              setModalState(() => lookingUpPin = true);
+                              final res = await PincodeService.lookup(clean);
+                              if (!ctx.mounted) return;
+                              setModalState(() {
+                                lookingUpPin = false;
+                                if (res != null) {
+                                  if (res.district.isNotEmpty) {
+                                    distCtrl.text = res.district;
+                                  }
+                                  supplyCtrl.text = res.state;
+                                }
+                                syncEditSupply();
+                              });
+                            } else {
+                              setModalState(syncEditSupply);
                             }
-                          } catch (_) {
-                            if (mounted) {
-                              UiHelpers.showFeedback(
-                                  context, s.t('action_failed'),
-                                  isError: true);
+                          },
+                          decoration: InputDecoration(
+                            labelText: s.t('pincode'),
+                            counterText: '',
+                            isDense: true,
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10)),
+                            suffixIcon: lookingUpPin
+                                ? const Padding(
+                                    padding: EdgeInsets.all(10),
+                                    child: SizedBox(
+                                      width: 14,
+                                      height: 14,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2),
+                                    ),
+                                  )
+                                : null,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: distCtrl,
+                          decoration: InputDecoration(
+                            labelText: s.t('district'),
+                            isDense: true,
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: supplyCtrl,
+                          onChanged: (_) => setModalState(syncEditSupply),
+                          decoration: InputDecoration(
+                            labelText: s.t('place_of_supply'),
+                            isDense: true,
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: gstinCtrl,
+                          decoration: InputDecoration(
+                            labelText: s.t('customer_gstin'),
+                            isDense: true,
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6, bottom: 8),
+                    child: Row(
+                      children: [
+                        Icon(
+                          supplyVerified
+                              ? Icons.verified_outlined
+                              : Icons.location_on_outlined,
+                          size: 14,
+                          color: supplyVerified && editInterState
+                              ? Colors.indigo.shade700
+                              : Colors.teal.shade700,
+                        ),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            supplyVerified
+                                ? (editInterState
+                                    ? s.t('supply_verified_inter')
+                                    : s.t('supply_verified_intra'))
+                                : s.t('supply_default_intra'),
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: supplyVerified && editInterState
+                                  ? Colors.indigo.shade700
+                                  : Colors.teal.shade700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // Editable Products & Packs Section
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.black12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                s.t('order_items_edit'),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                            ),
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 28),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 2),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              onPressed: () =>
+                                  pickProductToAdd(ctx, setModalState),
+                              icon: const Icon(Icons.add, size: 14),
+                              label: Text(s.t('add_product_item'),
+                                  style: const TextStyle(fontSize: 11)),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        for (int idx = 0; idx < editItems.length; idx++)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 3),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '${editItems[idx].productName} (${editItems[idx].packLabel})',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${TemplateEngine.formatMoney(editItems[idx].unitPrice)} × ${editItems[idx].quantity} = ${TemplateEngine.formatMoney(editItems[idx].lineSubtotal)}',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: Colors.grey.shade700,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                SizedBox(
+                                  width: 58,
+                                  child: TextField(
+                                    controller: qtyCtrls[idx],
+                                    keyboardType: TextInputType.number,
+                                    inputFormatters: [
+                                      FilteringTextInputFormatter.digitsOnly,
+                                    ],
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures()
+                                      ],
+                                    ),
+                                    onChanged: (v) {
+                                      setModalState(() {
+                                        final q = int.tryParse(v.trim()) ?? 0;
+                                        editItems[idx] = editItems[idx]
+                                            .copyWith(quantity: q);
+                                      });
+                                    },
+                                    decoration: InputDecoration(
+                                      hintText: '0',
+                                      isDense: true,
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                              horizontal: 6, vertical: 6),
+                                      filled: true,
+                                      fillColor: Colors.white,
+                                      border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints(
+                                      minWidth: 28, minHeight: 28),
+                                  padding: EdgeInsets.zero,
+                                  icon: const Icon(Icons.close,
+                                      size: 16, color: Colors.red),
+                                  onPressed: () {
+                                    setModalState(() {
+                                      qtyCtrls[idx].dispose();
+                                      qtyCtrls.removeAt(idx);
+                                      editItems.removeAt(idx);
+                                    });
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: discPctCtrl,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                        decimal: true),
+                                onChanged: (v) {
+                                  if (v.trim().isNotEmpty &&
+                                      discFlatCtrl.text.isNotEmpty) {
+                                    discFlatCtrl.clear();
+                                  }
+                                  setModalState(() {});
+                                },
+                                decoration: InputDecoration(
+                                  labelText: s.t('discount_percent'),
+                                  hintText: '0',
+                                  suffixText: '%',
+                                  isDense: true,
+                                  filled: true,
+                                  fillColor: Colors.white,
+                                  border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(8)),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: TextField(
+                                controller: discFlatCtrl,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                        decimal: true),
+                                onChanged: (v) {
+                                  if (v.trim().isNotEmpty &&
+                                      discPctCtrl.text.isNotEmpty) {
+                                    discPctCtrl.clear();
+                                  }
+                                  setModalState(() {});
+                                },
+                                decoration: InputDecoration(
+                                  labelText: s.t('discount_amount'),
+                                  hintText: '0',
+                                  prefixText: '₹',
+                                  isDense: true,
+                                  filled: true,
+                                  fillColor: Colors.white,
+                                  border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(8)),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: TextField(
+                                controller: deliveryOverrideCtrl,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                        decimal: true),
+                                onChanged: (_) => setModalState(() {}),
+                                decoration: InputDecoration(
+                                  labelText: s.t('override_delivery'),
+                                  hintText: 'Auto',
+                                  prefixText: '₹',
+                                  isDense: true,
+                                  filled: true,
+                                  fillColor: Colors.white,
+                                  border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(8)),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          '${s.t("items_total")}: ${TemplateEngine.formatMoney(editCalc.subtotal)}  ·  ${s.t("delivery")}: ${TemplateEngine.formatMoney(editCalc.deliveryCharge)}  ·  ${s.t("total")}: ${TemplateEngine.formatMoney(editCalc.total)}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: editOrderStatus,
+                          isDense: true,
+                          decoration: InputDecoration(
+                            labelText: s.t('order_status_label'),
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10)),
+                          ),
+                          items: OrderModel.statuses
+                              .map((st) =>
+                                  DropdownMenuItem(value: st, child: Text(st)))
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) {
+                              setModalState(() => editOrderStatus = v);
                             }
-                          }
-                        },
-                        child: Text(s.t('save')),
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: editPayStatus,
+                          isDense: true,
+                          decoration: InputDecoration(
+                            labelText: s.t('payment_status'),
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10)),
+                          ),
+                          items: OrderModel.paymentStatuses
+                              .map((st) =>
+                                  DropdownMenuItem(value: st, child: Text(st)))
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) {
+                              setModalState(() => editPayStatus = v);
+                            }
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: editPayMode,
+                    isDense: true,
+                    decoration: InputDecoration(
+                      labelText: s.t('payment_mode'),
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                    ),
+                    items: OrderModel.paymentModes
+                        .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) {
+                        setModalState(() => editPayMode = v);
+                      }
+                    },
+                  ),
+                  if (editPayStatus == 'Partial') ...[
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: paidAmtCtrl,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(
+                        labelText: s.t('paid_amount'),
+                        prefixText: '₹',
+                        isDense: true,
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10)),
                       ),
                     ),
                   ],
-                ),
-              ],
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: trackCtrl,
+                    decoration: InputDecoration(
+                      labelText: s.t('tracking_id'),
+                      isDense: true,
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: notesCtrl,
+                    decoration: InputDecoration(
+                      labelText: s.t('notes'),
+                      isDense: true,
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 36),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: () => Navigator.pop(ctx),
+                          child: Text(s.t('cancel')),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(0, 36),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: () async {
+                            final ok = await UiHelpers.confirmDialog(
+                              ctx,
+                              title: s.t('confirm_save'),
+                              message: s.t('save_changes_q'),
+                              confirmLabel: s.t('save'),
+                              cancelLabel: s.t('cancel'),
+                            );
+                            if (!ok) return;
+                            final finalCalc = computeEditCalc();
+                            final finalTotal = finalCalc.total;
+                            final resolvedPaidAmt = editPayStatus == 'Paid'
+                                ? finalTotal
+                                : (editPayStatus == 'Partial'
+                                    ? (double.tryParse(
+                                                paidAmtCtrl.text.trim()) ??
+                                            0)
+                                        .clamp(0.0, finalTotal)
+                                    : 0.0);
+                            try {
+                              await widget.service.saveOrder(order.copyWith(
+                                customerName: nameCtrl.text.trim().isEmpty
+                                    ? order.customerName
+                                    : nameCtrl.text.trim(),
+                                phone: phoneCtrl.text.trim(),
+                                address: addrCtrl.text.trim(),
+                                pincode: pinCtrl.text.trim(),
+                                district: distCtrl.text.trim(),
+                                placeOfSupply: supplyCtrl.text.trim(),
+                                customerGstin:
+                                    gstinCtrl.text.trim().toUpperCase(),
+                                isInterState: editInterState,
+                                items: finalCalc.resolvedItems,
+                                subtotal: finalCalc.subtotal,
+                                taxableSubtotal: finalCalc.taxableTotal,
+                                totalTax: finalCalc.taxTotal,
+                                discountPercent: finalCalc.discountPercent,
+                                discountAmount: finalCalc.discountAmount,
+                                deliveryCharge: finalCalc.deliveryCharge,
+                                totalAmount: finalTotal,
+                                status: editOrderStatus,
+                                paymentStatus: editPayStatus,
+                                paymentMode: editPayMode,
+                                paidAmount: resolvedPaidAmt,
+                                paidAt: editPayStatus == 'Pending'
+                                    ? null
+                                    : (order.paidAt ?? DateTime.now()),
+                                trackingId: trackCtrl.text.trim(),
+                                notes: notesCtrl.text.trim(),
+                              ));
+                              if (ctx.mounted) Navigator.pop(ctx);
+                              if (mounted) {
+                                UiHelpers.showFeedback(
+                                    context, s.t('order_updated'));
+                              }
+                            } catch (_) {
+                              if (mounted) {
+                                UiHelpers.showFeedback(
+                                    context, s.t('action_failed'),
+                                    isError: true);
+                              }
+                            }
+                          },
+                          child: Text(s.t('save')),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
-  }
-
-  TemplateModel? _findTemplateForStage(String stage) {
-    for (final t in widget.templates) {
-      if (t.stage == stage && t.productId.isEmpty) return t;
+    nameCtrl.dispose();
+    phoneCtrl.dispose();
+    addrCtrl.dispose();
+    pinCtrl.dispose();
+    distCtrl.dispose();
+    supplyCtrl.dispose();
+    gstinCtrl.dispose();
+    trackCtrl.dispose();
+    notesCtrl.dispose();
+    discPctCtrl.dispose();
+    discFlatCtrl.dispose();
+    deliveryOverrideCtrl.dispose();
+    paidAmtCtrl.dispose();
+    for (final c in qtyCtrls) {
+      c.dispose();
     }
-    for (final t in widget.templates) {
-      if (t.stage == stage) return t;
-    }
-    return widget.templates.isNotEmpty ? widget.templates.first : null;
   }
 
   Future<void> _openStageWhatsApp(
@@ -660,13 +1068,15 @@ class _OrdersScreenState extends State<OrdersScreen> {
       UiHelpers.showFeedback(context, s.t('enter_phone_first'), isError: true);
       return;
     }
-    final tpl = _findTemplateForStage(stage);
     final lang = widget.profile.appLanguage;
-    final body = tpl != null ? tpl.bodyForLang(lang) : 'Order Update';
-    final msg = TemplateEngine.render(
-      templateBody: body,
+    final built = TemplateEngine.buildOrderStatusMessage(
       profile: widget.profile,
       products: widget.products,
+      templates: widget.templates,
+      lang: lang,
+      orderStatus: order.status,
+      paymentStatus: order.paymentStatus,
+      paymentMode: order.paymentMode,
       orderItems: order.items,
       subtotal: order.subtotal,
       discountAmount: order.discountAmount,
@@ -682,17 +1092,17 @@ class _OrdersScreenState extends State<OrdersScreen> {
       invoiceNumber: order.displayInvoiceNumber,
       packSummary: order.itemsSummary,
       trackingId: trackingIdOverride ?? order.trackingId,
-      includeOrderBillHeader: stage == 'payment',
+      stageOverride: stage,
     );
     await WhatsAppService.openDirectChat(
       phone: order.phone,
-      message: msg,
+      message: built.message,
       logMeta: WhatsAppLogMeta(
         recipientName: order.customerName,
         orderId: order.id,
-        templateId: tpl?.id ?? '',
-        templateTitle: tpl?.title ?? '',
-        stage: stage,
+        templateId: built.template?.id ?? 'cod_confirm',
+        templateTitle: built.template?.title ?? 'COD Confirmation',
+        stage: built.stage,
         lang: lang,
         mode: 'order_stage',
       ),
@@ -1272,261 +1682,301 @@ class _OrdersScreenState extends State<OrdersScreen> {
                               ),
                             ],
                             const SizedBox(height: 10),
-                            if (order.isPaymentPending) ...[
-                              Row(
+                            Builder(builder: (context) {
+                              final compactOutlined = OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 32),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 4),
+                                tapTargetSize:
+                                    MaterialTapTargetSize.shrinkWrap,
+                                visualDensity: VisualDensity.compact,
+                              );
+                              ButtonStyle compactFilled(Color bg) =>
+                                  FilledButton.styleFrom(
+                                    backgroundColor: bg,
+                                    foregroundColor: Colors.white,
+                                    minimumSize: const Size(0, 32),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 4),
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                    visualDensity: VisualDensity.compact,
+                                  );
+                              const compactIconConstraints = BoxConstraints(
+                                minWidth: 32,
+                                minHeight: 32,
+                              );
+
+                              final defaultStage =
+                                  TemplateEngine.resolveOrderStage(
+                                orderStatus: order.status,
+                                paymentStatus: order.paymentStatus,
+                                paymentMode: order.paymentMode,
+                                hasItems: order.items.isNotEmpty,
+                              );
+
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  Expanded(
-                                    child: OutlinedButton.icon(
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor:
-                                            const Color(0xFF0F766E),
-                                        side: const BorderSide(
-                                            color: Color(0xFF0F766E)),
-                                        visualDensity: VisualDensity.compact,
-                                      ),
-                                      onPressed: () =>
-                                          _quickSendPayment(order),
-                                      icon: const Icon(Icons.qr_code_2_rounded,
-                                          size: 14),
-                                      label: Text(s.t('send_payment'),
-                                          style:
-                                              const TextStyle(fontSize: 11)),
+                                  if (order.isPaymentPending) ...[
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: OutlinedButton.icon(
+                                            style: OutlinedButton.styleFrom(
+                                              foregroundColor:
+                                                  const Color(0xFF0F766E),
+                                              side: const BorderSide(
+                                                  color: Color(0xFF0F766E)),
+                                              minimumSize: const Size(0, 32),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 10,
+                                                      vertical: 4),
+                                              tapTargetSize:
+                                                  MaterialTapTargetSize
+                                                      .shrinkWrap,
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                            ),
+                                            onPressed: () =>
+                                                _quickSendPayment(order),
+                                            icon: const Icon(
+                                                Icons.qr_code_2_rounded,
+                                                size: 14),
+                                            label: Text(s.t('send_payment'),
+                                                style: const TextStyle(
+                                                    fontSize: 11)),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: FilledButton.icon(
+                                            style: compactFilled(
+                                                Colors.blue.shade700),
+                                            onPressed: () =>
+                                                _quickMarkPaid(order),
+                                            icon: const Icon(
+                                                Icons.check_circle_outline,
+                                                size: 14),
+                                            label: Text(s.t('mark_paid'),
+                                                style: const TextStyle(
+                                                    fontSize: 11)),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: FilledButton.icon(
-                                      style: FilledButton.styleFrom(
-                                        backgroundColor: Colors.blue.shade700,
-                                        foregroundColor: Colors.white,
-                                        visualDensity: VisualDensity.compact,
-                                      ),
-                                      onPressed: () => _quickMarkPaid(order),
+                                    const SizedBox(height: 6),
+                                  ],
+                                  if (canDispatch) ...[
+                                    FilledButton.icon(
+                                      style:
+                                          compactFilled(Colors.purple.shade700),
+                                      onPressed: () => _quickDispatch(order),
                                       icon: const Icon(
-                                          Icons.check_circle_outline,
+                                          Icons.local_shipping_outlined,
                                           size: 14),
-                                      label: Text(s.t('mark_paid'),
-                                          style:
-                                              const TextStyle(fontSize: 11)),
+                                      label: Text(s.t('dispatch_order'),
+                                          style: const TextStyle(fontSize: 11)),
                                     ),
+                                    const SizedBox(height: 6),
+                                  ] else if ((order.status == 'Dispatched' ||
+                                          order.status == 'Delivered') &&
+                                      !order.reviewSent) ...[
+                                    FilledButton.icon(
+                                      style:
+                                          compactFilled(Colors.teal.shade700),
+                                      onPressed: () => _quickSendReview(order),
+                                      icon: const Icon(
+                                          Icons.star_outline_rounded,
+                                          size: 14),
+                                      label: Text(s.t('send_review'),
+                                          style: const TextStyle(fontSize: 11)),
+                                    ),
+                                    const SizedBox(height: 6),
+                                  ],
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: OutlinedButton.icon(
+                                          style: compactOutlined,
+                                          onPressed: () =>
+                                              _openOrderPdfChooser(
+                                            title:
+                                                '${s.t("gst_invoice_pdf")} (${order.displayInvoiceNumber})',
+                                            filename:
+                                                '${order.displayInvoiceNumber}_invoice.pdf',
+                                            buildBytes: () => PdfDocumentService
+                                                .buildGstTaxInvoicesPdf(
+                                              orders: [order],
+                                              profile: widget.profile,
+                                              products: widget.products,
+                                            ),
+                                          ),
+                                          icon: const Icon(
+                                              Icons.picture_as_pdf_outlined,
+                                              size: 14),
+                                          label: Text(s.t('gst_invoice_pdf'),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                  fontSize: 11)),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: OutlinedButton.icon(
+                                          style: compactOutlined,
+                                          onPressed: () =>
+                                              _openOrderPdfChooser(
+                                            title:
+                                                '${s.t("packing_slip_pdf")} (${order.displayInvoiceNumber})',
+                                            filename:
+                                                '${order.displayInvoiceNumber}_packing_slip.pdf',
+                                            buildBytes: () => PdfDocumentService
+                                                .buildPackingSlipsPdf(
+                                              orders: [order],
+                                              profile: widget.profile,
+                                              twoPerPage: false,
+                                            ),
+                                          ),
+                                          icon: const Icon(
+                                              Icons.local_shipping_outlined,
+                                              size: 14),
+                                          label: Text(s.t('packing_slip_pdf'),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                  fontSize: 11)),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: OutlinedButton.icon(
+                                          style: compactOutlined,
+                                          onPressed: () =>
+                                              _openPaymentDialog(order),
+                                          icon: const Icon(
+                                              Icons.payments_outlined,
+                                              size: 14),
+                                          label: Text(s.t('update_payment'),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                  fontSize: 11)),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: OutlinedButton.icon(
+                                          style: compactOutlined,
+                                          onPressed: () =>
+                                              _openStatusDialog(order),
+                                          icon: const Icon(Icons.swap_horiz,
+                                              size: 14),
+                                          label: Text(s.t('update_status'),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                  fontSize: 11)),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: FilledButton.icon(
+                                          style: compactFilled(
+                                              const Color(0xFF16A34A)),
+                                          onPressed: () => _openStageWhatsApp(
+                                            order,
+                                            defaultStage,
+                                          ),
+                                          icon: const Icon(Icons.send_rounded,
+                                              size: 14),
+                                          label: Text(s.t('send_whatsapp'),
+                                              style: const TextStyle(
+                                                  fontSize: 11)),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        constraints: compactIconConstraints,
+                                        padding: const EdgeInsets.all(4),
+                                        tooltip: s.t('view_msg_logs'),
+                                        onPressed: () =>
+                                            showOrderMessageHistorySheet(
+                                          context: context,
+                                          service: widget.service,
+                                          s: s,
+                                          primaryColor: primary,
+                                          orderId: order.id,
+                                          customerName: order.customerName,
+                                          phone: order.phone,
+                                          order: order,
+                                          profile: widget.profile,
+                                          products: widget.products,
+                                          templates: widget.templates,
+                                        ),
+                                        icon: const Icon(Icons.history_rounded,
+                                            size: 18),
+                                      ),
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        constraints: compactIconConstraints,
+                                        padding: const EdgeInsets.all(4),
+                                        tooltip: s.t('edit'),
+                                        onPressed: () =>
+                                            _openEditOrderSheet(order),
+                                        icon: const Icon(Icons.edit_outlined,
+                                            size: 17),
+                                      ),
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        constraints: compactIconConstraints,
+                                        padding: const EdgeInsets.all(4),
+                                        tooltip: s.t('delete'),
+                                        onPressed: () async {
+                                          final confirm =
+                                              await UiHelpers.confirmDialog(
+                                            context,
+                                            title: s.t('confirm_delete'),
+                                            message: s.t('delete_order_q'),
+                                            confirmLabel: s.t('delete'),
+                                            cancelLabel: s.t('cancel'),
+                                            isDestructive: true,
+                                          );
+                                          if (!confirm) return;
+                                          try {
+                                            await widget.service
+                                                .softDeleteOrder(order.id);
+                                            if (context.mounted) {
+                                              UiHelpers.showFeedback(context,
+                                                  s.t('order_moved_bin'));
+                                            }
+                                          } catch (_) {
+                                            if (context.mounted) {
+                                              UiHelpers.showFeedback(context,
+                                                  s.t('action_failed'),
+                                                  isError: true);
+                                            }
+                                          }
+                                        },
+                                        icon: const Icon(Icons.delete_outline,
+                                            size: 17, color: Colors.red),
+                                      ),
+                                    ],
                                   ),
                                 ],
-                              ),
-                              const SizedBox(height: 6),
-                            ],
-                            if (canDispatch) ...[
-                              SizedBox(
-                                width: double.infinity,
-                                child: FilledButton.icon(
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: Colors.purple.shade700,
-                                    foregroundColor: Colors.white,
-                                    visualDensity: VisualDensity.compact,
-                                  ),
-                                  onPressed: () => _quickDispatch(order),
-                                  icon: const Icon(
-                                      Icons.local_shipping_outlined,
-                                      size: 15),
-                                  label: Text(s.t('dispatch_order'),
-                                      style: const TextStyle(fontSize: 11.5)),
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                            ] else if ((order.status == 'Dispatched' ||
-                                    order.status == 'Delivered') &&
-                                !order.reviewSent) ...[
-                              SizedBox(
-                                width: double.infinity,
-                                child: FilledButton.icon(
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: Colors.teal.shade700,
-                                    foregroundColor: Colors.white,
-                                    visualDensity: VisualDensity.compact,
-                                  ),
-                                  onPressed: () => _quickSendReview(order),
-                                  icon: const Icon(Icons.star_outline_rounded,
-                                      size: 15),
-                                  label: Text(s.t('send_review'),
-                                      style: const TextStyle(fontSize: 11.5)),
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                            ],
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
-                                    ),
-                                    onPressed: () => _openOrderPdfChooser(
-                                      title:
-                                          '${s.t("gst_invoice_pdf")} (${order.displayInvoiceNumber})',
-                                      filename:
-                                          '${order.displayInvoiceNumber}_invoice.pdf',
-                                      buildBytes: () => PdfDocumentService
-                                          .buildGstTaxInvoicesPdf(
-                                        orders: [order],
-                                        profile: widget.profile,
-                                        products: widget.products,
-                                      ),
-                                    ),
-                                    icon: const Icon(
-                                        Icons.picture_as_pdf_outlined,
-                                        size: 14),
-                                    label: Text(s.t('gst_invoice_pdf'),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(fontSize: 11)),
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
-                                    ),
-                                    onPressed: () => _openOrderPdfChooser(
-                                      title:
-                                          '${s.t("packing_slip_pdf")} (${order.displayInvoiceNumber})',
-                                      filename:
-                                          '${order.displayInvoiceNumber}_packing_slip.pdf',
-                                      buildBytes: () => PdfDocumentService
-                                          .buildPackingSlipsPdf(
-                                        orders: [order],
-                                        profile: widget.profile,
-                                        twoPerPage: false,
-                                      ),
-                                    ),
-                                    icon: const Icon(
-                                        Icons.local_shipping_outlined,
-                                        size: 14),
-                                    label: Text(s.t('packing_slip_pdf'),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(fontSize: 11)),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
-                                    ),
-                                    onPressed: () => _openPaymentDialog(order),
-                                    icon: const Icon(Icons.payments_outlined,
-                                        size: 14),
-                                    label: Text(s.t('update_payment'),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(fontSize: 11)),
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
-                                    ),
-                                    onPressed: () => _openStatusDialog(order),
-                                    icon:
-                                        const Icon(Icons.swap_horiz, size: 14),
-                                    label: Text(s.t('update_status'),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(fontSize: 11)),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: FilledButton.icon(
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor: const Color(0xFF16A34A),
-                                      foregroundColor: Colors.white,
-                                      visualDensity: VisualDensity.compact,
-                                    ),
-                                    onPressed: () => _openStageWhatsApp(
-                                      order,
-                                      order.isPaymentPending
-                                          ? 'payment'
-                                          : (order.status == 'Dispatched'
-                                              ? 'dispatched'
-                                              : order.status == 'Review Sent'
-                                                  ? 'review'
-                                                  : 'paid'),
-                                    ),
-                                    icon: const Icon(Icons.send_rounded,
-                                        size: 14),
-                                    label: Text(s.t('send_whatsapp'),
-                                        style: const TextStyle(fontSize: 11)),
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  tooltip: s.t('view_msg_logs'),
-                                  onPressed: () =>
-                                      showOrderMessageHistorySheet(
-                                    context: context,
-                                    service: widget.service,
-                                    s: s,
-                                    primaryColor: primary,
-                                    orderId: order.id,
-                                    customerName: order.customerName,
-                                    phone: order.phone,
-                                  ),
-                                  icon: const Icon(Icons.history_rounded,
-                                      size: 18),
-                                ),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  tooltip: s.t('edit'),
-                                  onPressed: () => _openEditOrderSheet(order),
-                                  icon:
-                                      const Icon(Icons.edit_outlined, size: 17),
-                                ),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  tooltip: s.t('delete'),
-                                  onPressed: () async {
-                                    final confirm =
-                                        await UiHelpers.confirmDialog(
-                                      context,
-                                      title: s.t('confirm_delete'),
-                                      message: s.t('delete_order_q'),
-                                      confirmLabel: s.t('delete'),
-                                      cancelLabel: s.t('cancel'),
-                                      isDestructive: true,
-                                    );
-                                    if (!confirm) return;
-                                    try {
-                                      await widget.service
-                                          .softDeleteOrder(order.id);
-                                      if (context.mounted) {
-                                        UiHelpers.showFeedback(
-                                            context, s.t('order_moved_bin'));
-                                      }
-                                    } catch (_) {
-                                      if (context.mounted) {
-                                        UiHelpers.showFeedback(
-                                            context, s.t('action_failed'),
-                                            isError: true);
-                                      }
-                                    }
-                                  },
-                                  icon: const Icon(Icons.delete_outline,
-                                      size: 17, color: Colors.red),
-                                ),
-                              ],
-                            ),
+                              );
+                            }),
                           ],
                         ),
                       );
