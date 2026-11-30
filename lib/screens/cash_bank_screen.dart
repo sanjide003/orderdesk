@@ -1,0 +1,692 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import '../models/accounting_models.dart';
+import '../models/business_profile.dart';
+import '../models/order_model.dart';
+import '../services/accounting_service.dart';
+import '../services/app_strings.dart';
+import '../services/firestore_service.dart';
+import '../services/template_engine.dart';
+import '../services/ui_helpers.dart';
+
+class CashBankScreen extends StatefulWidget {
+  final FirestoreService service;
+  final BusinessProfile profile;
+  final List<OrderModel> orders;
+  final AppStrings s;
+  final bool embedded;
+
+  const CashBankScreen({
+    super.key,
+    required this.service,
+    required this.profile,
+    required this.orders,
+    required this.s,
+    this.embedded = false,
+  });
+
+  @override
+  State<CashBankScreen> createState() => _CashBankScreenState();
+}
+
+class _CashBankScreenState extends State<CashBankScreen> {
+  String _selectedAccountId = '';
+
+  Future<void> _openAccountSheet({CashAccount? existing}) async {
+    final s = widget.s;
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final openCtrl = TextEditingController(
+      text: existing != null && existing.openingBalance != 0
+          ? existing.openingBalance.toStringAsFixed(
+              existing.openingBalance == existing.openingBalance.roundToDouble()
+                  ? 0
+                  : 2)
+          : '',
+    );
+    String accType = existing?.accountType ?? 'bank';
+    final selectedModes = <String>{
+      ...(existing?.linkedPaymentModes ?? const <String>[])
+    };
+    bool saving = false;
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => Padding(
+          padding: EdgeInsets.only(
+            left: 16,
+            right: 16,
+            top: 16,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 18,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  existing != null ? s.t('edit_account') : s.t('add_account'),
+                  style: const TextStyle(
+                      fontSize: 17, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: nameCtrl,
+                  decoration: InputDecoration(
+                    labelText: s.t('account_name'),
+                    isDense: true,
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: accType,
+                        isDense: true,
+                        decoration: InputDecoration(
+                          labelText: s.t('account_type'),
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                        ),
+                        items: const [
+                          DropdownMenuItem(value: 'cash', child: Text('Cash')),
+                          DropdownMenuItem(value: 'bank', child: Text('Bank')),
+                          DropdownMenuItem(value: 'upi', child: Text('UPI')),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setModal(() => accType = v);
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: openCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true, signed: true),
+                        decoration: InputDecoration(
+                          labelText: s.t('opening_balance'),
+                          prefixText: '₹',
+                          isDense: true,
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  s.t('payment_mode'),
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.grey.shade700),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: OrderModel.paymentModes.map((m) {
+                    final active = selectedModes.contains(m);
+                    return FilterChip(
+                      label: Text(m, style: const TextStyle(fontSize: 11.5)),
+                      selected: active,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (v) => setModal(() {
+                        if (v) {
+                          selectedModes.add(m);
+                        } else {
+                          selectedModes.remove(m);
+                        }
+                      }),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: saving ? null : () => Navigator.pop(ctx),
+                        child: Text(s.t('cancel')),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: saving
+                            ? null
+                            : () async {
+                                if (nameCtrl.text.trim().isEmpty) return;
+                                setModal(() => saving = true);
+                                final openBal =
+                                    double.tryParse(openCtrl.text.trim()) ?? 0;
+                                try {
+                                  await widget.service.ensureDefaultCashAccountsSeeded();
+                                  await widget.service.saveCashAccount(
+                                    CashAccount(
+                                      id: existing?.id ?? '',
+                                      name: nameCtrl.text.trim(),
+                                      accountType: accType,
+                                      openingBalance: openBal,
+                                      linkedPaymentModes:
+                                          selectedModes.toList(),
+                                      isDefault: existing?.isDefault ?? false,
+                                      createdAt: existing?.createdAt ??
+                                          DateTime.now(),
+                                    ),
+                                  );
+                                  if (ctx.mounted) Navigator.pop(ctx);
+                                  if (mounted) {
+                                    UiHelpers.showFeedback(
+                                        context, s.t('account_saved'));
+                                  }
+                                } catch (_) {
+                                  setModal(() => saving = false);
+                                  if (mounted) {
+                                    UiHelpers.showFeedback(
+                                        context, s.t('action_failed'),
+                                        isError: true);
+                                  }
+                                }
+                              },
+                        child: Text(s.t('save')),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openContraSheet(List<CashAccount> accounts) async {
+    if (accounts.length < 2) return;
+    final s = widget.s;
+    String fromId = accounts.first.id;
+    String toId = accounts[1].id;
+    final amtCtrl = TextEditingController();
+    final notesCtrl = TextEditingController();
+    DateTime transferDate = DateTime.now();
+    bool saving = false;
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => Padding(
+          padding: EdgeInsets.only(
+            left: 16,
+            right: 16,
+            top: 16,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 18,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  s.t('contra_transfer'),
+                  style: const TextStyle(
+                      fontSize: 17, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: fromId,
+                  isDense: true,
+                  decoration: InputDecoration(
+                    labelText: s.t('from_account'),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                  items: accounts
+                      .map((a) =>
+                          DropdownMenuItem(value: a.id, child: Text(a.name)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setModal(() => fromId = v);
+                  },
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: toId,
+                  isDense: true,
+                  decoration: InputDecoration(
+                    labelText: s.t('to_account'),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                  items: accounts
+                      .map((a) =>
+                          DropdownMenuItem(value: a.id, child: Text(a.name)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setModal(() => toId = v);
+                  },
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: amtCtrl,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: s.t('transfer_amount'),
+                    prefixText: '₹',
+                    isDense: true,
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: notesCtrl,
+                  decoration: InputDecoration(
+                    labelText: s.t('notes'),
+                    isDense: true,
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: saving ? null : () => Navigator.pop(ctx),
+                        child: Text(s.t('cancel')),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: saving
+                            ? null
+                            : () async {
+                                final amt =
+                                    double.tryParse(amtCtrl.text.trim()) ?? 0;
+                                if (amt <= 0 || fromId == toId) {
+                                  UiHelpers.showFeedback(
+                                      ctx, s.t('transfer_amount'),
+                                      isError: true);
+                                  return;
+                                }
+                                setModal(() => saving = true);
+                                final fromName = accounts
+                                    .firstWhere((a) => a.id == fromId)
+                                    .name;
+                                final toName = accounts
+                                    .firstWhere((a) => a.id == toId)
+                                    .name;
+                                try {
+                                  await widget.service.saveLedgerEntry(
+                                    LedgerEntry(
+                                      id: '',
+                                      type: 'contra',
+                                      category: 'Account Transfer',
+                                      title: '$fromName → $toName',
+                                      amount: amt,
+                                      accountId: fromId,
+                                      toAccountId: toId,
+                                      paymentMode: 'Contra',
+                                      date: transferDate,
+                                      notes: notesCtrl.text.trim(),
+                                      createdAt: DateTime.now(),
+                                    ),
+                                  );
+                                  if (ctx.mounted) Navigator.pop(ctx);
+                                  if (mounted) {
+                                    UiHelpers.showFeedback(
+                                        context, s.t('transfer_saved'));
+                                  }
+                                } catch (_) {
+                                  setModal(() => saving = false);
+                                  if (mounted) {
+                                    UiHelpers.showFeedback(
+                                        context, s.t('action_failed'),
+                                        isError: true);
+                                  }
+                                }
+                              },
+                        child: Text(s.t('confirm')),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  IconData _accountIcon(String type) {
+    switch (type) {
+      case 'cash':
+        return Icons.payments_outlined;
+      case 'upi':
+        return Icons.qr_code_2_rounded;
+      default:
+        return Icons.account_balance_outlined;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.s;
+    final primary = Color(widget.profile.primaryColorHex);
+    final df = DateFormat('dd MMM yy');
+
+    return StreamBuilder<List<CashAccount>>(
+      stream: widget.service.watchCashAccounts(),
+      builder: (context, accSnap) {
+        final accounts = accSnap.data ?? CashAccount.defaultAccounts();
+        if (_selectedAccountId.isEmpty && accounts.isNotEmpty) {
+          _selectedAccountId = accounts.first.id;
+        }
+        final activeAcc = accounts.firstWhere(
+          (a) => a.id == _selectedAccountId,
+          orElse: () => accounts.first,
+        );
+
+        return StreamBuilder<List<LedgerEntry>>(
+          stream: widget.service.watchLedgerEntries(),
+          builder: (context, ledSnap) {
+            final entries = ledSnap.data ?? [];
+            final summaries = AccountingService.buildAccountSummaries(
+              accounts: accounts,
+              orders: widget.orders,
+              entries: entries,
+            );
+            final totalBalance = summaries.fold<double>(
+                0, (sum, a) => sum + a.currentBalance);
+            final passbook = AccountingService.buildPassbookMovements(
+              account: activeAcc,
+              allAccounts: accounts,
+              orders: widget.orders,
+              entries: entries,
+            );
+
+            final bodyContent = Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 960),
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 28),
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [primary, primary.withValues(alpha: 0.85)],
+                        ),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  s.t('total_liquid_balance'),
+                                  style: const TextStyle(
+                                      color: Colors.white70, fontSize: 11.5),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  TemplateEngine.formatMoney(totalBalance),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w800,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures()
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: Colors.white,
+                              foregroundColor: primary,
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: () => _openContraSheet(accounts),
+                            icon: const Icon(Icons.swap_horiz_rounded, size: 16),
+                            label: Text(s.t('contra_transfer'),
+                                style: const TextStyle(fontSize: 11.5)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          s.t('cash_bank_title'),
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w800, fontSize: 14),
+                        ),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact),
+                          onPressed: () => _openAccountSheet(),
+                          icon: const Icon(Icons.add, size: 15),
+                          label: Text(s.t('add_account'),
+                              style: const TextStyle(fontSize: 11.5)),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    for (final sum in summaries)
+                      GestureDetector(
+                        onTap: () => setState(
+                            () => _selectedAccountId = sum.account.id),
+                        child: Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: sum.account.id == activeAcc.id
+                                  ? primary
+                                  : Colors.black12,
+                              width: sum.account.id == activeAcc.id ? 1.5 : 1,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  color: primary.withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Icon(_accountIcon(sum.account.accountType),
+                                    color: primary, size: 20),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      sum.account.name,
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 13.5),
+                                    ),
+                                    Text(
+                                      'Open: ${TemplateEngine.formatMoney(sum.account.openingBalance)} · Orders: +${TemplateEngine.formatMoney(sum.orderReceipts)} · Exp: -${TemplateEngine.formatMoney(sum.expenses)}',
+                                      style: TextStyle(
+                                          fontSize: 11,
+                                          color: Colors.grey.shade700),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    TemplateEngine.formatMoney(
+                                        sum.currentBalance),
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 14,
+                                      color: sum.currentBalance >= 0
+                                          ? primary
+                                          : Colors.red.shade700,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures()
+                                      ],
+                                    ),
+                                  ),
+                                  InkWell(
+                                    onTap: () =>
+                                        _openAccountSheet(existing: sum.account),
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(top: 2),
+                                      child: Icon(Icons.edit_outlined,
+                                          size: 15,
+                                          color: Colors.grey.shade600),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 10),
+                    Text(
+                      '${s.t("passbook_statement")} — ${activeAcc.name}',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w800, fontSize: 13.5),
+                    ),
+                    const SizedBox(height: 8),
+                    if (passbook.isEmpty)
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.black12),
+                        ),
+                        child: Center(
+                          child: Text(
+                            s.t('no_vouchers_yet'),
+                            style: TextStyle(
+                                color: Colors.grey.shade600, fontSize: 12.5),
+                          ),
+                        ),
+                      )
+                    else
+                      Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.black12),
+                        ),
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: passbook.length,
+                          separatorBuilder: (_, __) => const Divider(height: 1),
+                          itemBuilder: (ctx, i) {
+                            final row = passbook[i];
+                            final positive = row.delta >= 0;
+                            final c = positive
+                                ? const Color(0xFF16A34A)
+                                : Colors.red.shade700;
+                            return ListTile(
+                              dense: true,
+                              title: Text(
+                                row.title,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700, fontSize: 12.5),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              subtitle: Text(
+                                '${df.format(row.date)} · ${row.subtitle}',
+                                style: TextStyle(
+                                    fontSize: 11, color: Colors.grey.shade700),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              trailing: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    '${positive ? "+" : "-"}${TemplateEngine.formatMoney(row.delta.abs())}',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 12.5,
+                                      color: c,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures()
+                                      ],
+                                    ),
+                                  ),
+                                  Text(
+                                    'Bal: ${TemplateEngine.formatMoney(row.runningBalance)}',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      color: Colors.grey.shade600,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures()
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            );
+
+            if (widget.embedded) {
+              return Scaffold(
+                backgroundColor: Colors.transparent,
+                body: bodyContent,
+              );
+            }
+            return Scaffold(
+              backgroundColor: const Color(0xFFF4F7F6),
+              appBar: AppBar(
+                title: Text(s.t('cash_bank_title')),
+                backgroundColor: primary,
+                foregroundColor: Colors.white,
+              ),
+              body: bodyContent,
+            );
+          },
+        );
+      },
+    );
+  }
+}

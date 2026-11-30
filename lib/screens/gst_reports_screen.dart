@@ -1,0 +1,634 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
+import '../models/accounting_models.dart';
+import '../models/business_profile.dart';
+import '../models/order_model.dart';
+import '../models/product_model.dart';
+import '../services/accounting_service.dart';
+import '../services/app_strings.dart';
+import '../services/firestore_service.dart';
+import '../services/pdf_document_service.dart';
+import '../services/template_engine.dart';
+import '../services/ui_helpers.dart';
+
+class GstReportsScreen extends StatefulWidget {
+  final FirestoreService service;
+  final BusinessProfile profile;
+  final List<ProductModel> products;
+  final List<OrderModel> orders;
+  final AppStrings s;
+  final bool embedded;
+
+  const GstReportsScreen({
+    super.key,
+    required this.service,
+    required this.profile,
+    required this.products,
+    required this.orders,
+    required this.s,
+    this.embedded = false,
+  });
+
+  @override
+  State<GstReportsScreen> createState() => _GstReportsScreenState();
+}
+
+class _GstReportsScreenState extends State<GstReportsScreen>
+    with SingleTickerProviderStateMixin {
+  late TabController _tabCtrl;
+  String _period = 'month';
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabCtrl = TabController(length: 3, vsync: this);
+  }
+
+  @override
+  void dispose() {
+    _tabCtrl.dispose();
+    super.dispose();
+  }
+
+  (DateTime?, DateTime?, String) _dateRange() {
+    final now = DateTime.now();
+    switch (_period) {
+      case 'last_month':
+        final prev = DateTime(now.year, now.month - 1, 1);
+        final end = DateTime(now.year, now.month, 0);
+        return (prev, end, widget.s.t('period_last_month'));
+      case 'quarter':
+        final qStartMonth = ((now.month - 1) ~/ 3) * 3 + 1;
+        return (
+          DateTime(now.year, qStartMonth, 1),
+          now,
+          widget.s.t('period_this_quarter'),
+        );
+      case 'all':
+        return (null, null, widget.s.t('period_all_time'));
+      default:
+        return (
+          DateTime(now.year, now.month, 1),
+          now,
+          widget.s.t('period_this_month'),
+        );
+    }
+  }
+
+  Future<void> _exportPdf({
+    required PnlSummary pnl,
+    required Gstr1Summary gstr1,
+    required String periodLabel,
+    required bool downloadDirect,
+  }) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final bytes = await PdfDocumentService.buildPnlAndGstr1Pdf(
+        profile: widget.profile,
+        pnl: pnl,
+        gstr1: gstr1,
+        periodLabel: periodLabel,
+      );
+      if (downloadDirect) {
+        await PdfDocumentService.downloadOrSharePdf(
+            bytes, 'orderdesk_accounting_gstr1.pdf');
+      } else {
+        await PdfDocumentService.printOrPreviewA4(
+            bytes, 'orderdesk_accounting_gstr1.pdf');
+      }
+    } catch (e) {
+      if (mounted) {
+        UiHelpers.showFeedback(
+          context,
+          '${widget.s.t("action_failed")}: $e',
+          isError: true,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.s;
+    final primary = Color(widget.profile.primaryColorHex);
+    final (start, end, periodLabel) = _dateRange();
+
+    return StreamBuilder<List<LedgerEntry>>(
+      stream: widget.service.watchLedgerEntries(),
+      builder: (context, ledSnap) {
+        final entries = ledSnap.data ?? [];
+        final pnl = AccountingService.buildPnlSummary(
+          orders: widget.orders,
+          entries: entries,
+          start: start,
+          end: end,
+        );
+        final gstr1 = AccountingService.buildGstr1Summary(
+          orders: widget.orders,
+          products: widget.products,
+          profile: widget.profile,
+          start: start,
+          end: end,
+        );
+
+        final bodyContent = Column(
+          children: [
+            Container(
+              color: Colors.white,
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              _periodChip('month', s.t('period_this_month'),
+                                  primary),
+                              const SizedBox(width: 6),
+                              _periodChip('last_month',
+                                  s.t('period_last_month'), primary),
+                              const SizedBox(width: 6),
+                              _periodChip('quarter', s.t('period_this_quarter'),
+                                  primary),
+                              const SizedBox(width: 6),
+                              _periodChip(
+                                  'all', s.t('period_all_time'), primary),
+                            ],
+                          ),
+                        ),
+                      ),
+                      IconButton.outlined(
+                        tooltip: s.t('export_csv'),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () async {
+                          final csv = AccountingService.buildGstr1Csv(gstr1);
+                          await Clipboard.setData(ClipboardData(text: csv));
+                          if (context.mounted) {
+                            UiHelpers.showFeedback(
+                                context, 'GSTR-1 CSV copied');
+                          }
+                          await SharePlus.instance.share(
+                            ShareParams(
+                                text: csv, title: 'orderdesk_gstr1.csv'),
+                          );
+                        },
+                        icon: const Icon(Icons.table_chart_outlined, size: 17),
+                      ),
+                      const SizedBox(width: 4),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: primary,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: _busy
+                            ? null
+                            : () => _exportPdf(
+                                  pnl: pnl,
+                                  gstr1: gstr1,
+                                  periodLabel: periodLabel,
+                                  downloadDirect: true,
+                                ),
+                        icon: const Icon(Icons.picture_as_pdf_outlined,
+                            size: 15),
+                        label: const Text('PDF',
+                            style: TextStyle(fontSize: 11.5)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  TabBar(
+                    controller: _tabCtrl,
+                    labelColor: primary,
+                    unselectedLabelColor: Colors.grey.shade700,
+                    indicatorColor: primary,
+                    labelStyle: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w800),
+                    tabs: [
+                      Tab(text: s.t('pnl_tab')),
+                      Tab(text: s.t('gstr1_tab')),
+                      Tab(text: s.t('gstr3b_tab')),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            if (_busy) const LinearProgressIndicator(minHeight: 2),
+            Expanded(
+              child: TabBarView(
+                controller: _tabCtrl,
+                children: [
+                  _buildPnlTab(pnl, primary, s),
+                  _buildGstr1Tab(gstr1, primary, s),
+                  _buildGstr3bTab(pnl, gstr1, primary, s),
+                ],
+              ),
+            ),
+          ],
+        );
+
+        if (widget.embedded) {
+          return Scaffold(
+            backgroundColor: Colors.transparent,
+            body: bodyContent,
+          );
+        }
+        return Scaffold(
+          backgroundColor: const Color(0xFFF4F7F6),
+          appBar: AppBar(
+            title: Text(s.t('gst_reports_title')),
+            backgroundColor: primary,
+            foregroundColor: Colors.white,
+          ),
+          body: bodyContent,
+        );
+      },
+    );
+  }
+
+  Widget _buildPnlTab(PnlSummary pnl, Color primary, AppStrings s) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 920),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 28),
+          children: [
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: Colors.black12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    s.t('pnl_tab'),
+                    style: const TextStyle(
+                        fontSize: 15, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 10),
+                  _metricRow(
+                    s.t('sales_revenue_taxable'),
+                    TemplateEngine.formatMoney(pnl.salesTaxable),
+                    sub: '${pnl.billableOrdersCount} billable orders',
+                    color: const Color(0xFF16A34A),
+                  ),
+                  _metricRow(
+                    s.t('output_gst_collected'),
+                    TemplateEngine.formatMoney(pnl.salesGst),
+                    color: Colors.indigo.shade700,
+                  ),
+                  _metricRow(
+                    s.t('other_income_label'),
+                    TemplateEngine.formatMoney(pnl.otherIncome),
+                    color: const Color(0xFF16A34A),
+                  ),
+                  _metricRow(
+                    s.t('operating_expenses_label'),
+                    '-${TemplateEngine.formatMoney(pnl.totalExpenses)}',
+                    color: Colors.red.shade700,
+                  ),
+                  const Divider(),
+                  _metricRow(
+                    s.t('estimated_net_profit'),
+                    TemplateEngine.formatMoney(pnl.estimatedNetProfit),
+                    bold: true,
+                    color: pnl.estimatedNetProfit >= 0
+                        ? primary
+                        : Colors.red.shade700,
+                  ),
+                ],
+              ),
+            ),
+            if (pnl.promoOrdersCount > 0) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.purple.shade50,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.purple.shade200),
+                ),
+                child: Text(
+                  '${s.t("promo_excluded_note")} (${pnl.promoOrdersCount})',
+                  style: TextStyle(
+                      fontSize: 11.5,
+                      color: Colors.purple.shade800,
+                      fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+            if (pnl.expenseByCategory.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.black12),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      s.t('operating_expenses_label'),
+                      style: const TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 8),
+                    for (final e in pnl.expenseByCategory.entries)
+                      _metricRow(
+                        e.key,
+                        TemplateEngine.formatMoney(e.value),
+                        color: Colors.red.shade700,
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGstr1Tab(Gstr1Summary gstr1, Color primary, AppStrings s) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 920),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 28),
+          children: [
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: Colors.black12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'GSTR-1 Outward Supplies (${gstr1.totalBillableInvoices} Invoices)',
+                    style: const TextStyle(
+                        fontSize: 14.5, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 10),
+                  _metricRow(
+                    s.t('b2b_invoices'),
+                    '${gstr1.b2bInvoices.length} · ${TemplateEngine.formatMoney(gstr1.b2bInvoices.fold(0.0, (a, b) => a + b.invoiceTotal))}',
+                  ),
+                  _metricRow(
+                    s.t('b2c_invoices'),
+                    '${gstr1.b2cInvoices.length} · ${TemplateEngine.formatMoney(gstr1.b2cInvoices.fold(0.0, (a, b) => a + b.invoiceTotal))}',
+                  ),
+                  const Divider(),
+                  _metricRow('Taxable Value',
+                      TemplateEngine.formatMoney(gstr1.totalTaxable)),
+                  _metricRow(
+                      'CGST', TemplateEngine.formatMoney(gstr1.totalCgst)),
+                  _metricRow(
+                      'SGST', TemplateEngine.formatMoney(gstr1.totalSgst)),
+                  _metricRow(
+                      'IGST', TemplateEngine.formatMoney(gstr1.totalIgst)),
+                  _metricRow(
+                    'Total Output GST',
+                    TemplateEngine.formatMoney(gstr1.totalOutputTax),
+                    bold: true,
+                    color: primary,
+                  ),
+                ],
+              ),
+            ),
+            if (gstr1.hsnSummary.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.black12),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      s.t('hsn_summary_title'),
+                      style: const TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 8),
+                    for (final h in gstr1.hsnSummary)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'HSN ${h.hsnCode} (${h.gstRate.toStringAsFixed(0)}%) · Qty ${h.totalQty}',
+                                style: const TextStyle(
+                                    fontSize: 12.2,
+                                    fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                            Text(
+                              'Taxable ${TemplateEngine.formatMoney(h.taxableValue)} · Tax ${TemplateEngine.formatMoney(h.totalTax)}',
+                              style: const TextStyle(
+                                fontSize: 11.8,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+            if (gstr1.b2cByState.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.black12),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Place of Supply (State-Wise B2C)',
+                      style: TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 8),
+                    for (final st in gstr1.b2cByState)
+                      _metricRow(
+                        '${st.state} (${st.invoiceCount})',
+                        '${TemplateEngine.formatMoney(st.invoiceTotal)} (Tax ${TemplateEngine.formatMoney(st.totalTax)})',
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGstr3bTab(
+    PnlSummary pnl,
+    Gstr1Summary gstr1,
+    Color primary,
+    AppStrings s,
+  ) {
+    final estNetTax = (gstr1.totalOutputTax - pnl.expenseGstInput)
+        .clamp(0.0, double.infinity);
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 920),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 28),
+          children: [
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.amber.shade50,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.amber.shade300),
+              ),
+              child: Text(
+                s.t('gstr3b_itc_note'),
+                style: TextStyle(
+                    fontSize: 12,
+                    color: Colors.amber.shade900,
+                    fontWeight: FontWeight.w600),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: Colors.black12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'GSTR-3B Monthly Liability Preview',
+                    style:
+                        TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 10),
+                  _metricRow(
+                    'Table 3.1 Output CGST',
+                    TemplateEngine.formatMoney(gstr1.totalCgst),
+                  ),
+                  _metricRow(
+                    'Table 3.1 Output SGST',
+                    TemplateEngine.formatMoney(gstr1.totalSgst),
+                  ),
+                  _metricRow(
+                    'Table 3.1 Output IGST',
+                    TemplateEngine.formatMoney(gstr1.totalIgst),
+                  ),
+                  _metricRow(
+                    'Total Output GST Liability',
+                    TemplateEngine.formatMoney(gstr1.totalOutputTax),
+                    bold: true,
+                    color: Colors.indigo.shade700,
+                  ),
+                  _metricRow(
+                    'Table 4 Expense GST Input (Preliminary)',
+                    '-${TemplateEngine.formatMoney(pnl.expenseGstInput)}',
+                    color: const Color(0xFF16A34A),
+                  ),
+                  const Divider(),
+                  _metricRow(
+                    'Estimated Net GST Payable',
+                    TemplateEngine.formatMoney(estNetTax),
+                    bold: true,
+                    color: primary,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _metricRow(
+    String label,
+    String value, {
+    String? sub,
+    bool bold = false,
+    Color? color,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: bold ? 13 : 12.2,
+                    fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+                  ),
+                ),
+                if (sub != null)
+                  Text(sub,
+                      style:
+                          TextStyle(fontSize: 10.5, color: Colors.grey.shade600)),
+              ],
+            ),
+          ),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: bold ? 13.5 : 12.5,
+              fontWeight: bold ? FontWeight.w800 : FontWeight.w700,
+              color: color,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _periodChip(String key, String label, Color primary) {
+    final selected = _period == key;
+    return ChoiceChip(
+      label: Text(label,
+          style: TextStyle(
+              fontSize: 11, color: selected ? Colors.white : Colors.black87)),
+      selected: selected,
+      selectedColor: primary,
+      backgroundColor: Colors.grey.shade200,
+      visualDensity: VisualDensity.compact,
+      onSelected: (_) => setState(() => _period = key),
+    );
+  }
+}

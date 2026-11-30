@@ -3,6 +3,7 @@ file:///app/applet/.dart_tool/flutter_build/30783282654b3ce95d22c70c9be40745/web
 file:///app/applet/.dart_tool/package_config.json
 file:///app/applet/lib/firebase_options.dart
 file:///app/applet/lib/main.dart
+file:///app/applet/lib/models/accounting_models.dart
 file:///app/applet/lib/models/business_profile.dart
 file:///app/applet/lib/models/customer_model.dart
 file:///app/applet/lib/models/delivery_rules.dart
@@ -13,9 +14,13 @@ file:///app/applet/lib/models/template_model.dart
 file:///app/applet/lib/screens/bills_screen.dart
 file:///app/applet/lib/screens/bin_screen.dart
 file:///app/applet/lib/screens/bulk_whatsapp_screen.dart
+file:///app/applet/lib/screens/cash_bank_screen.dart
 file:///app/applet/lib/screens/customers_screen.dart
 file:///app/applet/lib/screens/dashboard_screen.dart
+file:///app/applet/lib/screens/erp_plan_screen.dart
+file:///app/applet/lib/screens/gst_reports_screen.dart
 file:///app/applet/lib/screens/home_shell.dart
+file:///app/applet/lib/screens/income_expense_screen.dart
 file:///app/applet/lib/screens/login_screen.dart
 file:///app/applet/lib/screens/message_history_screen.dart
 file:///app/applet/lib/screens/new_order_screen.dart
@@ -23,6 +28,7 @@ file:///app/applet/lib/screens/orders_screen.dart
 file:///app/applet/lib/screens/products_screen.dart
 file:///app/applet/lib/screens/settings_screen.dart
 file:///app/applet/lib/screens/templates_screen.dart
+file:///app/applet/lib/services/accounting_service.dart
 file:///app/applet/lib/services/android_updater_bridge_stub.dart
 file:///app/applet/lib/services/app_strings.dart
 file:///app/applet/lib/services/app_version_service.dart

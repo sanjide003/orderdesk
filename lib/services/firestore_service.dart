@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import '../models/accounting_models.dart';
 import '../models/business_profile.dart';
 import '../models/customer_model.dart';
 import '../models/delivery_rules.dart';
@@ -544,6 +545,72 @@ class FirestoreService {
 
     await commitChunk();
     onProgress?.call(total, total);
+  }
+
+  // -------------------- Accounting: Cash/Bank Accounts & Ledger --------------------
+
+  Stream<List<CashAccount>> watchCashAccounts() {
+    return _db.collection('cash_accounts').snapshots().map((snap) {
+      if (snap.docs.isEmpty) {
+        return CashAccount.defaultAccounts();
+      }
+      final list = snap.docs
+          .map((d) => CashAccount.fromMap(d.id, d.data()))
+          .where((a) => !a.isDeleted)
+          .toList();
+      list.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      return list;
+    });
+  }
+
+  Future<void> saveCashAccount(CashAccount account) async {
+    final doc = account.id.isEmpty
+        ? _db.collection('cash_accounts').doc()
+        : _db.collection('cash_accounts').doc(account.id);
+    await doc.set(account.copyWith(id: doc.id).toMap(), SetOptions(merge: true));
+  }
+
+  Future<void> ensureDefaultCashAccountsSeeded() async {
+    final snap = await _db.collection('cash_accounts').limit(1).get();
+    if (snap.docs.isNotEmpty) return;
+    final batch = _db.batch();
+    for (final acc in CashAccount.defaultAccounts()) {
+      batch.set(_db.collection('cash_accounts').doc(acc.id), acc.toMap());
+    }
+    await batch.commit();
+  }
+
+  Future<void> softDeleteCashAccount(String id) {
+    return _db.collection('cash_accounts').doc(id).set(
+          {'isDeleted': true, 'deletedAt': Timestamp.fromDate(DateTime.now())},
+          SetOptions(merge: true),
+        );
+  }
+
+  Stream<List<LedgerEntry>> watchLedgerEntries() {
+    return _db
+        .collection('ledger_entries')
+        .orderBy('date', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs
+            .map((d) => LedgerEntry.fromMap(d.id, d.data()))
+            .where((e) => !e.isDeleted)
+            .toList());
+  }
+
+  Future<void> saveLedgerEntry(LedgerEntry entry) async {
+    await ensureDefaultCashAccountsSeeded();
+    final doc = entry.id.isEmpty
+        ? _db.collection('ledger_entries').doc()
+        : _db.collection('ledger_entries').doc(entry.id);
+    await doc.set(entry.copyWith(id: doc.id).toMap(), SetOptions(merge: true));
+  }
+
+  Future<void> softDeleteLedgerEntry(String id) {
+    return _db.collection('ledger_entries').doc(id).set(
+          {'isDeleted': true, 'deletedAt': Timestamp.fromDate(DateTime.now())},
+          SetOptions(merge: true),
+        );
   }
 
   // -------------------- Empty Bin & Defaults --------------------

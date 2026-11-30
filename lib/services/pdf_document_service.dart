@@ -9,6 +9,7 @@ import 'package:printing/printing.dart';
 import '../models/business_profile.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
+import 'accounting_service.dart';
 import 'pincode_service.dart';
 
 class _ResolvedOrderTaxLine {
@@ -1869,6 +1870,290 @@ class PdfDocumentService {
               }),
             ],
           ),
+        ],
+      ),
+    );
+
+    return pdf.save();
+  }
+
+  /// Builds pure Black & White A4 Profit & Loss + GSTR-1 Sales & HSN Summary PDF.
+  static Future<Uint8List> buildPnlAndGstr1Pdf({
+    required BusinessProfile profile,
+    required PnlSummary pnl,
+    required Gstr1Summary gstr1,
+    required String periodLabel,
+  }) async {
+    final fonts = await _loadFonts();
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(
+        base: fonts.regular,
+        bold: fonts.bold,
+      ),
+    );
+
+    final sellerTitle = profile.legalName.trim().isNotEmpty
+        ? profile.legalName.trim()
+        : profile.brandName;
+    final df = DateFormat('dd MMM yyyy');
+    String m(double v) => _money(v, fonts.supportsRupee);
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(24),
+        build: (context) => [
+          pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(
+                    sellerTitle,
+                    style: pw.TextStyle(
+                      fontSize: 15,
+                      fontWeight: pw.FontWeight.bold,
+                      color: _black,
+                    ),
+                  ),
+                  if (profile.gstin.trim().isNotEmpty)
+                    pw.Text(
+                      'GSTIN: ${profile.gstin.trim()}',
+                      style: const pw.TextStyle(fontSize: 9, color: _black),
+                    ),
+                ],
+              ),
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.end,
+                children: [
+                  pw.Text(
+                    'ACCOUNTING & GSTR-1 SUMMARY',
+                    style: pw.TextStyle(
+                      fontSize: 12,
+                      fontWeight: pw.FontWeight.bold,
+                      color: _black,
+                    ),
+                  ),
+                  pw.Text(
+                    'Period: $periodLabel',
+                    style: const pw.TextStyle(fontSize: 9, color: _black),
+                  ),
+                  pw.Text(
+                    'Generated: ${df.format(DateTime.now())}',
+                    style: const pw.TextStyle(fontSize: 8, color: _black),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          pw.SizedBox(height: 8),
+          pw.Divider(color: _black, thickness: 1),
+          pw.SizedBox(height: 8),
+          pw.Text(
+            '1. PRELIMINARY PROFIT & LOSS SUMMARY',
+            style: pw.TextStyle(
+              fontSize: 10.5,
+              fontWeight: pw.FontWeight.bold,
+              color: _black,
+            ),
+          ),
+          pw.SizedBox(height: 6),
+          pw.Table(
+            border: pw.TableBorder.all(color: _black, width: 0.7),
+            children: [
+              pw.TableRow(
+                children: [
+                  _th('Particulars', align: pw.TextAlign.left),
+                  _th('Count / Info', align: pw.TextAlign.center),
+                  _th('Amount', align: pw.TextAlign.right),
+                ],
+              ),
+              pw.TableRow(children: [
+                _td('Taxable Sales Revenue (Excl. Promotion)'),
+                _td('${pnl.billableOrdersCount} Invoices',
+                    align: pw.TextAlign.center),
+                _td(m(pnl.salesTaxable), align: pw.TextAlign.right, bold: true),
+              ]),
+              pw.TableRow(children: [
+                _td('Output GST Collected on Sales'),
+                _td('GSTR-1 Output', align: pw.TextAlign.center),
+                _td(m(pnl.salesGst), align: pw.TextAlign.right),
+              ]),
+              pw.TableRow(children: [
+                _td('Other Operating Income'),
+                _td('Ledger Income', align: pw.TextAlign.center),
+                _td(m(pnl.otherIncome), align: pw.TextAlign.right),
+              ]),
+              pw.TableRow(children: [
+                _td('Total Operating Expenses'),
+                _td('${pnl.expenseByCategory.length} Categories',
+                    align: pw.TextAlign.center),
+                _td('-${m(pnl.totalExpenses)}',
+                    align: pw.TextAlign.right, bold: true),
+              ]),
+              pw.TableRow(children: [
+                _td('Estimated Net Surplus (Before COGS & Payroll)',
+                    bold: true),
+                _td('${pnl.promoOrdersCount} Promo Samples',
+                    align: pw.TextAlign.center),
+                _td(m(pnl.estimatedNetProfit),
+                    align: pw.TextAlign.right, bold: true),
+              ]),
+            ],
+          ),
+          if (pnl.expenseByCategory.isNotEmpty) ...[
+            pw.SizedBox(height: 12),
+            pw.Text(
+              '2. EXPENSE BREAKDOWN BY CATEGORY',
+              style: pw.TextStyle(
+                fontSize: 10.5,
+                fontWeight: pw.FontWeight.bold,
+                color: _black,
+              ),
+            ),
+            pw.SizedBox(height: 6),
+            pw.Table(
+              border: pw.TableBorder.all(color: _black, width: 0.7),
+              children: [
+                pw.TableRow(children: [
+                  _th('Expense Category', align: pw.TextAlign.left),
+                  _th('Amount', align: pw.TextAlign.right),
+                ]),
+                ...pnl.expenseByCategory.entries.map(
+                  (e) => pw.TableRow(children: [
+                    _td(e.key),
+                    _td(m(e.value), align: pw.TextAlign.right, bold: true),
+                  ]),
+                ),
+              ],
+            ),
+          ],
+          pw.SizedBox(height: 14),
+          pw.Text(
+            '3. GSTR-1 OUTWARD SUPPLIES SUMMARY',
+            style: pw.TextStyle(
+              fontSize: 10.5,
+              fontWeight: pw.FontWeight.bold,
+              color: _black,
+            ),
+          ),
+          pw.SizedBox(height: 6),
+          pw.Table(
+            border: pw.TableBorder.all(color: _black, width: 0.7),
+            children: [
+              pw.TableRow(children: [
+                _th('Supply Type', align: pw.TextAlign.left),
+                _th('Invoices', align: pw.TextAlign.center),
+                _th('Taxable', align: pw.TextAlign.right),
+                _th('CGST', align: pw.TextAlign.right),
+                _th('SGST', align: pw.TextAlign.right),
+                _th('IGST', align: pw.TextAlign.right),
+                _th('Total', align: pw.TextAlign.right),
+              ]),
+              pw.TableRow(children: [
+                _td('B2B (With GSTIN)'),
+                _td('${gstr1.b2bInvoices.length}', align: pw.TextAlign.center),
+                _td(
+                  m(gstr1.b2bInvoices.fold(0.0, (a, b) => a + b.taxableValue)),
+                  align: pw.TextAlign.right,
+                ),
+                _td(
+                  m(gstr1.b2bInvoices.fold(0.0, (a, b) => a + b.cgst)),
+                  align: pw.TextAlign.right,
+                ),
+                _td(
+                  m(gstr1.b2bInvoices.fold(0.0, (a, b) => a + b.sgst)),
+                  align: pw.TextAlign.right,
+                ),
+                _td(
+                  m(gstr1.b2bInvoices.fold(0.0, (a, b) => a + b.igst)),
+                  align: pw.TextAlign.right,
+                ),
+                _td(
+                  m(gstr1.b2bInvoices.fold(0.0, (a, b) => a + b.invoiceTotal)),
+                  align: pw.TextAlign.right,
+                  bold: true,
+                ),
+              ]),
+              pw.TableRow(children: [
+                _td('B2C (Retail)'),
+                _td('${gstr1.b2cInvoices.length}', align: pw.TextAlign.center),
+                _td(
+                  m(gstr1.b2cInvoices.fold(0.0, (a, b) => a + b.taxableValue)),
+                  align: pw.TextAlign.right,
+                ),
+                _td(
+                  m(gstr1.b2cInvoices.fold(0.0, (a, b) => a + b.cgst)),
+                  align: pw.TextAlign.right,
+                ),
+                _td(
+                  m(gstr1.b2cInvoices.fold(0.0, (a, b) => a + b.sgst)),
+                  align: pw.TextAlign.right,
+                ),
+                _td(
+                  m(gstr1.b2cInvoices.fold(0.0, (a, b) => a + b.igst)),
+                  align: pw.TextAlign.right,
+                ),
+                _td(
+                  m(gstr1.b2cInvoices.fold(0.0, (a, b) => a + b.invoiceTotal)),
+                  align: pw.TextAlign.right,
+                  bold: true,
+                ),
+              ]),
+              pw.TableRow(children: [
+                _td('TOTAL OUTWARD', bold: true),
+                _td('${gstr1.totalBillableInvoices}',
+                    align: pw.TextAlign.center, bold: true),
+                _td(m(gstr1.totalTaxable),
+                    align: pw.TextAlign.right, bold: true),
+                _td(m(gstr1.totalCgst), align: pw.TextAlign.right, bold: true),
+                _td(m(gstr1.totalSgst), align: pw.TextAlign.right, bold: true),
+                _td(m(gstr1.totalIgst), align: pw.TextAlign.right, bold: true),
+                _td(m(gstr1.totalInvoiceValue),
+                    align: pw.TextAlign.right, bold: true),
+              ]),
+            ],
+          ),
+          if (gstr1.hsnSummary.isNotEmpty) ...[
+            pw.SizedBox(height: 12),
+            pw.Text(
+              '4. HSN-WISE TAX SUMMARY',
+              style: pw.TextStyle(
+                fontSize: 10.5,
+                fontWeight: pw.FontWeight.bold,
+                color: _black,
+              ),
+            ),
+            pw.SizedBox(height: 6),
+            pw.Table(
+              border: pw.TableBorder.all(color: _black, width: 0.7),
+              children: [
+                pw.TableRow(children: [
+                  _th('HSN', align: pw.TextAlign.left),
+                  _th('Rate %', align: pw.TextAlign.center),
+                  _th('Qty', align: pw.TextAlign.center),
+                  _th('Taxable', align: pw.TextAlign.right),
+                  _th('CGST', align: pw.TextAlign.right),
+                  _th('SGST', align: pw.TextAlign.right),
+                  _th('IGST', align: pw.TextAlign.right),
+                ]),
+                ...gstr1.hsnSummary.map(
+                  (h) => pw.TableRow(children: [
+                    _td(h.hsnCode),
+                    _td('${h.gstRate.toStringAsFixed(0)}%',
+                        align: pw.TextAlign.center),
+                    _td('${h.totalQty}', align: pw.TextAlign.center),
+                    _td(m(h.taxableValue), align: pw.TextAlign.right),
+                    _td(m(h.cgst), align: pw.TextAlign.right),
+                    _td(m(h.sgst), align: pw.TextAlign.right),
+                    _td(m(h.igst), align: pw.TextAlign.right),
+                  ]),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );

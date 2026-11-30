@@ -21,6 +21,10 @@ class DashboardScreen extends StatefulWidget {
   final VoidCallback onOpenMessageHistory;
   final VoidCallback onOpenBin;
   final VoidCallback onOpenSettings;
+  final VoidCallback onOpenIncomeExpense;
+  final VoidCallback onOpenCashBank;
+  final VoidCallback onOpenGstReports;
+  final VoidCallback onOpenErpPlan;
 
   const DashboardScreen({
     super.key,
@@ -35,6 +39,10 @@ class DashboardScreen extends StatefulWidget {
     required this.onOpenMessageHistory,
     required this.onOpenBin,
     required this.onOpenSettings,
+    required this.onOpenIncomeExpense,
+    required this.onOpenCashBank,
+    required this.onOpenGstReports,
+    required this.onOpenErpPlan,
   });
 
   @override
@@ -92,6 +100,131 @@ class _DashboardScreenState extends State<DashboardScreen> {
         installed: _installed,
         latest: _latestInfo,
         primaryColor: primary,
+      ),
+    );
+  }
+
+  void _openComingSoonPreview({
+    required IconData icon,
+    required Color color,
+    required String title,
+    required String phaseLabel,
+    required String description,
+    required List<String> features,
+  }) {
+    final s = widget.s;
+    showModalBottomSheet(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(icon, color: color, size: 22),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: const TextStyle(
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${s.t("coming_soon_badge")}  ·  ${s.t("roadmap_phase_label")}: $phaseLabel',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: color,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                description,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Colors.grey.shade800,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.black12),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      s.t('roadmap_preview_title'),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    for (final feat in features)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.check_circle_outline_rounded,
+                              size: 15,
+                              color: color,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                feat,
+                                style: const TextStyle(
+                                  fontSize: 12.2,
+                                  height: 1.35,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: color),
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(s.t('close')),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -505,6 +638,170 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ]),
             const SizedBox(height: 10),
+            workspaceSection(s.t('ws_purchase_manufacturing'), [
+              _ModuleTile(
+                icon: Icons.grain_rounded,
+                color: Colors.brown.shade700,
+                title: s.t('tile_raw_materials'),
+                badgeText: s.t('coming_soon_tag'),
+                onTap: () => _openComingSoonPreview(
+                  icon: Icons.grain_rounded,
+                  color: Colors.brown.shade700,
+                  title: s.t('tile_raw_materials'),
+                  phaseLabel: 'Phase 4',
+                  description: s.isMl
+                      ? 'സ്പൈസസ്, ഓയിൽ, ടിന്നുകൾ, ലേബലുകൾ തുടങ്ങിയ അസംസ്കൃത വസ്തുക്കളുടെ സ്റ്റോക്കും ശരാശരി വിലയും ഇവിടെ മാനേജ് ചെയ്യാം.'
+                      : 'Manage ingredients, packaging supplies, units (kg/g/L/pcs), weighted average cost, and low-stock reorder levels.',
+                  features: s.isMl
+                      ? const [
+                          'ഓരോ അസംസ്കൃത വസ്തുവിന്റെയും അളവും യൂണിറ്റും (kg, g, litre, pcs)',
+                          'കുറഞ്ഞ സ്റ്റോക്ക് (Low Stock) മുന്നറിയിപ്പുകൾ',
+                          'പർച്ചേസ് അനുസരിച്ച് തനിയെ അപ്ഡേറ്റാകുന്ന ശരാശരി വില',
+                          'ഓരോ പ്രോഡക്റ്റ് പാക്കിനും ആവശ്യമായ റെസിപ്പി (BOM) ലിങ്ക്',
+                        ]
+                      : const [
+                          'Track ingredients & packaging units (kg, g, L, pcs)',
+                          'Minimum stock alerts before items run out',
+                          'Automatic weighted-average unit cost updates',
+                          'Recipe / Bill of Materials (BOM) mapping per product pack',
+                        ],
+                ),
+              ),
+              _ModuleTile(
+                icon: Icons.shopping_bag_rounded,
+                color: Colors.deepOrange.shade700,
+                title: s.t('tile_purchases'),
+                badgeText: s.t('coming_soon_tag'),
+                onTap: () => _openComingSoonPreview(
+                  icon: Icons.shopping_bag_rounded,
+                  color: Colors.deepOrange.shade700,
+                  title: s.t('tile_purchases'),
+                  phaseLabel: 'Phase 3',
+                  description: s.isMl
+                      ? 'സപ്ലയർമാരിൽ നിന്ന് സാധനം വാങ്ങുന്ന ബില്ലുകളും GST ഇൻപുട്ട് ടാക്സ് ക്രെഡിറ്റും (ITC) കൊടുക്കാനുള്ള തുകയും രേഖപ്പെടുത്താം.'
+                      : 'Record supplier purchase bills with GSTIN, HSN, Input Tax Credit (ITC), and supplier payable balances.',
+                  features: s.isMl
+                      ? const [
+                          'സപ്ലയർ ഡയറക്ടറിയും GSTIN വിവരങ്ങളും',
+                          'CGST/SGST & IGST ഇൻപുട്ട് ടാക്സ് ക്രെഡിറ്റ് (ITC) രജിസ്റ്റർ',
+                          'കടം/ക്രെഡിറ്റ് പർച്ചേസുകളും ബാക്കി കൊടുക്കാനുള്ള തുകയും',
+                          'ബിൽ സേവ് ചെയ്യുമ്പോൾ റോ മെറ്റീരിയൽ സ്റ്റോക്ക് തനിയെ കൂടൽ',
+                        ]
+                      : const [
+                          'Supplier directory with GSTIN & state code',
+                          'CGST/SGST & IGST Input Tax Credit (ITC) capture',
+                          'Credit purchases & supplier payable balance tracking',
+                          'Automatic raw material stock addition on bill save',
+                        ],
+                ),
+              ),
+              _ModuleTile(
+                icon: Icons.precision_manufacturing_rounded,
+                color: Colors.cyan.shade800,
+                title: s.t('tile_production_batch'),
+                badgeText: s.t('coming_soon_tag'),
+                onTap: () => _openComingSoonPreview(
+                  icon: Icons.precision_manufacturing_rounded,
+                  color: Colors.cyan.shade800,
+                  title: s.t('tile_production_batch'),
+                  phaseLabel: 'Phase 4',
+                  description: s.isMl
+                      ? 'ഉൽപ്പാദന ബാച്ചുകൾ ലോഗ് ചെയ്യാനും അസംസ്കൃത വസ്തുക്കൾ കുറച്ച് പായ്ക്ക് ചെയ്ത പ്രോഡക്റ്റ് സ്റ്റോക്കിലേക്ക് ചേർക്കാനും.'
+                      : 'Log manufacturing batches, convert raw materials via BOM recipes into finished packs, and compute unit production cost.',
+                  features: s.isMl
+                      ? const [
+                          'ബാച്ച് നമ്പറും ഉൽപ്പാദന തീയതിയും (Batch Tracking)',
+                          'BOM അനുസരിച്ച് അസംസ്കൃത വസ്തുക്കൾ ഓട്ടോമാറ്റിക്കായി കുറയ്ക്കൽ',
+                          'വേസ്റ്റേജ്/ലോസ് രേഖപ്പെടുത്തലും യഥാർത്ഥ പാക്ക് ചെലവും (COGS)',
+                          'പൂർത്തിയായ ഫിനിഷ്ഡ് പാക്ക് സ്റ്റോക്കിലേക്ക് തനിയെ ചേർക്കൽ',
+                        ]
+                      : const [
+                          'Batch numbers, production dates & expiry tracking',
+                          'Auto-consume raw materials using product BOM recipes',
+                          'Record wastage & calculate true Cost of Goods (COGS)',
+                          'Auto-credit finished packed units into sellable inventory',
+                        ],
+                ),
+              ),
+              _ModuleTile(
+                icon: Icons.warehouse_rounded,
+                color: Colors.teal.shade700,
+                title: s.t('tile_stock_ledger'),
+                badgeText: s.t('coming_soon_tag'),
+                onTap: () => _openComingSoonPreview(
+                  icon: Icons.warehouse_rounded,
+                  color: Colors.teal.shade700,
+                  title: s.t('tile_stock_ledger'),
+                  phaseLabel: 'Phase 4',
+                  description: s.isMl
+                      ? 'ഓരോ ഉൽപ്പന്നത്തിന്റെയും ബാക്കി സ്റ്റോക്ക്, ഓർഡറുകളും പ്രൊമോഷനുകളും വഴിയുള്ള ഓട്ടോ സ്റ്റോക്ക് കുറയ്ക്കൽ എന്നിവ തത്സമയം കാണാം.'
+                      : 'Real-time finished & raw stock ledger with automatic deduction on confirmed orders and promotional samples.',
+                  features: s.isMl
+                      ? const [
+                          'ഓർഡറുകൾ സേവ്/ഡിസ്പാച്ച് ചെയ്യുമ്പോൾ ഓട്ടോ സ്റ്റോക്ക് കുറയ്ക്കൽ',
+                          'പ്രൊമോഷൻ സാമ്പിളുകളുടെ സ്റ്റോക്ക് & കോസ്റ്റ് വേർതിരിച്ചറിയൽ',
+                          'സ്റ്റോക്ക് ഇൻ / ഔട്ട് / അഡ്ജസ്റ്റ്മെന്റ് ഹിസ്റ്ററി',
+                          'ക്ലോസിംഗ് സ്റ്റോക്ക് വാല്യൂ റിപ്പോർട്ട്',
+                        ]
+                      : const [
+                          'Auto-deduct finished pack stock on order sale & dispatch',
+                          'Separate tracking for promotional / free sample stock',
+                          'Complete Stock In / Out / Wastage audit trail',
+                          'Live inventory valuation for P&L and Balance Sheet',
+                        ],
+                ),
+              ),
+            ]),
+            const SizedBox(height: 10),
+            workspaceSection(s.t('ws_accounts_gst'), [
+              _ModuleTile(
+                icon: Icons.account_balance_wallet_rounded,
+                color: const Color(0xFF047857),
+                title: s.t('tile_income_expense'),
+                onTap: widget.onOpenIncomeExpense,
+              ),
+              _ModuleTile(
+                icon: Icons.account_balance_rounded,
+                color: Colors.blue.shade800,
+                title: s.t('tile_cash_bank'),
+                onTap: widget.onOpenCashBank,
+              ),
+              _ModuleTile(
+                icon: Icons.badge_rounded,
+                color: Colors.purple.shade700,
+                title: s.t('tile_staff_payroll'),
+                badgeText: s.t('coming_soon_tag'),
+                onTap: () => _openComingSoonPreview(
+                  icon: Icons.badge_rounded,
+                  color: Colors.purple.shade700,
+                  title: s.t('tile_staff_payroll'),
+                  phaseLabel: 'Phase 5',
+                  description: s.isMl
+                      ? 'സ്റ്റാഫ് വിവരങ്ങൾ, ദിവസേനയുള്ള ഹാജർ, അഡ്വാൻസ്, മാസശമ്പളം, അക്കൗണ്ട്സ് ചെലവ് ലിങ്കിംഗ് എന്നിവയെല്ലാം ഒരിടത്ത്.'
+                      : 'Complete staff attendance, overtime, salary advances, monthly payroll calculation, and automatic expense ledger posting.',
+                  features: s.isMl
+                      ? const [
+                          'പ്രതിദിന ഹാജർ (Present / Half-Day / Leave / OT)',
+                          'ശമ്പള അഡ്വാൻസുകളും തവണയായി തിരിച്ചുപിടിക്കലും',
+                          'മാസാവസാന ശമ്പള കാൽക്കുലേഷനും പേ സ്ലിപ്പും',
+                          'ശമ്പളം നൽകുമ്പോൾ അക്കൗണ്ട്സ് & ക്യാഷ്/ബാങ്കിൽ ഓട്ടോ എൻട്രി',
+                        ]
+                      : const [
+                          'Daily attendance (Present / Half-Day / Leave / Overtime)',
+                          'Staff salary advances & auto-deduction at payroll',
+                          'Monthly salary computation & printable Salary Slip',
+                          'Auto-posts paid salaries to Expenses & Cash/Bank ledger',
+                        ],
+                ),
+              ),
+              _ModuleTile(
+                icon: Icons.assessment_rounded,
+                color: Colors.indigo.shade800,
+                title: s.t('tile_gst_reports'),
+                onTap: widget.onOpenGstReports,
+              ),
+            ]),
+            const SizedBox(height: 10),
             workspaceSection(s.t('ws_customers_whatsapp'), [
               _ModuleTile(
                 icon: Icons.people_alt_rounded,
@@ -533,6 +830,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ]),
             const SizedBox(height: 10),
             workspaceSection(s.t('ws_system_settings'), [
+              _ModuleTile(
+                icon: Icons.fact_check_rounded,
+                color: primary,
+                title: s.t('tile_erp_plan'),
+                onTap: widget.onOpenErpPlan,
+              ),
               _ModuleTile(
                 icon: Icons.tune_rounded,
                 color: Colors.blueGrey.shade700,
@@ -827,12 +1130,14 @@ class _ModuleTile extends StatelessWidget {
   final IconData icon;
   final Color color;
   final String title;
+  final String? badgeText;
   final VoidCallback onTap;
 
   const _ModuleTile({
     required this.icon,
     required this.color,
     required this.title,
+    this.badgeText,
     required this.onTap,
   });
 
@@ -842,37 +1147,69 @@ class _ModuleTile extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.black12),
+          border: Border.all(
+            color: badgeText != null
+                ? color.withValues(alpha: 0.22)
+                : Colors.black12,
+          ),
         ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+        child: Stack(
           children: [
-            Container(
-              width: 34,
-              height: 34,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
+            Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(icon, size: 18, color: color),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 10.5,
+                      height: 1.15,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
               ),
-              child: Icon(icon, size: 18, color: color),
             ),
-            const SizedBox(height: 6),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 10.5,
-                height: 1.15,
+            if (badgeText != null)
+              Positioned(
+                top: 0,
+                right: 0,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: Text(
+                    badgeText!,
+                    style: TextStyle(
+                      fontSize: 7.5,
+                      fontWeight: FontWeight.w800,
+                      color: color,
+                      letterSpacing: 0.2,
+                    ),
+                  ),
+                ),
               ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
           ],
         ),
       ),

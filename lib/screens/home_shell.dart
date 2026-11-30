@@ -16,8 +16,12 @@ import '../widgets/update_dialog.dart';
 import 'bills_screen.dart';
 import 'bin_screen.dart';
 import 'bulk_whatsapp_screen.dart';
+import 'cash_bank_screen.dart';
 import 'customers_screen.dart';
 import 'dashboard_screen.dart';
+import 'erp_plan_screen.dart';
+import 'gst_reports_screen.dart';
+import 'income_expense_screen.dart';
 import 'message_history_screen.dart';
 import 'new_order_screen.dart';
 import 'orders_screen.dart';
@@ -345,6 +349,77 @@ class _HomeShellState extends State<HomeShell> {
                                     );
                                   }
 
+                                  void openIncomeExpense() {
+                                    if (isDesktop) {
+                                      selectTab(11);
+                                      return;
+                                    }
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => IncomeExpenseScreen(
+                                          service: _service,
+                                          profile: profile,
+                                          orders: orders,
+                                          s: s,
+                                        ),
+                                      ),
+                                    );
+                                  }
+
+                                  void openCashBank() {
+                                    if (isDesktop) {
+                                      selectTab(12);
+                                      return;
+                                    }
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => CashBankScreen(
+                                          service: _service,
+                                          profile: profile,
+                                          orders: orders,
+                                          s: s,
+                                        ),
+                                      ),
+                                    );
+                                  }
+
+                                  void openGstReports() {
+                                    if (isDesktop) {
+                                      selectTab(13);
+                                      return;
+                                    }
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => GstReportsScreen(
+                                          service: _service,
+                                          profile: profile,
+                                          products: products,
+                                          orders: orders,
+                                          s: s,
+                                        ),
+                                      ),
+                                    );
+                                  }
+
+                                  void openErpPlan() {
+                                    if (isDesktop) {
+                                      selectTab(14);
+                                      return;
+                                    }
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => ErpPlanScreen(
+                                          profile: profile,
+                                          s: s,
+                                        ),
+                                      ),
+                                    );
+                                  }
+
                                   final allPages = [
                                     DashboardScreen(
                                       profile: profile,
@@ -358,6 +433,10 @@ class _HomeShellState extends State<HomeShell> {
                                       onOpenMessageHistory: openMessageHistory,
                                       onOpenBin: openBin,
                                       onOpenSettings: openSettings,
+                                      onOpenIncomeExpense: openIncomeExpense,
+                                      onOpenCashBank: openCashBank,
+                                      onOpenGstReports: openGstReports,
+                                      onOpenErpPlan: openErpPlan,
                                     ),
                                     TemplatesScreen(
                                       service: _service,
@@ -467,6 +546,33 @@ class _HomeShellState extends State<HomeShell> {
                                       s: s,
                                       embedded: true,
                                     ),
+                                    IncomeExpenseScreen(
+                                      service: _service,
+                                      profile: profile,
+                                      orders: orders,
+                                      s: s,
+                                      embedded: true,
+                                    ),
+                                    CashBankScreen(
+                                      service: _service,
+                                      profile: profile,
+                                      orders: orders,
+                                      s: s,
+                                      embedded: true,
+                                    ),
+                                    GstReportsScreen(
+                                      service: _service,
+                                      profile: profile,
+                                      products: products,
+                                      orders: orders,
+                                      s: s,
+                                      embedded: true,
+                                    ),
+                                    ErpPlanScreen(
+                                      profile: profile,
+                                      s: s,
+                                      embedded: true,
+                                    ),
                                   ];
 
                                   final navItems = [
@@ -527,6 +633,31 @@ class _HomeShellState extends State<HomeShell> {
                                       icon: Icons.history_outlined,
                                       selectedIcon: Icons.history_rounded,
                                       label: s.t('tile_message_logs'),
+                                    ),
+                                    _SidebarItem(
+                                      index: 11,
+                                      icon: Icons.account_balance_wallet_outlined,
+                                      selectedIcon:
+                                          Icons.account_balance_wallet_rounded,
+                                      label: s.t('tile_income_expense'),
+                                    ),
+                                    _SidebarItem(
+                                      index: 12,
+                                      icon: Icons.account_balance_outlined,
+                                      selectedIcon: Icons.account_balance_rounded,
+                                      label: s.t('tile_cash_bank'),
+                                    ),
+                                    _SidebarItem(
+                                      index: 13,
+                                      icon: Icons.assessment_outlined,
+                                      selectedIcon: Icons.assessment_rounded,
+                                      label: s.t('tile_gst_reports'),
+                                    ),
+                                    _SidebarItem(
+                                      index: 14,
+                                      icon: Icons.fact_check_outlined,
+                                      selectedIcon: Icons.fact_check_rounded,
+                                      label: s.t('tile_erp_plan'),
                                     ),
                                     _SidebarItem(
                                       index: 6,

@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:orderdesk/models/accounting_models.dart';
 import 'package:orderdesk/models/business_profile.dart';
 import 'package:orderdesk/models/delivery_rules.dart';
 import 'package:orderdesk/models/order_model.dart';
 import 'package:orderdesk/models/product_model.dart';
+import 'package:orderdesk/services/accounting_service.dart';
 import 'package:orderdesk/services/delivery_calculator.dart';
 import 'package:orderdesk/services/lakfa_seed_data.dart';
 import 'package:orderdesk/services/pdf_document_service.dart';
@@ -562,6 +564,225 @@ void main() {
       expect(doubleSlip.length, greaterThan(500));
       expect(ascii.decode(singleSlip.take(5).toList()), '%PDF-');
       expect(ascii.decode(doubleSlip.take(5).toList()), '%PDF-');
+    });
+  });
+
+  group('Phase 2 Accounting, Cash & Bank, P&L, and GSTR-1 Reports', () {
+    final accounts = CashAccount.defaultAccounts()
+        .map((a) => a.id == 'acc_cash'
+            ? a.copyWith(openingBalance: 1000)
+            : a)
+        .toList();
+
+    final accountingOrders = [
+      // Paid UPI Intra-state B2C order
+      OrderModel(
+        id: 'ord_a1',
+        invoiceNumber: 'INV-261130-10',
+        customerName: 'Asha Nair',
+        phone: '+91 98470 00001',
+        address: 'Kochi',
+        pincode: '682016',
+        placeOfSupply: 'Kerala',
+        paymentStatus: 'Paid',
+        paymentMode: 'UPI',
+        paidAmount: 525,
+        items: const [
+          OrderItem(
+            productId: 'p_incl',
+            productName: 'ട്യൂണ അച്ചാർ',
+            packLabel: '500g',
+            unitPrice: 525,
+            packDeliveryCharge: 0,
+            quantity: 1,
+            hsnCode: '2103',
+            gstPercent: 5,
+            gstInclusive: true,
+            taxableAmount: 500,
+            taxAmount: 25,
+          ),
+        ],
+        subtotal: 525,
+        taxableSubtotal: 500,
+        totalTax: 25,
+        deliveryCharge: 0,
+        totalAmount: 525,
+        status: 'Confirmed',
+        createdAt: DateTime(2026, 11, 30, 9),
+      ),
+      // Paid Bank Transfer Inter-state B2B order
+      OrderModel(
+        id: 'ord_a2',
+        invoiceNumber: 'INV-261130-11',
+        customerName: 'Chennai Grocers',
+        customerGstin: '33AABCU9603R1ZM',
+        phone: '+91 98400 00002',
+        address: 'Anna Nagar, Chennai',
+        pincode: '600040',
+        placeOfSupply: 'Tamil Nadu',
+        isInterState: true,
+        paymentStatus: 'Paid',
+        paymentMode: 'Bank Transfer',
+        paidAmount: 1120,
+        items: const [
+          OrderItem(
+            productId: 'p_excl',
+            productName: 'Gift Box',
+            packLabel: '1kg',
+            unitPrice: 1000,
+            packDeliveryCharge: 0,
+            quantity: 1,
+            hsnCode: '2008',
+            gstPercent: 12,
+            gstInclusive: false,
+            taxableAmount: 1000,
+            taxAmount: 120,
+          ),
+        ],
+        subtotal: 1000,
+        taxableSubtotal: 1000,
+        totalTax: 120,
+        deliveryCharge: 0,
+        totalAmount: 1120,
+        status: 'Dispatched',
+        createdAt: DateTime(2026, 11, 30, 10),
+      ),
+      // ₹0 Promotional Sample (must be excluded from cash & GST)
+      OrderModel(
+        id: 'ord_a3_promo',
+        invoiceNumber: 'INV-261130-12',
+        customerName: 'Food Blogger',
+        phone: '+91 99999 88888',
+        address: 'Calicut',
+        pincode: '673001',
+        placeOfSupply: 'Kerala',
+        paymentStatus: 'Paid',
+        paymentMode: 'Promotion',
+        isPromotional: true,
+        items: const [
+          OrderItem(
+            productId: 'p_incl',
+            productName: 'ട്യൂണ അച്ചാർ',
+            packLabel: '500g',
+            unitPrice: 525,
+            packDeliveryCharge: 0,
+            quantity: 1,
+          ),
+        ],
+        subtotal: 0,
+        deliveryCharge: 0,
+        totalAmount: 0,
+        paidAmount: 0,
+        createdAt: DateTime(2026, 11, 30, 11),
+      ),
+    ];
+
+    final ledgerEntries = [
+      LedgerEntry(
+        id: 'le_exp_1',
+        type: 'expense',
+        category: 'Courier & Shipping',
+        title: 'DTDC Bulk Parcel',
+        amount: 300,
+        gstAmount: 54,
+        accountId: 'acc_cash',
+        paymentMode: 'Cash',
+        date: DateTime(2026, 11, 30, 12),
+        createdAt: DateTime(2026, 11, 30, 12),
+      ),
+      LedgerEntry(
+        id: 'le_inc_1',
+        type: 'income',
+        category: 'Scrap / By-product Sale',
+        title: 'Empty Jar Scrap',
+        amount: 200,
+        accountId: 'acc_cash',
+        paymentMode: 'Cash',
+        date: DateTime(2026, 11, 30, 13),
+        createdAt: DateTime(2026, 11, 30, 13),
+      ),
+      LedgerEntry(
+        id: 'le_contra_1',
+        type: 'contra',
+        category: 'Contra Transfer',
+        title: 'UPI Settlement to Bank',
+        amount: 400,
+        accountId: 'acc_upi',
+        toAccountId: 'acc_bank',
+        paymentMode: 'Bank Transfer',
+        date: DateTime(2026, 11, 30, 14),
+        createdAt: DateTime(2026, 11, 30, 14),
+      ),
+    ];
+
+    test('computes Cash & Bank account balances and passbook excluding promo orders', () {
+      final summaries = AccountingService.buildAccountSummaries(
+        accounts: accounts,
+        orders: accountingOrders,
+        entries: ledgerEntries,
+      );
+      final byId = {for (final s in summaries) s.account.id: s};
+
+      // Cash: 1000 opening + 200 other income - 300 expense = 900
+      expect(byId['acc_cash']!.currentBalance, 900.0);
+      // UPI: 525 order receipt - 400 contra out = 125
+      expect(byId['acc_upi']!.currentBalance, 125.0);
+      // Bank: 1120 order receipt + 400 contra in = 1520
+      expect(byId['acc_bank']!.currentBalance, 1520.0);
+
+      final cashPassbook = AccountingService.buildPassbookMovements(
+        account: byId['acc_cash']!.account,
+        allAccounts: accounts,
+        orders: accountingOrders,
+        entries: ledgerEntries,
+      );
+      expect(cashPassbook.length, 2);
+      // Returned newest first: newest row running balance equals final cash balance 900
+      expect(cashPassbook.first.runningBalance, 900.0);
+      expect(cashPassbook.last.runningBalance, 700.0);
+    });
+
+    test('computes P&L, GSTR-1 B2B/B2C/HSN breakdown, CSV, and valid A4 PDF', () async {
+      final pnl = AccountingService.buildPnlSummary(
+        orders: accountingOrders,
+        entries: ledgerEntries,
+      );
+      expect(pnl.billableOrdersCount, 2);
+      expect(pnl.promoOrdersCount, 1);
+      expect(pnl.salesTaxable, 1500.0);
+      expect(pnl.salesGst, 145.0);
+      expect(pnl.otherIncome, 200.0);
+      expect(pnl.totalExpenses, 300.0);
+      expect(pnl.expenseGstInput, 54.0);
+      expect(pnl.estimatedNetProfit, 1400.0); // 1500 + 200 - 300
+
+      final gstr1 = AccountingService.buildGstr1Summary(
+        orders: accountingOrders,
+        products: testProducts,
+        profile: testProfile,
+      );
+      expect(gstr1.promoExcludedCount, 1);
+      expect(gstr1.b2bInvoices.length, 1);
+      expect(gstr1.b2cInvoices.length, 1);
+      expect(gstr1.totalTaxable, 1500.0);
+      expect(gstr1.totalCgst, 12.5);
+      expect(gstr1.totalSgst, 12.5);
+      expect(gstr1.totalIgst, 120.0);
+      expect(gstr1.hsnSummary.length, 2);
+
+      final csv = AccountingService.buildGstr1Csv(gstr1);
+      expect(csv.contains('B2B'), isTrue);
+      expect(csv.contains('33AABCU9603R1ZM'), isTrue);
+      expect(csv.contains('HSN_SUMMARY'), isTrue);
+
+      final pdfBytes = await PdfDocumentService.buildPnlAndGstr1Pdf(
+        profile: testProfile,
+        pnl: pnl,
+        gstr1: gstr1,
+        periodLabel: 'Nov 2026',
+      );
+      expect(pdfBytes.length, greaterThan(500));
+      expect(ascii.decode(pdfBytes.take(5).toList()), '%PDF-');
     });
   });
 }
