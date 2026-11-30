@@ -331,6 +331,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
     String editPayMode = OrderModel.paymentModes.contains(order.paymentMode)
         ? order.paymentMode
         : 'UPI';
+    bool editPromotional = order.isPromotional;
 
     bool? initialVerified = PincodeService.verifyInterStateSupply(
       businessState: widget.profile.businessState,
@@ -636,6 +637,53 @@ class _OrdersScreenState extends State<OrdersScreen> {
                     ),
                   ),
 
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    decoration: BoxDecoration(
+                      color: editPromotional
+                          ? Colors.purple.shade50
+                          : const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: editPromotional
+                            ? Colors.purple.shade300
+                            : Colors.black12,
+                      ),
+                    ),
+                    child: SwitchListTile(
+                      dense: true,
+                      contentPadding:
+                          const EdgeInsets.symmetric(horizontal: 10),
+                      activeThumbColor: Colors.purple.shade700,
+                      secondary: Icon(
+                        Icons.card_giftcard_rounded,
+                        color: editPromotional
+                            ? Colors.purple.shade700
+                            : Colors.grey.shade600,
+                      ),
+                      title: Text(
+                        s.t('promo_toggle_title'),
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: editPromotional
+                              ? Colors.purple.shade800
+                              : Colors.black87,
+                        ),
+                      ),
+                      subtitle: Text(
+                        s.t('promo_toggle_sub'),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.grey.shade700,
+                        ),
+                      ),
+                      value: editPromotional,
+                      onChanged: (val) =>
+                          setModalState(() => editPromotional = val),
+                    ),
+                  ),
+
                   // Editable Products & Packs Section
                   Container(
                     padding: const EdgeInsets.all(10),
@@ -693,10 +741,14 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                         ),
                                       ),
                                       Text(
-                                        '${TemplateEngine.formatMoney(editItems[idx].unitPrice)} × ${editItems[idx].quantity} = ${TemplateEngine.formatMoney(editItems[idx].lineSubtotal)}',
+                                        editPromotional
+                                            ? '${s.t("btn_free")} × ${editItems[idx].quantity} = ₹0'
+                                            : '${TemplateEngine.formatMoney(editItems[idx].unitPrice)} × ${editItems[idx].quantity} = ${TemplateEngine.formatMoney(editItems[idx].lineSubtotal)}',
                                         style: TextStyle(
                                           fontSize: 11,
-                                          color: Colors.grey.shade700,
+                                          color: editPromotional
+                                              ? Colors.purple.shade700
+                                              : Colors.grey.shade700,
                                         ),
                                       ),
                                     ],
@@ -758,172 +810,209 @@ class _OrdersScreenState extends State<OrdersScreen> {
                               ],
                             ),
                           ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: discPctCtrl,
-                                keyboardType:
-                                    const TextInputType.numberWithOptions(
-                                        decimal: true),
-                                onChanged: (v) {
-                                  if (v.trim().isNotEmpty &&
-                                      discFlatCtrl.text.isNotEmpty) {
-                                    discFlatCtrl.clear();
-                                  }
-                                  setModalState(() {});
-                                },
-                                decoration: InputDecoration(
-                                  labelText: s.t('discount_percent'),
-                                  hintText: '0',
-                                  suffixText: '%',
-                                  isDense: true,
-                                  filled: true,
-                                  fillColor: Colors.white,
-                                  border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(8)),
+                        if (!editPromotional) ...[
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: discPctCtrl,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                          decimal: true),
+                                  onChanged: (v) {
+                                    if (v.trim().isNotEmpty &&
+                                        discFlatCtrl.text.isNotEmpty) {
+                                      discFlatCtrl.clear();
+                                    }
+                                    setModalState(() {});
+                                  },
+                                  decoration: InputDecoration(
+                                    labelText: s.t('discount_percent'),
+                                    hintText: '0',
+                                    suffixText: '%',
+                                    isDense: true,
+                                    filled: true,
+                                    fillColor: Colors.white,
+                                    border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(8)),
+                                  ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: TextField(
-                                controller: discFlatCtrl,
-                                keyboardType:
-                                    const TextInputType.numberWithOptions(
-                                        decimal: true),
-                                onChanged: (v) {
-                                  if (v.trim().isNotEmpty &&
-                                      discPctCtrl.text.isNotEmpty) {
-                                    discPctCtrl.clear();
-                                  }
-                                  setModalState(() {});
-                                },
-                                decoration: InputDecoration(
-                                  labelText: s.t('discount_amount'),
-                                  hintText: '0',
-                                  prefixText: '₹',
-                                  isDense: true,
-                                  filled: true,
-                                  fillColor: Colors.white,
-                                  border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(8)),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: TextField(
+                                  controller: discFlatCtrl,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                          decimal: true),
+                                  onChanged: (v) {
+                                    if (v.trim().isNotEmpty &&
+                                        discPctCtrl.text.isNotEmpty) {
+                                      discPctCtrl.clear();
+                                    }
+                                    setModalState(() {});
+                                  },
+                                  decoration: InputDecoration(
+                                    labelText: s.t('discount_amount'),
+                                    hintText: '0',
+                                    prefixText: '₹',
+                                    isDense: true,
+                                    filled: true,
+                                    fillColor: Colors.white,
+                                    border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(8)),
+                                  ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: TextField(
-                                controller: deliveryOverrideCtrl,
-                                keyboardType:
-                                    const TextInputType.numberWithOptions(
-                                        decimal: true),
-                                onChanged: (_) => setModalState(() {}),
-                                decoration: InputDecoration(
-                                  labelText: s.t('override_delivery'),
-                                  hintText: 'Auto',
-                                  prefixText: '₹',
-                                  isDense: true,
-                                  filled: true,
-                                  fillColor: Colors.white,
-                                  border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(8)),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: TextField(
+                                  controller: deliveryOverrideCtrl,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                          decimal: true),
+                                  onChanged: (_) => setModalState(() {}),
+                                  decoration: InputDecoration(
+                                    labelText: s.t('override_delivery'),
+                                    hintText: 'Auto',
+                                    prefixText: '₹',
+                                    isDense: true,
+                                    filled: true,
+                                    fillColor: Colors.white,
+                                    border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(8)),
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          '${s.t("items_total")}: ${TemplateEngine.formatMoney(editCalc.subtotal)}  ·  ${s.t("delivery")}: ${TemplateEngine.formatMoney(editCalc.deliveryCharge)}  ·  ${s.t("total")}: ${TemplateEngine.formatMoney(editCalc.total)}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            fontFeatures: [FontFeature.tabularFigures()],
+                            ],
                           ),
-                        ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '${s.t("items_total")}: ${TemplateEngine.formatMoney(editCalc.subtotal)}  ·  ${s.t("delivery")}: ${TemplateEngine.formatMoney(editCalc.deliveryCharge)}  ·  ${s.t("total")}: ${TemplateEngine.formatMoney(editCalc.total)}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ] else ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            '${s.t("promo_badge")}  ·  ${s.t("total")}: ₹0',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.purple.shade800,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures()
+                              ],
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
                   const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: editOrderStatus,
-                          isDense: true,
-                          decoration: InputDecoration(
-                            labelText: s.t('order_status_label'),
-                            border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10)),
-                          ),
-                          items: OrderModel.statuses
-                              .map((st) =>
-                                  DropdownMenuItem(value: st, child: Text(st)))
-                              .toList(),
-                          onChanged: (v) {
-                            if (v != null) {
-                              setModalState(() => editOrderStatus = v);
-                            }
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: editPayStatus,
-                          isDense: true,
-                          decoration: InputDecoration(
-                            labelText: s.t('payment_status'),
-                            border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10)),
-                          ),
-                          items: OrderModel.paymentStatuses
-                              .map((st) =>
-                                  DropdownMenuItem(value: st, child: Text(st)))
-                              .toList(),
-                          onChanged: (v) {
-                            if (v != null) {
-                              setModalState(() => editPayStatus = v);
-                            }
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<String>(
-                    initialValue: editPayMode,
-                    isDense: true,
-                    decoration: InputDecoration(
-                      labelText: s.t('payment_mode'),
-                      border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10)),
-                    ),
-                    items: OrderModel.paymentModes
-                        .map((m) => DropdownMenuItem(value: m, child: Text(m)))
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) {
-                        setModalState(() => editPayMode = v);
-                      }
-                    },
-                  ),
-                  if (editPayStatus == 'Partial') ...[
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: paidAmtCtrl,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
+                  if (editPromotional)
+                    DropdownButtonFormField<String>(
+                      initialValue: editOrderStatus,
+                      isDense: true,
                       decoration: InputDecoration(
-                        labelText: s.t('paid_amount'),
-                        prefixText: '₹',
-                        isDense: true,
+                        labelText: s.t('order_status_label'),
                         border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(10)),
                       ),
+                      items: OrderModel.statuses
+                          .map((st) =>
+                              DropdownMenuItem(value: st, child: Text(st)))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) {
+                          setModalState(() => editOrderStatus = v);
+                        }
+                      },
+                    )
+                  else ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            initialValue: editOrderStatus,
+                            isDense: true,
+                            decoration: InputDecoration(
+                              labelText: s.t('order_status_label'),
+                              border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10)),
+                            ),
+                            items: OrderModel.statuses
+                                .map((st) =>
+                                    DropdownMenuItem(value: st, child: Text(st)))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) {
+                                setModalState(() => editOrderStatus = v);
+                              }
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            initialValue: editPayStatus,
+                            isDense: true,
+                            decoration: InputDecoration(
+                              labelText: s.t('payment_status'),
+                              border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10)),
+                            ),
+                            items: OrderModel.paymentStatuses
+                                .map((st) =>
+                                    DropdownMenuItem(value: st, child: Text(st)))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) {
+                                setModalState(() => editPayStatus = v);
+                              }
+                            },
+                          ),
+                        ),
+                      ],
                     ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue: editPayMode,
+                      isDense: true,
+                      decoration: InputDecoration(
+                        labelText: s.t('payment_mode'),
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                      ),
+                      items: OrderModel.paymentModes
+                          .map(
+                              (m) => DropdownMenuItem(value: m, child: Text(m)))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) {
+                          setModalState(() => editPayMode = v);
+                        }
+                      },
+                    ),
+                    if (editPayStatus == 'Partial') ...[
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: paidAmtCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: InputDecoration(
+                          labelText: s.t('paid_amount'),
+                          prefixText: '₹',
+                          isDense: true,
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ],
                   ],
                   const SizedBox(height: 8),
                   TextField(
@@ -975,15 +1064,25 @@ class _OrdersScreenState extends State<OrdersScreen> {
                             );
                             if (!ok) return;
                             final finalCalc = computeEditCalc();
-                            final finalTotal = finalCalc.total;
-                            final resolvedPaidAmt = editPayStatus == 'Paid'
-                                ? finalTotal
-                                : (editPayStatus == 'Partial'
-                                    ? (double.tryParse(
-                                                paidAmtCtrl.text.trim()) ??
-                                            0)
-                                        .clamp(0.0, finalTotal)
-                                    : 0.0);
+                            final finalTotal =
+                                editPromotional ? 0.0 : finalCalc.total;
+                            final resolvedPayStatus =
+                                editPromotional ? 'Paid' : editPayStatus;
+                            final resolvedPayMode = editPromotional
+                                ? 'Promotion'
+                                : (editPayMode == 'Promotion'
+                                    ? 'UPI'
+                                    : editPayMode);
+                            final resolvedPaidAmt = editPromotional
+                                ? 0.0
+                                : (resolvedPayStatus == 'Paid'
+                                    ? finalTotal
+                                    : (resolvedPayStatus == 'Partial'
+                                        ? (double.tryParse(
+                                                    paidAmtCtrl.text.trim()) ??
+                                                0)
+                                            .clamp(0.0, finalTotal)
+                                        : 0.0));
                             try {
                               await widget.service.saveOrder(order.copyWith(
                                 customerName: nameCtrl.text.trim().isEmpty
@@ -997,21 +1096,34 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                 customerGstin:
                                     gstinCtrl.text.trim().toUpperCase(),
                                 isInterState: editInterState,
+                                isPromotional: editPromotional,
                                 items: finalCalc.resolvedItems,
-                                subtotal: finalCalc.subtotal,
-                                taxableSubtotal: finalCalc.taxableTotal,
-                                totalTax: finalCalc.taxTotal,
-                                discountPercent: finalCalc.discountPercent,
-                                discountAmount: finalCalc.discountAmount,
-                                deliveryCharge: finalCalc.deliveryCharge,
+                                subtotal:
+                                    editPromotional ? 0.0 : finalCalc.subtotal,
+                                taxableSubtotal: editPromotional
+                                    ? 0.0
+                                    : finalCalc.taxableTotal,
+                                totalTax:
+                                    editPromotional ? 0.0 : finalCalc.taxTotal,
+                                discountPercent: editPromotional
+                                    ? 0.0
+                                    : finalCalc.discountPercent,
+                                discountAmount: editPromotional
+                                    ? 0.0
+                                    : finalCalc.discountAmount,
+                                deliveryCharge: editPromotional
+                                    ? 0.0
+                                    : finalCalc.deliveryCharge,
                                 totalAmount: finalTotal,
                                 status: editOrderStatus,
-                                paymentStatus: editPayStatus,
-                                paymentMode: editPayMode,
+                                paymentStatus: resolvedPayStatus,
+                                paymentMode: resolvedPayMode,
                                 paidAmount: resolvedPaidAmt,
-                                paidAt: editPayStatus == 'Pending'
-                                    ? null
-                                    : (order.paidAt ?? DateTime.now()),
+                                paidAt:
+                                    (editPromotional ||
+                                            resolvedPayStatus == 'Pending')
+                                        ? null
+                                        : (order.paidAt ?? DateTime.now()),
                                 trackingId: trackCtrl.text.trim(),
                                 notes: notesCtrl.text.trim(),
                               ));
@@ -1093,6 +1205,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
       packSummary: order.itemsSummary,
       trackingId: trackingIdOverride ?? order.trackingId,
       stageOverride: stage,
+      isPromotional: order.isPromotional,
     );
     await WhatsAppService.openDirectChat(
       phone: order.phone,
@@ -1100,8 +1213,12 @@ class _OrdersScreenState extends State<OrdersScreen> {
       logMeta: WhatsAppLogMeta(
         recipientName: order.customerName,
         orderId: order.id,
-        templateId: built.template?.id ?? 'cod_confirm',
-        templateTitle: built.template?.title ?? 'COD Confirmation',
+        templateId: built.template?.id ??
+            (built.stage == 'promotion' ? 'promo_confirm' : 'cod_confirm'),
+        templateTitle: built.template?.title ??
+            (built.stage == 'promotion'
+                ? 'Promotion Dispatch'
+                : 'COD Confirmation'),
         stage: built.stage,
         lang: lang,
         mode: 'order_stage',
@@ -1314,8 +1431,12 @@ class _OrdersScreenState extends State<OrdersScreen> {
       if (_filterStatus.isNotEmpty && o.status != _filterStatus) {
         return false;
       }
-      if (_filterPayment.isNotEmpty && o.paymentStatus != _filterPayment) {
-        return false;
+      if (_filterPayment == 'Promotion') {
+        if (!o.isPromotional) return false;
+      } else if (_filterPayment.isNotEmpty) {
+        if (o.isPromotional || o.paymentStatus != _filterPayment) {
+          return false;
+        }
       }
       if (_searchQuery.isNotEmpty) {
         final q = _searchQuery.toLowerCase();
@@ -1412,6 +1533,11 @@ class _OrdersScreenState extends State<OrdersScreen> {
                           child: _paymentFilterChip(
                               ps, 'Pay: $ps', _paymentStatusColor(ps)),
                         ),
+                      _paymentFilterChip(
+                        'Promotion',
+                        s.t('filter_promotion'),
+                        Colors.purple.shade700,
+                      ),
                     ],
                   ),
                 ),
@@ -1495,10 +1621,14 @@ class _OrdersScreenState extends State<OrdersScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '${order.phone} · ${TemplateEngine.formatMoney(order.totalAmount)}',
+                                order.isPromotional
+                                    ? '${order.phone} · ₹0 (${s.t("promo_badge")})'
+                                    : '${order.phone} · ${TemplateEngine.formatMoney(order.totalAmount)}',
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: Colors.grey.shade700,
+                                  color: order.isPromotional
+                                      ? Colors.purple.shade700
+                                      : Colors.grey.shade700,
                                   fontFeatures: const [
                                     FontFeature.tabularFigures()
                                   ],
@@ -1520,12 +1650,19 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                       style: TextStyle(
                                           color: Colors.grey.shade500),
                                     ),
-                                    TextSpan(
-                                      text: order.isPartialPaid
-                                          ? 'Pay: Partial (${TemplateEngine.formatMoney(order.effectivePaidAmount)}/${TemplateEngine.formatMoney(order.totalAmount)})${order.paymentMode.isNotEmpty ? " · ${order.paymentMode}" : ""}'
-                                          : 'Pay: ${order.paymentStatus}${order.paymentMode.isNotEmpty ? " · ${order.paymentMode}" : ""}',
-                                      style: TextStyle(color: payColor),
-                                    ),
+                                    if (order.isPromotional)
+                                      TextSpan(
+                                        text: s.t('promo_badge'),
+                                        style: TextStyle(
+                                            color: Colors.purple.shade700),
+                                      )
+                                    else
+                                      TextSpan(
+                                        text: order.isPartialPaid
+                                            ? 'Pay: Partial (${TemplateEngine.formatMoney(order.effectivePaidAmount)}/${TemplateEngine.formatMoney(order.totalAmount)})${order.paymentMode.isNotEmpty ? " · ${order.paymentMode}" : ""}'
+                                            : 'Pay: ${order.paymentStatus}${order.paymentMode.isNotEmpty ? " · ${order.paymentMode}" : ""}',
+                                        style: TextStyle(color: payColor),
+                                      ),
                                   ],
                                 ),
                               ),
@@ -1560,14 +1697,19 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                           style:
                                               const TextStyle(fontSize: 12)),
                                       Text(
-                                          '₹${item.lineSubtotal.toStringAsFixed(0)}',
-                                          style: const TextStyle(
+                                          order.isPromotional
+                                              ? s.t('btn_free')
+                                              : '₹${item.lineSubtotal.toStringAsFixed(0)}',
+                                          style: TextStyle(
                                               fontSize: 12,
+                                              color: order.isPromotional
+                                                  ? Colors.purple.shade700
+                                                  : null,
                                               fontWeight: FontWeight.w600)),
                                     ],
                                   ),
                                 )),
-                            if (order.discountAmount > 0)
+                            if (order.isPromotional)
                               Padding(
                                 padding:
                                     const EdgeInsets.symmetric(vertical: 2),
@@ -1575,75 +1717,100 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                   mainAxisAlignment:
                                       MainAxisAlignment.spaceBetween,
                                   children: [
-                                    Text(s.t('discount'),
-                                        style: const TextStyle(
-                                            fontSize: 12,
-                                            color: Color(0xFF0F766E),
-                                            fontWeight: FontWeight.w600)),
-                                    Text(
-                                      TemplateEngine.formatDiscount(
-                                        order.discountAmount,
-                                        discountPercent: order.discountPercent,
-                                      ),
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: Color(0xFF0F766E),
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 2),
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(s.t('delivery'),
-                                      style: TextStyle(
-                                          fontSize: 12,
-                                          color: Colors.grey.shade700)),
-                                  Text(
-                                    order.deliveryCharge <= 0
-                                        ? s.t('free_delivery')
-                                        : TemplateEngine.formatMoney(
-                                            order.deliveryCharge),
-                                    style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (order.isPaymentPending)
-                              Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 2),
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(s.t('balance_due'),
+                                    Text(s.t('promo_no_payment'),
+                                        style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: Colors.purple.shade700,
+                                            fontWeight: FontWeight.w700)),
+                                    Text('₹0',
                                         style: TextStyle(
                                             fontSize: 12,
-                                            fontWeight: FontWeight.w700,
-                                            color: Colors.red.shade700)),
-                                    Text(
-                                      TemplateEngine.formatMoney(
-                                          order.balanceDue),
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w800,
-                                        color: Colors.red.shade700,
-                                        fontFeatures: const [
-                                          FontFeature.tabularFigures()
-                                        ],
+                                            color: Colors.purple.shade700,
+                                            fontWeight: FontWeight.w800)),
+                                  ],
+                                ),
+                              )
+                            else ...[
+                              if (order.discountAmount > 0)
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 2),
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(s.t('discount'),
+                                          style: const TextStyle(
+                                              fontSize: 12,
+                                              color: Color(0xFF0F766E),
+                                              fontWeight: FontWeight.w600)),
+                                      Text(
+                                        TemplateEngine.formatDiscount(
+                                          order.discountAmount,
+                                          discountPercent:
+                                              order.discountPercent,
+                                        ),
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Color(0xFF0F766E),
+                                          fontWeight: FontWeight.w700,
+                                        ),
                                       ),
+                                    ],
+                                  ),
+                                ),
+                              Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 2),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(s.t('delivery'),
+                                        style: TextStyle(
+                                            fontSize: 12,
+                                            color: Colors.grey.shade700)),
+                                    Text(
+                                      order.deliveryCharge <= 0
+                                          ? s.t('free_delivery')
+                                          : TemplateEngine.formatMoney(
+                                              order.deliveryCharge),
+                                      style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600),
                                     ),
                                   ],
                                 ),
                               ),
+                              if (order.isPaymentPending)
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 2),
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(s.t('balance_due'),
+                                          style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                              color: Colors.red.shade700)),
+                                      Text(
+                                        TemplateEngine.formatMoney(
+                                            order.balanceDue),
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                          color: Colors.red.shade700,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures()
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
                             if (order.address.isNotEmpty ||
                                 order.pincode.isNotEmpty ||
                                 order.placeOfSupply.isNotEmpty) ...[
@@ -1689,6 +1856,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                 paymentStatus: order.paymentStatus,
                                 paymentMode: order.paymentMode,
                                 hasItems: order.items.isNotEmpty,
+                                isPromotional: order.isPromotional,
                               );
                               final needReview =
                                   (order.status == 'Dispatched' ||
@@ -1715,30 +1883,48 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                       const SizedBox(width: 4),
                                       Expanded(
                                         child: _CompactOrderActionBtn(
-                                          icon: order.isPaymentPending
-                                              ? Icons.qr_code_2_rounded
-                                              : Icons.payments_outlined,
-                                          label: s.t('btn_pay'),
-                                          color: const Color(0xFF0F766E),
-                                          onTap: () => order.isPaymentPending
-                                              ? _quickSendPayment(order)
-                                              : _openPaymentDialog(order),
+                                          icon: order.isPromotional
+                                              ? Icons.card_giftcard_rounded
+                                              : (order.isPaymentPending
+                                                  ? Icons.qr_code_2_rounded
+                                                  : Icons.payments_outlined),
+                                          label: order.isPromotional
+                                              ? s.t('btn_promo')
+                                              : s.t('btn_pay'),
+                                          color: order.isPromotional
+                                              ? Colors.purple.shade700
+                                              : const Color(0xFF0F766E),
+                                          onTap: () => order.isPromotional
+                                              ? _openStageWhatsApp(
+                                                  order, 'promotion')
+                                              : (order.isPaymentPending
+                                                  ? _quickSendPayment(order)
+                                                  : _openPaymentDialog(order)),
                                         ),
                                       ),
                                       const SizedBox(width: 4),
                                       Expanded(
                                         child: _CompactOrderActionBtn(
-                                          icon: order.isPaymentPending
-                                              ? Icons.check_circle_outline
-                                              : Icons.tune_rounded,
-                                          label: order.isPaymentPending
-                                              ? s.t('btn_paid')
-                                              : s.t('btn_pay_info'),
-                                          color: Colors.blue.shade700,
-                                          filled: order.isPaymentPending,
-                                          onTap: () => order.isPaymentPending
-                                              ? _quickMarkPaid(order)
-                                              : _openPaymentDialog(order),
+                                          icon: order.isPromotional
+                                              ? Icons.card_giftcard_outlined
+                                              : (order.isPaymentPending
+                                                  ? Icons.check_circle_outline
+                                                  : Icons.tune_rounded),
+                                          label: order.isPromotional
+                                              ? s.t('btn_free')
+                                              : (order.isPaymentPending
+                                                  ? s.t('btn_paid')
+                                                  : s.t('btn_pay_info')),
+                                          color: order.isPromotional
+                                              ? Colors.purple.shade700
+                                              : Colors.blue.shade700,
+                                          filled: !order.isPromotional &&
+                                              order.isPaymentPending,
+                                          onTap: () => order.isPromotional
+                                              ? _openEditOrderSheet(order)
+                                              : (order.isPaymentPending
+                                                  ? _quickMarkPaid(order)
+                                                  : _openPaymentDialog(order)),
                                         ),
                                       ),
                                       const SizedBox(width: 4),
@@ -1787,21 +1973,37 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                     children: [
                                       Expanded(
                                         child: _CompactOrderActionBtn(
-                                          icon: Icons.picture_as_pdf_outlined,
-                                          label: s.t('btn_invoice'),
-                                          color: Colors.indigo.shade700,
-                                          onTap: () => _openOrderPdfChooser(
-                                            title:
-                                                '${s.t("gst_invoice_pdf")} (${order.displayInvoiceNumber})',
-                                            filename:
-                                                '${order.displayInvoiceNumber}_invoice.pdf',
-                                            buildBytes: () => PdfDocumentService
-                                                .buildGstTaxInvoicesPdf(
-                                              orders: [order],
-                                              profile: widget.profile,
-                                              products: widget.products,
-                                            ),
-                                          ),
+                                          icon: order.isPromotional
+                                              ? Icons.block_rounded
+                                              : Icons.picture_as_pdf_outlined,
+                                          label: order.isPromotional
+                                              ? s.t('btn_no_bill')
+                                              : s.t('btn_invoice'),
+                                          color: order.isPromotional
+                                              ? Colors.grey.shade600
+                                              : Colors.indigo.shade700,
+                                          onTap: () {
+                                            if (order.isPromotional) {
+                                              UiHelpers.showFeedback(
+                                                context,
+                                                s.t('promo_no_gst_bill_msg'),
+                                              );
+                                              return;
+                                            }
+                                            _openOrderPdfChooser(
+                                              title:
+                                                  '${s.t("gst_invoice_pdf")} (${order.displayInvoiceNumber})',
+                                              filename:
+                                                  '${order.displayInvoiceNumber}_invoice.pdf',
+                                              buildBytes: () =>
+                                                  PdfDocumentService
+                                                      .buildGstTaxInvoicesPdf(
+                                                orders: [order],
+                                                profile: widget.profile,
+                                                products: widget.products,
+                                              ),
+                                            );
+                                          },
                                         ),
                                       ),
                                       const SizedBox(width: 4),

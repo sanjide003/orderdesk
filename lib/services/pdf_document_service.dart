@@ -1274,9 +1274,11 @@ class PdfDocumentService {
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
                     pw.Text(
-                      'PACKING SLIP',
+                      order.isPromotional
+                          ? 'PACKING SLIP  •  PROMOTION / FREE SAMPLE'
+                          : 'PACKING SLIP',
                       style: pw.TextStyle(
-                        fontSize: compact ? 12 : 14.5,
+                        fontSize: compact ? 11.5 : 14,
                         fontWeight: pw.FontWeight.bold,
                         color: _black,
                       ),
@@ -1489,7 +1491,9 @@ class PdfDocumentService {
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: [
                 pw.Text(
-                  'Total Packs / Units: $totalUnits   •   Payment: ${order.paymentStatus}${order.paymentMode.trim().isNotEmpty ? " (${order.paymentMode.trim()})" : ""}',
+                  order.isPromotional
+                      ? 'Total Packs / Units: $totalUnits   •   PROMOTION - NO PAYMENT'
+                      : 'Total Packs / Units: $totalUnits   •   Payment: ${order.paymentStatus}${order.paymentMode.trim().isNotEmpty ? " (${order.paymentMode.trim()})" : ""}',
                   style: pw.TextStyle(
                     fontSize: 8.5,
                     fontWeight: pw.FontWeight.bold,

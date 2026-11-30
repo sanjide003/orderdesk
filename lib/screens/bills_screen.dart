@@ -59,6 +59,9 @@ class _BillsScreenState extends State<BillsScreen> {
       if (_filterMode == 'unpaid' && !o.isPaymentPending) {
         return false;
       }
+      if (_filterMode == 'promo' && !o.isPromotional) {
+        return false;
+      }
       if (_searchQuery.isNotEmpty) {
         final q = _searchQuery.toLowerCase();
         final match = o.customerName.toLowerCase().contains(q) ||
@@ -202,6 +205,12 @@ class _BillsScreenState extends State<BillsScreen> {
                     _filterChip('dispatched', 'Dispatched', primary),
                     const SizedBox(width: 6),
                     _filterChip('unpaid', s.t('pending_pay'), primary),
+                    const SizedBox(width: 6),
+                    _filterChip(
+                      'promo',
+                      s.t('filter_promotion'),
+                      Colors.purple.shade700,
+                    ),
                   ],
                 ),
               ),
@@ -358,17 +367,30 @@ class _BillsScreenState extends State<BillsScreen> {
                         ),
                         onPressed: _busy
                             ? null
-                            : () => _showDocActionDialog(
+                            : () {
+                                final billable = selectedOrders
+                                    .where((o) => !o.isPromotional)
+                                    .toList();
+                                if (billable.isEmpty) {
+                                  UiHelpers.showFeedback(
+                                    context,
+                                    s.t('promo_no_gst_bill_msg'),
+                                    isError: true,
+                                  );
+                                  return;
+                                }
+                                _showDocActionDialog(
                                   title: s.t('gst_invoice_pdf'),
                                   filename:
-                                      'gst_invoices_${selectedOrders.length}_orders.pdf',
+                                      'gst_invoices_${billable.length}_orders.pdf',
                                   buildBytes: () =>
                                       PdfDocumentService.buildGstTaxInvoicesPdf(
-                                    orders: selectedOrders,
+                                    orders: billable,
                                     profile: widget.profile,
                                     products: widget.products,
                                   ),
-                                ),
+                                );
+                              },
                         icon: const Icon(Icons.picture_as_pdf_outlined,
                             size: 16),
                         label: Text(s.t('gst_invoice_pdf'),
@@ -444,22 +466,30 @@ class _BillsScreenState extends State<BillsScreen> {
                                               ),
                                             ),
                                             Text(
-                                              TemplateEngine.formatMoney(
-                                                  o.totalAmount),
+                                              o.isPromotional
+                                                  ? '₹0 · ${s.t("btn_free")}'
+                                                  : TemplateEngine.formatMoney(
+                                                      o.totalAmount),
                                               style: TextStyle(
                                                 fontWeight: FontWeight.w800,
                                                 fontSize: 14,
-                                                color: primary,
+                                                color: o.isPromotional
+                                                    ? Colors.purple.shade700
+                                                    : primary,
                                               ),
                                             ),
                                           ],
                                         ),
                                         const SizedBox(height: 2),
                                         Text(
-                                          '${o.phone}  ·  ${df.format(o.createdAt)}  ·  ${o.paymentStatus}${o.paymentMode.isNotEmpty ? " (${o.paymentMode})" : ""}${o.pincode.isNotEmpty ? "  ·  PIN: ${o.pincode}" : ""}',
+                                          o.isPromotional
+                                              ? '${o.phone}  ·  ${df.format(o.createdAt)}  ·  ${s.t("promo_badge")}${o.pincode.isNotEmpty ? "  ·  PIN: ${o.pincode}" : ""}'
+                                              : '${o.phone}  ·  ${df.format(o.createdAt)}  ·  ${o.paymentStatus}${o.paymentMode.isNotEmpty ? " (${o.paymentMode})" : ""}${o.pincode.isNotEmpty ? "  ·  PIN: ${o.pincode}" : ""}',
                                           style: TextStyle(
                                               fontSize: 11.5,
-                                              color: Colors.grey.shade700),
+                                              color: o.isPromotional
+                                                  ? Colors.purple.shade700
+                                                  : Colors.grey.shade700),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                         ),
@@ -485,32 +515,33 @@ class _BillsScreenState extends State<BillsScreen> {
                                   spacing: 8,
                                   runSpacing: 6,
                                   children: [
-                                    OutlinedButton.icon(
-                                      style: OutlinedButton.styleFrom(
-                                        visualDensity: VisualDensity.compact,
-                                      ),
-                                      onPressed: _busy
-                                          ? null
-                                          : () => _showDocActionDialog(
-                                                title:
-                                                    '${s.t("gst_invoice_pdf")} (${o.displayInvoiceNumber})',
-                                                filename:
-                                                    '${o.displayInvoiceNumber}_invoice.pdf',
-                                                buildBytes: () =>
-                                                    PdfDocumentService
-                                                        .buildGstTaxInvoicesPdf(
-                                                  orders: [o],
-                                                  profile: widget.profile,
-                                                  products: widget.products,
+                                    if (!o.isPromotional)
+                                      OutlinedButton.icon(
+                                        style: OutlinedButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                        ),
+                                        onPressed: _busy
+                                            ? null
+                                            : () => _showDocActionDialog(
+                                                  title:
+                                                      '${s.t("gst_invoice_pdf")} (${o.displayInvoiceNumber})',
+                                                  filename:
+                                                      '${o.displayInvoiceNumber}_invoice.pdf',
+                                                  buildBytes: () =>
+                                                      PdfDocumentService
+                                                          .buildGstTaxInvoicesPdf(
+                                                    orders: [o],
+                                                    profile: widget.profile,
+                                                    products: widget.products,
+                                                  ),
                                                 ),
-                                              ),
-                                      icon: const Icon(
-                                          Icons.picture_as_pdf_outlined,
-                                          size: 15),
-                                      label: Text(s.t('gst_invoice_pdf'),
-                                          style:
-                                              const TextStyle(fontSize: 11.5)),
-                                    ),
+                                        icon: const Icon(
+                                            Icons.picture_as_pdf_outlined,
+                                            size: 15),
+                                        label: Text(s.t('gst_invoice_pdf'),
+                                            style: const TextStyle(
+                                                fontSize: 11.5)),
+                                      ),
                                     OutlinedButton.icon(
                                       style: OutlinedButton.styleFrom(
                                         visualDensity: VisualDensity.compact,

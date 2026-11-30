@@ -440,4 +440,128 @@ void main() {
       expect(ascii.decode(pickList.take(5).toList()), '%PDF-');
     });
   });
+
+  group('Promotional / Free Sample Shipments', () {
+    final promoOrder = OrderModel(
+      id: 'ord_promo_1',
+      invoiceNumber: 'INV-261130-01',
+      customerName: 'Riyas Influencer',
+      phone: '+91 98950 11223',
+      address: 'Marine Drive, Kochi',
+      pincode: '682011',
+      district: 'Ernakulam',
+      placeOfSupply: 'Kerala',
+      paymentStatus: 'Paid',
+      paymentMode: 'Promotion',
+      isPromotional: true,
+      items: const [
+        OrderItem(
+          productId: 'p_incl',
+          productName: 'ട്യൂണ അച്ചാർ',
+          packLabel: '500g',
+          unitPrice: 525,
+          packDeliveryCharge: 40,
+          quantity: 2,
+        ),
+      ],
+      subtotal: 0,
+      taxableSubtotal: 0,
+      totalTax: 0,
+      deliveryCharge: 0,
+      totalAmount: 0,
+      paidAmount: 0,
+      status: 'Confirmed',
+      createdAt: DateTime(2026, 11, 30),
+    );
+
+    test('OrderModel excludes promotional order from payment pending, revenue, and GST bill', () {
+      expect(promoOrder.isPromotional, isTrue);
+      expect(promoOrder.isPaymentPending, isFalse);
+      expect(promoOrder.effectivePaidAmount, 0.0);
+      expect(promoOrder.balanceDue, 0.0);
+      expect(promoOrder.needsGstBill, isFalse);
+
+      final restored = OrderModel.fromMap('ord_promo_1', promoOrder.toMap());
+      expect(restored.isPromotional, isTrue);
+      expect(restored.paymentMode, 'Promotion');
+      expect(restored.totalAmount, 0.0);
+      expect(restored.items.length, 1);
+      expect(restored.items.first.quantity, 2);
+    });
+
+    test('TemplateEngine resolves promotion stage and omits payment/QR prompts', () {
+      expect(
+        TemplateEngine.resolveOrderStage(
+          orderStatus: 'Confirmed',
+          paymentStatus: 'Paid',
+          paymentMode: 'Promotion',
+          hasItems: true,
+          isPromotional: true,
+        ),
+        'promotion',
+      );
+      expect(
+        TemplateEngine.resolveOrderStage(
+          orderStatus: 'Dispatched',
+          paymentStatus: 'Paid',
+          paymentMode: 'Promotion',
+          hasItems: true,
+          isPromotional: true,
+        ),
+        'dispatched',
+      );
+      expect(
+        TemplateEngine.resolveOrderStage(
+          orderStatus: 'Review Sent',
+          paymentStatus: 'Paid',
+          paymentMode: 'Promotion',
+          hasItems: true,
+          isPromotional: true,
+        ),
+        'review',
+      );
+
+      final built = TemplateEngine.buildOrderStatusMessage(
+        profile: testProfile,
+        products: testProducts,
+        templates: LakfaSeedData.templates,
+        lang: 'en',
+        orderStatus: promoOrder.status,
+        paymentStatus: promoOrder.paymentStatus,
+        paymentMode: promoOrder.paymentMode,
+        orderItems: promoOrder.items,
+        subtotal: 0,
+        deliveryCharge: 0,
+        totalAmount: 0,
+        customerName: promoOrder.customerName,
+        customerPhone: promoOrder.phone,
+        customerAddress: promoOrder.address,
+        invoiceNumber: promoOrder.displayInvoiceNumber,
+        packSummary: promoOrder.itemsSummary,
+        isPromotional: true,
+      );
+      expect(built.stage, 'promotion');
+      expect(built.message.contains('Riyas Influencer'), isTrue);
+      expect(built.message.contains('ട്യൂണ അച്ചാർ'), isTrue);
+      expect(built.message.contains('No Payment Required'), isTrue);
+      expect(built.message.contains('scan the'), isFalse);
+    });
+
+    test('PdfDocumentService generates valid 1-up and 2-up Packing Slip PDF for promotional order', () async {
+      final singleSlip = await PdfDocumentService.buildPackingSlipsPdf(
+        orders: [promoOrder],
+        profile: testProfile,
+        twoPerPage: false,
+      );
+      final doubleSlip = await PdfDocumentService.buildPackingSlipsPdf(
+        orders: [promoOrder],
+        profile: testProfile,
+        twoPerPage: true,
+      );
+      expect(singleSlip.length, greaterThan(500));
+      expect(doubleSlip.length, greaterThan(500));
+      expect(ascii.decode(singleSlip.take(5).toList()), '%PDF-');
+      expect(ascii.decode(doubleSlip.take(5).toList()), '%PDF-');
+    });
+  });
 }

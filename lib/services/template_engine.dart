@@ -143,11 +143,13 @@ class TemplateEngine {
     required String paymentStatus,
     required String paymentMode,
     bool hasItems = true,
+    bool isPromotional = false,
   }) {
     if (orderStatus == 'Review Sent') return 'review';
     if (orderStatus == 'Dispatched' || orderStatus == 'Delivered') {
       return 'dispatched';
     }
+    if (isPromotional) return 'promotion';
     if (paymentStatus == 'Paid') return 'paid';
     if (paymentMode == 'COD') return 'cod';
     if (!hasItems && orderStatus == 'New Inquiry') return 'address';
@@ -206,6 +208,56 @@ class TemplateEngine {
     }
   }
 
+  static String _buildPromotionConfirmationBody({
+    required String lang,
+    required String customerName,
+    required List<OrderItem> items,
+    required String packSummary,
+    required BusinessProfile profile,
+  }) {
+    final name = customerName.trim().isEmpty ? 'Friend' : customerName.trim();
+    final brand = profile.brandName.trim();
+    final tagline = profile.tagline.trim();
+    final footer = brand.isEmpty
+        ? ''
+        : (tagline.isEmpty ? '*$brand*' : '*$brand*\n`$tagline`');
+
+    final itemLines = StringBuffer();
+    if (items.isNotEmpty) {
+      for (int i = 0; i < items.length; i++) {
+        final it = items[i];
+        itemLines.writeln('${i + 1}. ${it.productName} (${it.packLabel}) × ${it.quantity}');
+      }
+    } else if (packSummary.trim().isNotEmpty) {
+      itemLines.writeln('• ${packSummary.trim()}');
+    }
+    final itemsBlock = itemLines.toString().trim();
+
+    switch (lang) {
+      case 'en':
+        return '👋 Hello *$name*,\n\n'
+            '*Promotional / Complimentary Parcel Confirmed* 🎁\n'
+            '${itemsBlock.isNotEmpty ? "\n$itemsBlock\n" : ""}\n'
+            '• *Type:* Promotional Sample (No Payment Required)\n'
+            'We will share your ${profile.courierName} tracking details once dispatched.'
+            '${footer.isNotEmpty ? "\n\n$footer" : ""}';
+      case 'manglish':
+        return '👋 Namaskaram *$name*,\n\n'
+            '*Promotional / Free Sample Parcel Confirmed* 🎁\n'
+            '${itemsBlock.isNotEmpty ? "\n$itemsBlock\n" : ""}\n'
+            '• *Type:* Promotion Sample (Payment venda)\n'
+            'Dispatch cheytha udan ${profile.courierName} Tracking ID share cheyyam.'
+            '${footer.isNotEmpty ? "\n\n$footer" : ""}';
+      default:
+        return '👋 നമസ്കാരം *$name*,\n\n'
+            '*പ്രൊമോഷൻ / സൗജന്യ സാംപിൾ പാർസൽ തയ്യാറാണ്* 🎁\n'
+            '${itemsBlock.isNotEmpty ? "\n$itemsBlock\n" : ""}\n'
+            '• *വിഭാഗം:* പ്രൊമോഷൻ സാംപിൾ (പേയ്മെന്റ് ആവശ്യമില്ല)\n'
+            '${profile.courierName} വഴി ഡിസ്പാച്ച് ചെയ്ത ഉടൻ Tracking ID പങ്കുവെക്കുന്നതാണ്.'
+            '${footer.isNotEmpty ? "\n\n$footer" : ""}';
+    }
+  }
+
   /// Builds the exact status-matched WhatsApp message + metadata for an order.
   static ({String stage, TemplateModel? template, String message})
       buildOrderStatusMessage({
@@ -233,6 +285,7 @@ class TemplateEngine {
     required String packSummary,
     String trackingId = '',
     String? stageOverride,
+    bool isPromotional = false,
   }) {
     final stage = stageOverride ??
         resolveOrderStage(
@@ -240,7 +293,22 @@ class TemplateEngine {
           paymentStatus: paymentStatus,
           paymentMode: paymentMode,
           hasItems: orderItems.isNotEmpty,
+          isPromotional: isPromotional,
         );
+
+    if (stage == 'promotion') {
+      return (
+        stage: 'promotion',
+        template: null,
+        message: _buildPromotionConfirmationBody(
+          lang: lang,
+          customerName: customerName,
+          items: orderItems,
+          packSummary: packSummary,
+          profile: profile,
+        ),
+      );
+    }
 
     if (stage == 'cod') {
       final billBlock = buildOrderBillBlock(

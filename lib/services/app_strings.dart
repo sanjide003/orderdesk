@@ -386,6 +386,16 @@ class AppStrings {
     'btn_edit': 'Edit',
     'btn_delete': 'Delete',
     'matching_customers': 'Saved Customers (Tap to Auto-Fill)',
+    'promo_toggle_title': 'Promotion / Free Sample',
+    'promo_toggle_sub': 'Save as ₹0 — Packing Slip only, no GST Bill or Revenue',
+    'promo_badge': 'PROMOTION · NO BILL',
+    'promo_no_payment': 'PROMOTION - NO PAYMENT',
+    'save_and_send_promo': 'Save & Send Promo',
+    'promo_no_gst_bill_msg': 'Promotional orders use Packing Slip only (no GST Invoice)',
+    'btn_promo': 'Promo',
+    'btn_no_bill': 'No Bill',
+    'btn_free': 'Free',
+    'filter_promotion': 'Promotion',
   };
 
   static const Map<String, String> _ml = {
@@ -765,5 +775,15 @@ class AppStrings {
     'btn_edit': 'എഡിറ്റ്',
     'btn_delete': 'നീക്കുക',
     'matching_customers': 'സേവ് ചെയ്ത കസ്റ്റമേഴ്സ് (തിരഞ്ഞെടുക്കൂ)',
+    'promo_toggle_title': 'പ്രൊമോഷൻ / സൗജന്യ സാംപിൾ',
+    'promo_toggle_sub': '₹0 ആയി സേവ് ചെയ്യും — പാക്കിംഗ് സ്ലിപ്പ് മാത്രം, GST ബില്ലും വരുമാനവും ഇല്ല',
+    'promo_badge': 'പ്രൊമോഷൻ · ബിൽ ഇല്ല',
+    'promo_no_payment': 'പ്രൊമോഷൻ - പേയ്മെന്റ് ഇല്ല',
+    'save_and_send_promo': 'സേവ് & പ്രൊമോ അയക്കുക',
+    'promo_no_gst_bill_msg': 'പ്രൊമോഷൻ ഓർഡറുകൾക്ക് പാക്കിംഗ് സ്ലിപ്പ് മാത്രം മതി (GST ബിൽ ഇല്ല)',
+    'btn_promo': 'പ്രൊമോ',
+    'btn_no_bill': 'ബിൽ ഇല്ല',
+    'btn_free': 'സൗജന്യം',
+    'filter_promotion': 'പ്രൊമോഷൻ',
   };
 }

@@ -116,6 +116,7 @@ class OrderModel {
   final String trackingId;
   final String notes;
   final bool reviewSent;
+  final bool isPromotional;
   final bool isDeleted;
   final DateTime createdAt;
   final DateTime? dispatchedAt;
@@ -171,6 +172,7 @@ class OrderModel {
     this.trackingId = '',
     this.notes = '',
     this.reviewSent = false,
+    this.isPromotional = false,
     this.isDeleted = false,
     required this.createdAt,
     this.dispatchedAt,
@@ -191,12 +193,14 @@ class OrderModel {
     return DateTime.now().difference(dispatchedAt!).inDays >= 4;
   }
 
-  bool get isPaid => paymentStatus == 'Paid';
-  bool get isPartialPaid => paymentStatus == 'Partial';
-  bool get isPaymentPending => paymentStatus != 'Paid';
-  bool get isPaidOrBeyond => paymentStatus == 'Paid';
+  bool get isPaid => !isPromotional && paymentStatus == 'Paid';
+  bool get isPartialPaid => !isPromotional && paymentStatus == 'Partial';
+  bool get isPaymentPending => !isPromotional && paymentStatus != 'Paid';
+  bool get isPaidOrBeyond => !isPromotional && paymentStatus == 'Paid';
+  bool get needsGstBill => !isPromotional;
 
   double get effectivePaidAmount {
+    if (isPromotional) return 0.0;
     if (paymentStatus == 'Paid') {
       return paidAmount > 0 ? paidAmount : totalAmount;
     }
@@ -206,8 +210,9 @@ class OrderModel {
     return 0.0;
   }
 
-  double get balanceDue =>
-      (totalAmount - effectivePaidAmount).clamp(0.0, totalAmount);
+  double get balanceDue => isPromotional
+      ? 0.0
+      : (totalAmount - effectivePaidAmount).clamp(0.0, totalAmount);
 
   String get itemsSummary =>
       items.map((e) => '${e.productName} (${e.packLabel}) x${e.quantity}').join(', ');
@@ -239,6 +244,7 @@ class OrderModel {
     String? trackingId,
     String? notes,
     bool? reviewSent,
+    bool? isPromotional,
     bool? isDeleted,
     DateTime? createdAt,
     DateTime? dispatchedAt,
@@ -271,6 +277,7 @@ class OrderModel {
       trackingId: trackingId ?? this.trackingId,
       notes: notes ?? this.notes,
       reviewSent: reviewSent ?? this.reviewSent,
+      isPromotional: isPromotional ?? this.isPromotional,
       isDeleted: isDeleted ?? this.isDeleted,
       createdAt: createdAt ?? this.createdAt,
       dispatchedAt: dispatchedAt ?? this.dispatchedAt,
@@ -388,6 +395,7 @@ class OrderModel {
       trackingId: (map['trackingId'] ?? '') as String,
       notes: (map['notes'] ?? '') as String,
       reviewSent: (map['reviewSent'] ?? false) as bool,
+      isPromotional: (map['isPromotional'] ?? false) as bool,
       isDeleted: (map['isDeleted'] ?? false) as bool,
       createdAt: parseDate(map['createdAt']),
       dispatchedAt:
@@ -423,6 +431,7 @@ class OrderModel {
         'trackingId': trackingId,
         'notes': notes,
         'reviewSent': reviewSent,
+        'isPromotional': isPromotional,
         'isDeleted': isDeleted,
         'createdAt': Timestamp.fromDate(createdAt),
         'dispatchedAt':

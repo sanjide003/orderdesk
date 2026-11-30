@@ -646,6 +646,7 @@ class _OrderReadyMessageBanner extends StatelessWidget {
       invoiceNumber: order.displayInvoiceNumber,
       packSummary: order.itemsSummary,
       trackingId: order.trackingId,
+      isPromotional: order.isPromotional,
     );
 
     final compactOutlinedStyle = OutlinedButton.styleFrom(
@@ -689,11 +690,15 @@ class _OrderReadyMessageBanner extends StatelessWidget {
                 ),
               ),
               Text(
-                '${order.status} · ${order.paymentStatus}',
+                order.isPromotional
+                    ? '${order.status} · PROMO'
+                    : '${order.status} · ${order.paymentStatus}',
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
-                  color: Colors.grey.shade700,
+                  color: order.isPromotional
+                      ? Colors.purple.shade700
+                      : Colors.grey.shade700,
                 ),
               ),
             ],
@@ -751,9 +756,14 @@ class _OrderReadyMessageBanner extends StatelessWidget {
                     logMeta: WhatsAppLogMeta(
                       recipientName: order.customerName,
                       orderId: order.id,
-                      templateId: built.template?.id ?? 'cod_confirm',
-                      templateTitle:
-                          built.template?.title ?? 'COD Confirmation',
+                      templateId: built.template?.id ??
+                          (built.stage == 'promotion'
+                              ? 'promo_confirm'
+                              : 'cod_confirm'),
+                      templateTitle: built.template?.title ??
+                          (built.stage == 'promotion'
+                              ? 'Promotion Dispatch'
+                              : 'COD Confirmation'),
                       stage: built.stage,
                       lang: profile.appLanguage,
                       mode: 'order_stage',
