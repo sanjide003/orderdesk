@@ -117,6 +117,8 @@ class OrderModel {
   final String notes;
   final bool reviewSent;
   final bool isPromotional;
+  final bool stockDeducted;
+  final List<OrderItem> stockDeductedItems;
   final bool isDeleted;
   final DateTime createdAt;
   final DateTime? dispatchedAt;
@@ -130,6 +132,13 @@ class OrderModel {
     'Delivered',
     'Review Sent',
   ];
+
+  static bool isStockTriggerStatus(String status) {
+    return status == 'Confirmed' ||
+        status == 'Dispatched' ||
+        status == 'Delivered' ||
+        status == 'Review Sent';
+  }
 
   static const List<String> paymentStatuses = [
     'Pending',
@@ -173,6 +182,8 @@ class OrderModel {
     this.notes = '',
     this.reviewSent = false,
     this.isPromotional = false,
+    this.stockDeducted = false,
+    this.stockDeductedItems = const [],
     this.isDeleted = false,
     required this.createdAt,
     this.dispatchedAt,
@@ -245,6 +256,8 @@ class OrderModel {
     String? notes,
     bool? reviewSent,
     bool? isPromotional,
+    bool? stockDeducted,
+    List<OrderItem>? stockDeductedItems,
     bool? isDeleted,
     DateTime? createdAt,
     DateTime? dispatchedAt,
@@ -278,6 +291,8 @@ class OrderModel {
       notes: notes ?? this.notes,
       reviewSent: reviewSent ?? this.reviewSent,
       isPromotional: isPromotional ?? this.isPromotional,
+      stockDeducted: stockDeducted ?? this.stockDeducted,
+      stockDeductedItems: stockDeductedItems ?? this.stockDeductedItems,
       isDeleted: isDeleted ?? this.isDeleted,
       createdAt: createdAt ?? this.createdAt,
       dispatchedAt: dispatchedAt ?? this.dispatchedAt,
@@ -396,6 +411,10 @@ class OrderModel {
       notes: (map['notes'] ?? '') as String,
       reviewSent: (map['reviewSent'] ?? false) as bool,
       isPromotional: (map['isPromotional'] ?? false) as bool,
+      stockDeducted: (map['stockDeducted'] ?? false) as bool,
+      stockDeductedItems: (map['stockDeductedItems'] as List<dynamic>? ?? [])
+          .map((e) => OrderItem.fromMap(Map<String, dynamic>.from(e as Map)))
+          .toList(),
       isDeleted: (map['isDeleted'] ?? false) as bool,
       createdAt: parseDate(map['createdAt']),
       dispatchedAt:
@@ -432,6 +451,9 @@ class OrderModel {
         'notes': notes,
         'reviewSent': reviewSent,
         'isPromotional': isPromotional,
+        'stockDeducted': stockDeducted,
+        'stockDeductedItems':
+            stockDeductedItems.map((e) => e.toMap()).toList(),
         'isDeleted': isDeleted,
         'createdAt': Timestamp.fromDate(createdAt),
         'dispatchedAt':

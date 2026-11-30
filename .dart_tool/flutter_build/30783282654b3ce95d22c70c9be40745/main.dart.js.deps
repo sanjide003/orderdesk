@@ -7,6 +7,7 @@ file:///app/applet/lib/models/accounting_models.dart
 file:///app/applet/lib/models/business_profile.dart
 file:///app/applet/lib/models/customer_model.dart
 file:///app/applet/lib/models/delivery_rules.dart
+file:///app/applet/lib/models/manufacturing_models.dart
 file:///app/applet/lib/models/message_log_model.dart
 file:///app/applet/lib/models/order_model.dart
 file:///app/applet/lib/models/product_model.dart
@@ -26,9 +27,12 @@ file:///app/applet/lib/screens/login_screen.dart
 file:///app/applet/lib/screens/message_history_screen.dart
 file:///app/applet/lib/screens/new_order_screen.dart
 file:///app/applet/lib/screens/orders_screen.dart
+file:///app/applet/lib/screens/production_screen.dart
 file:///app/applet/lib/screens/products_screen.dart
 file:///app/applet/lib/screens/purchases_screen.dart
+file:///app/applet/lib/screens/raw_materials_screen.dart
 file:///app/applet/lib/screens/settings_screen.dart
+file:///app/applet/lib/screens/stock_ledger_screen.dart
 file:///app/applet/lib/screens/templates_screen.dart
 file:///app/applet/lib/services/accounting_service.dart
 file:///app/applet/lib/services/android_updater_bridge_stub.dart
@@ -37,6 +41,7 @@ file:///app/applet/lib/services/app_version_service.dart
 file:///app/applet/lib/services/delivery_calculator.dart
 file:///app/applet/lib/services/excel_import_service.dart
 file:///app/applet/lib/services/firestore_service.dart
+file:///app/applet/lib/services/inventory_service.dart
 file:///app/applet/lib/services/lakfa_seed_data.dart
 file:///app/applet/lib/services/pdf_document_service.dart
 file:///app/applet/lib/services/pincode_service.dart

@@ -129,6 +129,8 @@ class ProductsScreen extends StatelessWidget {
                 price: double.tryParse(priceC.text) ?? 0,
                 taxNote: taxC.text.trim(),
                 deliveryCharge: double.tryParse(delC.text) ?? 0,
+                finishedStock: existingPack?.finishedStock ?? 0,
+                unitCogs: existingPack?.unitCogs ?? 0,
               ),
             ),
             child: Text(s.t('save')),

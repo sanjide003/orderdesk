@@ -65,6 +65,11 @@ class BusinessProfile {
   final String defaultPurchaseAccountId;
   final String defaultPurchasePaymentMode;
 
+  // Manufacturing & Inventory Configuration (Phase 4)
+  final bool autoUpdateRawStockFromPurchases;
+  final bool autoDeductStockOnOrderConfirm;
+  final bool blockInsufficientStock;
+
   const BusinessProfile({
     required this.brandName,
     this.legalName = '',
@@ -94,6 +99,9 @@ class BusinessProfile {
     this.autoIncludePurchaseItcInGstr3b = true,
     this.defaultPurchaseAccountId = 'acc_bank',
     this.defaultPurchasePaymentMode = 'Bank Transfer',
+    this.autoUpdateRawStockFromPurchases = true,
+    this.autoDeductStockOnOrderConfirm = true,
+    this.blockInsufficientStock = false,
   });
 
   factory BusinessProfile.fromMap(Map<String, dynamic> map) {
@@ -138,6 +146,12 @@ class BusinessProfile {
           (map['defaultPurchaseAccountId'] ?? 'acc_bank') as String,
       defaultPurchasePaymentMode:
           (map['defaultPurchasePaymentMode'] ?? 'Bank Transfer') as String,
+      autoUpdateRawStockFromPurchases:
+          (map['autoUpdateRawStockFromPurchases'] ?? true) as bool,
+      autoDeductStockOnOrderConfirm:
+          (map['autoDeductStockOnOrderConfirm'] ?? true) as bool,
+      blockInsufficientStock:
+          (map['blockInsufficientStock'] ?? false) as bool,
     );
   }
 
@@ -170,6 +184,9 @@ class BusinessProfile {
         'autoIncludePurchaseItcInGstr3b': autoIncludePurchaseItcInGstr3b,
         'defaultPurchaseAccountId': defaultPurchaseAccountId,
         'defaultPurchasePaymentMode': defaultPurchasePaymentMode,
+        'autoUpdateRawStockFromPurchases': autoUpdateRawStockFromPurchases,
+        'autoDeductStockOnOrderConfirm': autoDeductStockOnOrderConfirm,
+        'blockInsufficientStock': blockInsufficientStock,
       };
 
   BusinessProfile copyWith({
@@ -201,6 +218,9 @@ class BusinessProfile {
     bool? autoIncludePurchaseItcInGstr3b,
     String? defaultPurchaseAccountId,
     String? defaultPurchasePaymentMode,
+    bool? autoUpdateRawStockFromPurchases,
+    bool? autoDeductStockOnOrderConfirm,
+    bool? blockInsufficientStock,
   }) {
     return BusinessProfile(
       brandName: brandName ?? this.brandName,
@@ -237,6 +257,12 @@ class BusinessProfile {
           defaultPurchaseAccountId ?? this.defaultPurchaseAccountId,
       defaultPurchasePaymentMode:
           defaultPurchasePaymentMode ?? this.defaultPurchasePaymentMode,
+      autoUpdateRawStockFromPurchases: autoUpdateRawStockFromPurchases ??
+          this.autoUpdateRawStockFromPurchases,
+      autoDeductStockOnOrderConfirm:
+          autoDeductStockOnOrderConfirm ?? this.autoDeductStockOnOrderConfirm,
+      blockInsufficientStock:
+          blockInsufficientStock ?? this.blockInsufficientStock,
     );
   }
 }

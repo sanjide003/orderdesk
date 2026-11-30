@@ -3,11 +3,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:orderdesk/models/accounting_models.dart';
 import 'package:orderdesk/models/business_profile.dart';
 import 'package:orderdesk/models/delivery_rules.dart';
+import 'package:orderdesk/models/manufacturing_models.dart';
 import 'package:orderdesk/models/order_model.dart';
 import 'package:orderdesk/models/product_model.dart';
 import 'package:orderdesk/models/purchase_models.dart';
 import 'package:orderdesk/services/accounting_service.dart';
 import 'package:orderdesk/services/delivery_calculator.dart';
+import 'package:orderdesk/services/inventory_service.dart';
 import 'package:orderdesk/services/lakfa_seed_data.dart';
 import 'package:orderdesk/services/pdf_document_service.dart';
 import 'package:orderdesk/services/pincode_service.dart';
@@ -982,6 +984,276 @@ void main() {
         pnl: pnl,
         gstr1: gstr1,
         gstr3b: gstr3b,
+        periodLabel: 'Nov 2026',
+      );
+      expect(pdfBytes.length, greaterThan(500));
+      expect(ascii.decode(pdfBytes.take(5).toList()), '%PDF-');
+    });
+  });
+
+  group('Phase 4 Raw Materials, BOM Batch COGS, Auto-Stock & Valuation', () {
+    test('converts compatible units and computes weighted average cost', () {
+      expect(InventoryService.areUnitsCompatible('g', 'kg'), isTrue);
+      expect(InventoryService.areUnitsCompatible('ml', 'litre'), isTrue);
+      expect(InventoryService.areUnitsCompatible('pcs', 'kg'), isFalse);
+
+      expect(InventoryService.convertUnitQty(400, 'g', 'kg'), 0.4);
+      expect(InventoryService.convertUnitQty(1.5, 'kg', 'g'), 1500.0);
+      expect(InventoryService.convertUnitQty(250, 'ml', 'litre'), 0.25);
+
+      // Existing 10 kg @ ₹200 + Purchased 10 kg @ ₹300 => Weighted Avg ₹250
+      final wac = InventoryService.computeWeightedAverageCost(
+        currentStock: 10,
+        currentAvgCost: 200,
+        addedQty: 10,
+        addedUnitCost: 300,
+      );
+      expect(wac, 250.0);
+    });
+
+    test('previews BOM batch cost, shortages, and unit COGS accurately', () {
+      final rawMaterials = [
+        RawMaterialModel(
+          id: 'rm_fish',
+          name: 'Dry Tuna',
+          unit: 'kg',
+          currentStock: 5.0,
+          minStockAlert: 2.0,
+          weightedAvgCost: 400.0,
+          createdAt: DateTime(2026, 11, 1),
+          updatedAt: DateTime(2026, 11, 1),
+        ),
+        RawMaterialModel(
+          id: 'rm_oil',
+          name: 'Gingelly Oil',
+          unit: 'litre',
+          currentStock: 1.0, // Enough for 10 packs * 100ml = 1L, short for 20 packs (2L)
+          minStockAlert: 1.0,
+          weightedAvgCost: 300.0,
+          createdAt: DateTime(2026, 11, 1),
+          updatedAt: DateTime(2026, 11, 1),
+        ),
+        RawMaterialModel(
+          id: 'rm_jar',
+          name: '500g Pet Jar',
+          unit: 'pcs',
+          currentStock: 50,
+          minStockAlert: 10,
+          weightedAvgCost: 15.0,
+          createdAt: DateTime(2026, 11, 1),
+          updatedAt: DateTime(2026, 11, 1),
+        ),
+      ];
+
+      final bom = ProductBomModel(
+        id: 'p_incl__500g',
+        productId: 'p_incl',
+        productName: 'ട്യൂണ അച്ചാർ',
+        packLabel: '500g',
+        yieldQty: 1,
+        overheadCostPerPack: 20,
+        updatedAt: DateTime(2026, 11, 1),
+        ingredients: const [
+          BomIngredient(
+            rawMaterialId: 'rm_fish',
+            rawMaterialName: 'Dry Tuna',
+            qtyRequired: 250,
+            unit: 'g',
+          ),
+          BomIngredient(
+            rawMaterialId: 'rm_oil',
+            rawMaterialName: 'Gingelly Oil',
+            qtyRequired: 100,
+            unit: 'ml',
+          ),
+          BomIngredient(
+            rawMaterialId: 'rm_jar',
+            rawMaterialName: '500g Pet Jar',
+            qtyRequired: 1,
+            unit: 'pcs',
+          ),
+        ],
+      );
+
+      // Per pack cost: 0.25*400 (100) + 0.1*300 (30) + 1*15 (15) = 145 raw + 20 overhead = 165/pack
+      // 10 packs => raw 1450 + overhead 200 = 1650; all sufficient
+      final okPlan = InventoryService.previewBatchPlan(
+        bom: bom,
+        rawMaterials: rawMaterials,
+        plannedQty: 10,
+        producedQty: 10,
+      );
+      expect(okPlan.hasAnyShortage, isFalse);
+      expect(okPlan.rawCostTotal, 1450.0);
+      expect(okPlan.overheadCostTotal, 200.0);
+      expect(okPlan.unitCogs, 165.0);
+
+      // 20 packs needs 2.0L oil vs 1.0L available -> shortage detected
+      final shortPlan = InventoryService.previewBatchPlan(
+        bom: bom,
+        rawMaterials: rawMaterials,
+        plannedQty: 20,
+        producedQty: 20,
+      );
+      expect(shortPlan.hasAnyShortage, isTrue);
+      expect(shortPlan.checks[1].shortageInRawUnit, 1.0);
+    });
+
+    test('checks order finished stock shortages idempotently across status transitions', () {
+      const stockedProducts = [
+        ProductModel(
+          id: 'p_incl',
+          name: 'ട്യൂണ അച്ചാർ',
+          packs: [
+            ProductPack(
+              label: '500g',
+              price: 525,
+              finishedStock: 3,
+              unitCogs: 165,
+            ),
+          ],
+        ),
+      ];
+      const orderItems = [
+        OrderItem(
+          productId: 'p_incl',
+          productName: 'ട്യൂണ അച്ചാർ',
+          packLabel: '500g',
+          unitPrice: 525,
+          packDeliveryCharge: 0,
+          quantity: 5,
+        ),
+      ];
+
+      // New Inquiry does not deduct stock yet -> no shortage
+      expect(
+        InventoryService.checkOrderStockShortages(
+          targetStatus: 'New Inquiry',
+          isDeleted: false,
+          targetItems: orderItems,
+          products: stockedProducts,
+        ),
+        isEmpty,
+      );
+
+      // Confirming qty 5 with only 3 available -> shortage of 2
+      final warn = InventoryService.checkOrderStockShortages(
+        targetStatus: 'Confirmed',
+        isDeleted: false,
+        targetItems: orderItems,
+        products: stockedProducts,
+      );
+      expect(warn.length, 1);
+      expect(warn.first.shortageQty, 2.0);
+
+      // Transitioning Confirmed -> Dispatched when already deducted for qty 5 -> delta 0, no shortage
+      expect(
+        InventoryService.checkOrderStockShortages(
+          targetStatus: 'Dispatched',
+          isDeleted: false,
+          targetItems: orderItems,
+          products: stockedProducts,
+          previouslyDeducted: true,
+          previousDeductedItems: orderItems,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('includes promo sample COGS and closing stock valuation in P&L and PDF', () async {
+      final rawMaterials = [
+        RawMaterialModel(
+          id: 'rm_1',
+          name: 'Dry Tuna',
+          unit: 'kg',
+          currentStock: 4,
+          weightedAvgCost: 400,
+          createdAt: DateTime(2026, 11, 1),
+          updatedAt: DateTime(2026, 11, 1),
+        ),
+      ];
+      const finishedProducts = [
+        ProductModel(
+          id: 'p_incl',
+          name: 'ട്യൂണ അച്ചാർ',
+          packs: [
+            ProductPack(
+              label: '500g',
+              price: 525,
+              finishedStock: 10,
+              unitCogs: 165,
+            ),
+          ],
+        ),
+      ];
+      final stockMovements = [
+        StockMovementModel(
+          id: 'mv_promo_1',
+          itemType: 'finished',
+          itemId: 'p_incl',
+          itemName: 'ട്യൂണ അച്ചാർ',
+          packLabel: '500g',
+          direction: 'OUT',
+          qty: 2,
+          unit: 'packs',
+          unitCost: 165,
+          totalValue: 330,
+          sourceType: 'promo_sample',
+          sourceId: 'ord_promo',
+          date: DateTime(2026, 11, 30),
+        ),
+      ];
+      final orders = [
+        OrderModel(
+          id: 'ord_sale',
+          customerName: 'Babu',
+          phone: '9876543210',
+          address: 'Kochi',
+          items: const [
+            OrderItem(
+              productId: 'p_incl',
+              productName: 'ട്യൂണ അച്ചാർ',
+              packLabel: '500g',
+              unitPrice: 525,
+              packDeliveryCharge: 0,
+              quantity: 2,
+              taxableAmount: 1000,
+              taxAmount: 50,
+            ),
+          ],
+          subtotal: 1050,
+          taxableSubtotal: 1000,
+          totalTax: 50,
+          deliveryCharge: 0,
+          totalAmount: 1050,
+          status: 'Confirmed',
+          createdAt: DateTime(2026, 11, 30),
+        ),
+      ];
+
+      final pnl = AccountingService.buildPnlSummary(
+        orders: orders,
+        entries: const [],
+        rawMaterials: rawMaterials,
+        products: finishedProducts,
+        stockMovements: stockMovements,
+      );
+      expect(pnl.salesTaxable, 1000.0);
+      expect(pnl.promoSampleCost, 330.0);
+      expect(pnl.rawInventoryValue, 1600.0); // 4 * 400
+      expect(pnl.finishedInventoryValue, 1650.0); // 10 * 165
+      expect(pnl.totalInventoryValue, 3250.0);
+      expect(pnl.estimatedNetProfit, 670.0); // 1000 - 330
+
+      final gstr1 = AccountingService.buildGstr1Summary(
+        orders: orders,
+        products: finishedProducts,
+        profile: testProfile,
+      );
+      final pdfBytes = await PdfDocumentService.buildPnlAndGstr1Pdf(
+        profile: testProfile,
+        pnl: pnl,
+        gstr1: gstr1,
         periodLabel: 'Nov 2026',
       );
       expect(pdfBytes.length, greaterThan(500));

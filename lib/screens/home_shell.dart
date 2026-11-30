@@ -25,9 +25,12 @@ import 'income_expense_screen.dart';
 import 'message_history_screen.dart';
 import 'new_order_screen.dart';
 import 'orders_screen.dart';
+import 'production_screen.dart';
 import 'products_screen.dart';
 import 'purchases_screen.dart';
+import 'raw_materials_screen.dart';
 import 'settings_screen.dart';
+import 'stock_ledger_screen.dart';
 import 'templates_screen.dart';
 
 class HomeShell extends StatefulWidget {
@@ -438,6 +441,60 @@ class _HomeShellState extends State<HomeShell> {
                                     );
                                   }
 
+                                  void openRawMaterials() {
+                                    if (isDesktop) {
+                                      selectTab(16);
+                                      return;
+                                    }
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => RawMaterialsScreen(
+                                          service: _service,
+                                          profile: profile,
+                                          s: s,
+                                        ),
+                                      ),
+                                    );
+                                  }
+
+                                  void openProduction() {
+                                    if (isDesktop) {
+                                      selectTab(17);
+                                      return;
+                                    }
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => ProductionScreen(
+                                          service: _service,
+                                          profile: profile,
+                                          products: products,
+                                          s: s,
+                                        ),
+                                      ),
+                                    );
+                                  }
+
+                                  void openStockLedger() {
+                                    if (isDesktop) {
+                                      selectTab(18);
+                                      return;
+                                    }
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => StockLedgerScreen(
+                                          service: _service,
+                                          profile: profile,
+                                          products: products,
+                                          orders: orders,
+                                          s: s,
+                                        ),
+                                      ),
+                                    );
+                                  }
+
                                   final allPages = [
                                     DashboardScreen(
                                       profile: profile,
@@ -456,6 +513,9 @@ class _HomeShellState extends State<HomeShell> {
                                       onOpenGstReports: openGstReports,
                                       onOpenErpPlan: openErpPlan,
                                       onOpenPurchases: openPurchases,
+                                      onOpenRawMaterials: openRawMaterials,
+                                      onOpenProduction: openProduction,
+                                      onOpenStockLedger: openStockLedger,
                                     ),
                                     TemplatesScreen(
                                       service: _service,
@@ -598,6 +658,27 @@ class _HomeShellState extends State<HomeShell> {
                                       s: s,
                                       embedded: true,
                                     ),
+                                    RawMaterialsScreen(
+                                      service: _service,
+                                      profile: profile,
+                                      s: s,
+                                      embedded: true,
+                                    ),
+                                    ProductionScreen(
+                                      service: _service,
+                                      profile: profile,
+                                      products: products,
+                                      s: s,
+                                      embedded: true,
+                                    ),
+                                    StockLedgerScreen(
+                                      service: _service,
+                                      profile: profile,
+                                      products: products,
+                                      orders: orders,
+                                      s: s,
+                                      embedded: true,
+                                    ),
                                   ];
 
                                   final navItems = [
@@ -660,10 +741,28 @@ class _HomeShellState extends State<HomeShell> {
                                       label: s.t('tile_message_logs'),
                                     ),
                                     _SidebarItem(
+                                      index: 16,
+                                      icon: Icons.grain_outlined,
+                                      selectedIcon: Icons.grain_rounded,
+                                      label: s.t('tile_raw_materials'),
+                                    ),
+                                    _SidebarItem(
                                       index: 15,
                                       icon: Icons.shopping_bag_outlined,
                                       selectedIcon: Icons.shopping_bag_rounded,
                                       label: s.t('tile_purchases'),
+                                    ),
+                                    _SidebarItem(
+                                      index: 17,
+                                      icon: Icons.precision_manufacturing_outlined,
+                                      selectedIcon: Icons.precision_manufacturing_rounded,
+                                      label: s.t('tile_production_batch'),
+                                    ),
+                                    _SidebarItem(
+                                      index: 18,
+                                      icon: Icons.warehouse_outlined,
+                                      selectedIcon: Icons.warehouse_rounded,
+                                      label: s.t('tile_stock_ledger'),
                                     ),
                                     _SidebarItem(
                                       index: 11,

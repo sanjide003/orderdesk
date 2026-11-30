@@ -10,6 +10,7 @@ import '../models/template_model.dart';
 import '../services/app_strings.dart';
 import '../services/delivery_calculator.dart';
 import '../services/firestore_service.dart';
+import '../services/inventory_service.dart';
 import '../services/pincode_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
@@ -497,6 +498,27 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
     final resolvedCustomerName = _nameCtrl.text.trim().isEmpty
         ? 'Customer'
         : _nameCtrl.text.trim();
+    final resolvedItems = calc.resolvedItems.isNotEmpty ? calc.resolvedItems : items;
+    final shortages = InventoryService.checkOrderStockShortages(
+      targetStatus: resolvedOrderStatus,
+      isDeleted: false,
+      targetItems: resolvedItems,
+      products: widget.products,
+      autoDeductEnabled: widget.profile.autoDeductStockOnOrderConfirm,
+    );
+    if (shortages.isNotEmpty && widget.profile.blockInsufficientStock) {
+      final detail = shortages
+          .map((e) =>
+              '${e.productName} (${e.packLabel}): ${e.availableStock.toInt()}/${e.requiredDelta.toInt()}')
+          .join(', ');
+      UiHelpers.showFeedback(
+        context,
+        '${widget.s.t('shortage_blocked')} [$detail]',
+        isError: true,
+      );
+      return;
+    }
+
     final order = OrderModel(
       id: '',
       customerName: resolvedCustomerName,
@@ -508,7 +530,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       placeOfSupply: _placeOfSupplyCtrl.text.trim(),
       isInterState: _isInterState,
       invoiceNumber: invNo,
-      items: calc.resolvedItems.isNotEmpty ? calc.resolvedItems : items,
+      items: resolvedItems,
       subtotal: effectiveSubtotal,
       taxableSubtotal: effectiveTaxable,
       totalTax: effectiveTax,
@@ -528,8 +550,15 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
     );
     try {
       final orderId = await widget.service.createOrder(order);
+      await widget.service.syncOrderFinishedStock(
+        orderId: orderId,
+        autoDeductEnabled: widget.profile.autoDeductStockOnOrderConfirm,
+      );
       if (mounted) {
-        UiHelpers.showFeedback(context, widget.s.t('order_saved'));
+        final msg = shortages.isNotEmpty
+            ? '${widget.s.t('order_saved')} — ${widget.s.t('shortage_warning')}'
+            : widget.s.t('order_saved');
+        UiHelpers.showFeedback(context, msg);
       }
       if (sendPayment) {
         final built = TemplateEngine.buildOrderStatusMessage(

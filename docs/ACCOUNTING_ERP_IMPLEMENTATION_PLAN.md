@@ -10,9 +10,9 @@
 | :--- | :--- | :--- |
 | **Phase 1** | Workspace Roadmap & Coming Soon Preview Tiles | ✅ **Completed** |
 | **Phase 2** | Income & Expense Ledger, Cash & Bank Accounts, Live P&L & GSTR-1 Sales | ✅ **Completed** |
-| **Phase 3** | Suppliers, Purchase Bills, Accounts Payable, GST ITC & ERP Settings | ✅ **Completed (Live Now)** |
-| **Phase 4** | Raw Materials, BOM Recipes, Batch Production & Auto-Stock Deduction | ⏳ **Next Step** |
-| **Phase 5** | Staff Attendance, Advances, Payroll & Complete GSTR-3B / Balance Sheet | ⏳ **Planned** |
+| **Phase 3** | Suppliers, Purchase Bills, Accounts Payable, GST ITC & ERP Settings | ✅ **Completed** |
+| **Phase 4** | Raw Materials, BOM Recipes, Batch Production & Auto-Stock Deduction | ✅ **Completed (Live Now)** |
+| **Phase 5** | Staff Attendance, Advances, Payroll & Complete GSTR-3B / Balance Sheet | ⏳ **Next Step** |
 
 ---
 
@@ -55,7 +55,7 @@
 
 ---
 
-### Phase 3: Suppliers, Purchase Bills, GST ITC & ERP Settings ✅ (Completed — Live Now)
+### Phase 3: Suppliers, Purchase Bills, GST ITC & ERP Settings ✅ (Completed)
 എന്തുകൊണ്ട് രണ്ടാമത്? അസംസ്കൃത വസ്തുക്കൾ വാങ്ങുന്നതിന്റെയും (Purchases) നികുതി ഇളവിന്റെയും (ITC) കണക്ക് കൃത്യമായാലേ നിർമ്മാണച്ചെലവും GSTR-3B നെറ്റ് ടാക്സും കണക്കാക്കാൻ പറ്റൂ.
 
 #### 3.1 നടപ്പിലാക്കിയ സൗകര്യങ്ങൾ (Implemented Modules)
@@ -75,34 +75,30 @@
 
 ---
 
-### Phase 4: Raw Materials, BOM Recipes, Manufacturing Batches & Auto-Stock ⏳ (Next Step)
-എന്തുകൊണ്ട് മൂന്നാമത്? Phase 3 വഴി പർച്ചേസ് ബില്ലുകൾ വരുന്നതോടെ റോ മെറ്റീരിയൽ സ്റ്റോക്കും വിലയും തനിയെ അപ്ഡേറ്റ് ആകും. അതിന് മുകളിൽ മാനുഫാക്ചറിംഗ് ബാച്ചുകളും ഓട്ടോ-സ്റ്റോക്ക് കുറയ്ക്കലും കെട്ടിപ്പടുക്കാം.
+### Phase 4: Raw Materials, BOM Recipes, Manufacturing Batches & Auto-Stock ✅ (Completed — Live Now)
+എന്തുകൊണ്ട് മൂന്നാമത്? Phase 3 വഴി പർച്ചേസ് ബില്ലുകൾ വരുന്നതോടെ റോ മെറ്റീരിയൽ സ്റ്റോക്കും വിലയും തനിയെ അപ്ഡേറ്റ് ആകും. അതിന് മുകളിൽ മാനുഫാക്ചറിംഗ് ബാച്ചുകളും ഓട്ടോ-സ്റ്റോക്ക് കുറയ്ക്കലും കെട്ടിപ്പടുത്തു.
 
-#### 4.1 Data Models & Firestore Collections
-- **`raw_materials`**:
-  - `id`, `name`, `sku`, `unit` (`kg`, `g`, `litre`, `ml`, `pcs`), `currentStock`, `minStockAlert`, `weightedAvgCost`, `hsnCode`, `gstPercent`
-- **`product_boms` (Bill of Materials / Recipe per Pack)**:
-  - `productId`, `packLabel`, `yieldQty` (സാധാരണ `1` pack)
-  - `ingredients`: `[ { rawMaterialId, name, qtyRequired, unit } ]` (ഉദാ: 500g അച്ചാർ പാക്കിന്: Fish 400g + Oil 100ml + Chilli 40g + 1 Jar + 1 Label)
-  - `overheadCostPerPack` (ഗ്യാസ്/ലേബർ/പവർ എസ്റ്റിമേറ്റ്)
-- **`production_batches`**:
-  - `id`, `batchNumber`, `date`, `productId`, `productName`, `packLabel`, `plannedQty`, `producedQty`, `wastageQty`, `rawCostTotal`, `overheadCostTotal`, `unitCogs`, `notes`
-- **`stock_movements`**:
-  - `id`, `itemType` (`raw` | `finished`), `itemId`, `packLabel`, `direction` (`IN` | `OUT`), `qty`, `unitCost`, `sourceType` (`purchase` | `batch` | `order_sale` | `promo_sample` | `adjustment`), `sourceId`, `date`
+#### 4.1 നടപ്പിലാക്കിയ മോഡലുകളും സ്ക്രീനുകളും (`Implemented Modules`)
+- **`raw_materials` (`RawMaterialModel` + `RawMaterialsScreen`):**
+  - `id`, `name`, `sku`, `unit` (`kg`, `g`, `litre`, `ml`, `pcs`), `currentStock`, `minStockAlert`, `weightedAvgCost`, `hsnCode`, `gstPercent`.
+  - ലോ-സ്റ്റോക്ക് അലേർട്ട് ബാഡ്ജുകൾ, തിരയൽ/ഫിൽട്ടർ, നേരിട്ടുള്ള `+IN / -OUT` സ്റ്റോക്ക് അഡ്ജസ്റ്റ്മെന്റ്.
+- **`product_boms` (`ProductBomModel` + `ProductionScreen` BOM ടാബ്):**
+  - ഓരോ Product + Pack വകഭേദത്തിനും (`productId__packLabel`) ചേരുവകളുടെ അളവും യൂണിറ്റും (`kg↔g`, `litre↔ml` ഓട്ടോ കൺവേർഷൻ), `yieldQty`, `overheadCostPerPack` എന്നിവ സേവ് ചെയ്യാം.
+- **`production_batches` (`ProductionBatchModel` + `ProductionScreen` Batches ടാബ്):**
+  - `batchNumber`, `productionDate`, `expiryDate`, `plannedQty`, `producedQty`, `wastageQty`, `rawCostTotal`, `overheadCostTotal`, `unitCogs`.
+  - ബാച്ച് സേവ് ചെയ്യുമ്പോൾ റോ മെറ്റീരിയൽ സ്റ്റോക്ക് കുറയുകയും ഫിനിഷ്ഡ് പായ്ക്ക് സ്റ്റോക്കും ഏറ്റവും പുതിയ `unitCogs`-ഉം Product Pack-ൽ അപ്ഡേറ്റ് ആകുകയും ചെയ്യും. ബാച്ച് ഡിലീറ്റ് ചെയ്താൽ സ്റ്റോക്ക് ഓട്ടോമാറ്റിക്കായി പഴയപടിയാകും.
+- **`stock_movements` (`StockMovementModel` + `StockLedgerScreen`):**
+  - Raw & Finished സ്റ്റോക്കുകളുടെ എല്ലാ `IN` / `OUT` നീക്കങ്ങളും (Purchase, Batch, Order Sale, Promo Sample, Adjustment) ചരിത്രമായി കാണാം.
+  - **Closing Stock Valuation (`Raw + Finished Value`)**, **Promotional Sample Cost (COGS)** എന്നിവ **P&L ടാബിലും A4 PDF-ലും** ഉൾപ്പെടുത്തിയിട്ടുണ്ട്.
 
-#### 4.2 പ്രധാന കണക്കുകൂട്ടലുകളും ഓട്ടോമേഷനും
-- **Weighted Average Raw Cost:** `((Old Stock * Old Avg Cost) + (New Purchase Qty * New Rate)) / (Old Stock + New Purchase Qty)`
-- **Batch Completion Action:** ബാച്ച് സേവ് ചെയ്യുമ്പോൾ:
-  1. BOM അനുസരിച്ച് ഓരോ റോ മെറ്റീരിയലിന്റെയും `currentStock` കുറയ്ക്കുന്നു (`stock_movements` OUT).
-  2. പൂർത്തിയായ പായ്ക്കുകൾ Product Pack-ന്റെ `finishedStock` ലേക്ക് കൂട്ടുന്നു (`stock_movements` IN).
-  3. ആ ബാച്ചിന്റെ `unitCogs` = `(Raw Material Cost + Overhead) / Produced Qty` ആയി സേവ് ചെയ്യുന്നു.
-- **Auto-Stock Deduction on Orders & Promotions:**
-  - `NewOrderScreen` / `OrdersScreen`-ൽ ഓർഡർ കൺഫേം/ഡിസ്പാച്ച് ചെയ്യുമ്പോൾ ഫിനിഷ്ഡ് സ്റ്റോക്കിൽ നിന്ന് എണ്ണം ഓട്ടോമാറ്റിക്കായി കുറയുന്നു.
-  - `isPromotional == true` ഓർഡറുകൾക്ക് സ്റ്റോക്ക് കുറയുകയും, `Qty * unitCogs` തുക P&L-ൽ **"Promotional Sample Cost"** ആയി കാണിക്കുകയും ചെയ്യും.
+#### 4.2 പ്രധാന ഓട്ടോമേഷനുകളും സെറ്റിംഗ്സ് നിയന്ത്രണങ്ങളും
+- **Purchase-to-Raw-Stock & Weighted Average Cost (`PurchasesScreen`):** പർച്ചേസ് ബിൽ ഐറ്റം `RawMaterialModel`-ഉമായി ബന്ധിപ്പിച്ചാൽ ബിൽ സേവ് ചെയ്യുമ്പോൾ `currentStock` കൂടുകയും ശരാശരി വില (`((Old Stock * Old Avg) + (New Qty * Rate)) / Total`) അപ്ഡേറ്റ് ആകുകയും ചെയ്യും (Settings-ൽ ഓൺ/ഓഫ് ചെയ്യാം).
+- **Order & Promo Auto-Stock Deduction (`NewOrderScreen`, `OrdersScreen`, `BinScreen`):** ഓർഡർ `Confirmed` / `Dispatched` / `Delivered` / `Review Sent` ആകുമ്പോൾ idempotent ആയി ഫിനിഷ്ഡ് സ്റ്റോക്കിൽ നിന്ന് കുറയുകയും, ഡിലീറ്റ് ചെയ്യുകയോ Inquiry ഘട്ടത്തിലേക്ക് മാറ്റുകയോ ചെയ്താൽ തിരികെ സ്റ്റോക്കിൽ ചേർക്കുകയും ചെയ്യും.
+- **Insufficient Stock Policy (`Settings`):** ആവശ്യത്തിന് സ്റ്റോക്ക് ഇല്ലെങ്കിൽ മുന്നറിയിപ്പ് നൽകി സേവ് ചെയ്യാൻ അനുവദിക്കണോ (`Warn`), അതോ കർശനമായി തടയണോ (`Block`) എന്ന് `ERP Manufacturing Settings`-ൽ സെറ്റ് ചെയ്യാം.
 
 ---
 
-### Phase 5: Staff Attendance, Advances, Payroll & Complete Regular GST Filing ⏳
+### Phase 5: Staff Attendance, Advances, Payroll & Complete Regular GST Filing ⏳ (Next Step)
 എന്തുകൊണ്ട് അവസാനം? കമ്പനിയുടെ മുഴുവൻ സ്റ്റാഫ് ശമ്പളവും (Payroll) + സെയിൽസ് Output GST (Phase 2) + പർച്ചേസ് Input ITC (Phase 3) + നിർമ്മാണ ചെലവ് COGS (Phase 4) എന്നിവയും ഒത്തുചേരുന്നതോടെ സമ്പൂർണ്ണ **Profit & Loss**, **Balance Sheet**, **GSTR-3B Net Tax Filing Pack** എന്നിവ 100% കൃത്യതയോടെ ലഭിക്കും.
 
 #### 5.1 Staff & Payroll Collections
@@ -124,5 +120,5 @@
 - [x] **Phase 1:** Workspace Coming Soon sections + roadmap preview sheet
 - [x] **Phase 2:** `CashAccount` & `LedgerEntry` models + `AccountingService` + `GstReportService` + `IncomeExpenseScreen` + `CashBankScreen` + `GstReportsScreen` + In-App `.md` Plan Viewer
 - [x] **Phase 3:** `SupplierModel` & `PurchaseModel` + Configurable GST Modes + `PurchasesScreen` (Bills, Suppliers & Payables, ITC Register CSV) + Cash/Bank & GSTR-3B Link + `ERP, Purchase & GST Settings`
-- [ ] **Phase 4:** `RawMaterialModel`, `ProductBom`, `ProductionBatch` + Auto-Stock Deduction inside Order Create/Edit/Delete
+- [x] **Phase 4:** `RawMaterialModel`, `ProductBomModel`, `ProductionBatchModel`, `StockMovementModel` + `RawMaterialsScreen`, `ProductionScreen`, `StockLedgerScreen` + Purchase-to-Raw-Stock & Auto-Stock Deduction inside Order Create/Edit/Delete/Restore
 - [ ] **Phase 5:** `StaffModel`, `Attendance`, `PayrollRun` + Accounts Expense Link + Full Balance Sheet & JSON/Excel Export

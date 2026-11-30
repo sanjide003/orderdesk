@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
 import '../models/accounting_models.dart';
 import '../models/business_profile.dart';
+import '../models/manufacturing_models.dart';
 import '../models/order_model.dart';
 import '../models/purchase_models.dart';
 import '../services/accounting_service.dart';
@@ -338,6 +339,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
     PurchaseModel? existing,
     required List<SupplierModel> suppliers,
     required List<CashAccount> accounts,
+    required List<RawMaterialModel> rawMaterials,
   }) async {
     final s = widget.s;
     final prof = widget.profile;
@@ -403,6 +405,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
           .where((r) => r.nameCtrl.text.trim().isNotEmpty)
           .map((r) => PurchaseItem(
                 itemName: r.nameCtrl.text.trim(),
+                rawMaterialId: r.rawMaterialId,
                 hsnCode: r.hsnCtrl.text.trim(),
                 qty: double.tryParse(r.qtyCtrl.text.trim()) ?? 0,
                 unit: r.unit,
@@ -736,6 +739,65 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                       ),
                       child: Column(
                         children: [
+                          if (rawMaterials.isNotEmpty) ...[
+                            DropdownButtonFormField<String>(
+                              initialValue: rawMaterials.any(
+                                      (m) => m.id == draftRows[i].rawMaterialId)
+                                  ? draftRows[i].rawMaterialId
+                                  : '',
+                              isDense: true,
+                              decoration: InputDecoration(
+                                labelText: s.t('link_raw_material'),
+                                border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(8)),
+                              ),
+                              items: [
+                                DropdownMenuItem(
+                                  value: '',
+                                  child: Text(s.t('no_raw_material_link'),
+                                      style: const TextStyle(fontSize: 12)),
+                                ),
+                                ...rawMaterials.map(
+                                  (m) => DropdownMenuItem(
+                                    value: m.id,
+                                    child: Text(
+                                      '${m.name} (${m.unit})',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              onChanged: (v) {
+                                final id = v ?? '';
+                                setModal(() {
+                                  draftRows[i].rawMaterialId = id;
+                                  if (id.isNotEmpty) {
+                                    final m = rawMaterials
+                                        .firstWhere((x) => x.id == id);
+                                    if (draftRows[i]
+                                        .nameCtrl
+                                        .text
+                                        .trim()
+                                        .isEmpty) {
+                                      draftRows[i].nameCtrl.text = m.name;
+                                    }
+                                    draftRows[i].unit = m.unit;
+                                    if (draftRows[i]
+                                            .hsnCtrl
+                                            .text
+                                            .trim()
+                                            .isEmpty &&
+                                        m.hsnCode.isNotEmpty) {
+                                      draftRows[i].hsnCtrl.text = m.hsnCode;
+                                    }
+                                    draftRows[i].gstPercent = m.gstPercent;
+                                  }
+                                });
+                              },
+                            ),
+                            const SizedBox(height: 6),
+                          ],
                           Row(
                             children: [
                               Expanded(
@@ -1053,7 +1115,15 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                                   }
                                   setModal(() => saving = true);
                                   try {
-                                    await widget.service.savePurchase(built);
+                                    final savedId =
+                                        await widget.service.savePurchase(built);
+                                    await widget.service
+                                        .syncPurchaseRawMaterialStock(
+                                      savedPurchase: built.copyWith(id: savedId),
+                                      previousPurchase: existing,
+                                      enabled:
+                                          prof.autoUpdateRawStockFromPurchases,
+                                    );
                                     if (ctx.mounted) Navigator.pop(ctx);
                                     if (mounted) {
                                       UiHelpers.showFeedback(
@@ -1296,14 +1366,18 @@ class _PurchasesScreenState extends State<PurchasesScreen>
       stream: widget.service.watchCashAccounts(),
       builder: (context, accSnap) {
         final accounts = accSnap.data ?? CashAccount.defaultAccounts();
-        return StreamBuilder<List<SupplierModel>>(
-          stream: widget.service.watchSuppliers(),
-          builder: (context, supSnap) {
-            final suppliers = supSnap.data ?? [];
-            return StreamBuilder<List<PurchaseModel>>(
-              stream: widget.service.watchPurchases(),
-              builder: (context, purSnap) {
-                final allPurchases = purSnap.data ?? [];
+        return StreamBuilder<List<RawMaterialModel>>(
+          stream: widget.service.watchRawMaterials(),
+          builder: (context, rawSnap) {
+            final rawMaterials = rawSnap.data ?? [];
+            return StreamBuilder<List<SupplierModel>>(
+              stream: widget.service.watchSuppliers(),
+              builder: (context, supSnap) {
+                final suppliers = supSnap.data ?? [];
+                return StreamBuilder<List<PurchaseModel>>(
+                  stream: widget.service.watchPurchases(),
+                  builder: (context, purSnap) {
+                    final allPurchases = purSnap.data ?? [];
                 final itcSummary = AccountingService.buildPurchaseItcSummary(
                   purchases: allPurchases,
                   start: start,
@@ -1370,6 +1444,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                                 onPressed: () => _openPurchaseSheet(
                                   suppliers: suppliers,
                                   accounts: accounts,
+                                  rawMaterials: rawMaterials,
                                 ),
                                 icon: const Icon(Icons.add, size: 16),
                                 label: Text(s.t('add_purchase'),
@@ -1403,6 +1478,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                             summary: itcSummary,
                             suppliers: suppliers,
                             accounts: accounts,
+                            rawMaterials: rawMaterials,
                             primary: primary,
                             s: s,
                           ),
@@ -1439,6 +1515,8 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                   ),
                   body: bodyContent,
                 );
+                  },
+                );
               },
             );
           },
@@ -1452,6 +1530,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
     required PurchaseItcSummary summary,
     required List<SupplierModel> suppliers,
     required List<CashAccount> accounts,
+    required List<RawMaterialModel> rawMaterials,
     required Color primary,
     required AppStrings s,
   }) {
@@ -1638,6 +1717,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                               existing: p,
                               suppliers: suppliers,
                               accounts: accounts,
+                              rawMaterials: rawMaterials,
                             ),
                           ),
                           IconButton(
@@ -1654,7 +1734,11 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                                 isDestructive: true,
                               );
                               if (ok) {
-                                await widget.service.softDeletePurchase(p.id);
+                                await widget.service.softDeletePurchaseWithStock(
+                                  p,
+                                  autoStockEnabled: widget
+                                      .profile.autoUpdateRawStockFromPurchases,
+                                );
                                 if (mounted) {
                                   UiHelpers.showFeedback(
                                       context, s.t('purchase_deleted'));
@@ -2030,6 +2114,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
 }
 
 class _DraftPurchaseRow {
+  String rawMaterialId;
   final TextEditingController nameCtrl;
   final TextEditingController hsnCtrl;
   final TextEditingController qtyCtrl;
@@ -2039,6 +2124,7 @@ class _DraftPurchaseRow {
   bool gstInclusive;
 
   _DraftPurchaseRow({
+    this.rawMaterialId = '',
     String name = '',
     String hsn = '',
     String qty = '1',
@@ -2052,6 +2138,7 @@ class _DraftPurchaseRow {
         rateCtrl = TextEditingController(text: rate);
 
   factory _DraftPurchaseRow.fromItem(PurchaseItem item) => _DraftPurchaseRow(
+        rawMaterialId: item.rawMaterialId,
         name: item.itemName,
         hsn: item.hsnCode,
         qty: item.qty.toStringAsFixed(item.qty == item.qty.roundToDouble() ? 0 : 2),

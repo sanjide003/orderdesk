@@ -4,12 +4,14 @@ import '../models/accounting_models.dart';
 import '../models/business_profile.dart';
 import '../models/customer_model.dart';
 import '../models/delivery_rules.dart';
+import '../models/manufacturing_models.dart';
 import '../models/message_log_model.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
 import '../models/purchase_models.dart';
 import '../models/template_model.dart';
 import 'excel_import_service.dart';
+import 'inventory_service.dart';
 import 'lakfa_seed_data.dart';
 
 class FirestoreService {
@@ -692,6 +694,680 @@ class FirestoreService {
           {'isDeleted': true, 'deletedAt': Timestamp.fromDate(DateTime.now())},
           SetOptions(merge: true),
         );
+  }
+
+  // -------------------- Phase 4: Raw Materials, BOM, Production & Stock --------------------
+
+  Stream<List<RawMaterialModel>> watchRawMaterials() {
+    return _db.collection('raw_materials').snapshots().map((snap) {
+      final list = snap.docs
+          .map((d) => RawMaterialModel.fromMap(d.id, d.data()))
+          .where((m) => !m.isDeleted)
+          .toList();
+      list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      return list;
+    });
+  }
+
+  Future<String> saveRawMaterial(RawMaterialModel material) async {
+    final doc = material.id.isEmpty
+        ? _db.collection('raw_materials').doc()
+        : _db.collection('raw_materials').doc(material.id);
+    final saved = material.copyWith(id: doc.id, updatedAt: DateTime.now());
+    await doc.set(saved.toMap(), SetOptions(merge: true));
+    return doc.id;
+  }
+
+  Future<void> softDeleteRawMaterial(String id) {
+    return _db.collection('raw_materials').doc(id).set(
+      {
+        'isDeleted': true,
+        'deletedAt': Timestamp.fromDate(DateTime.now()),
+      },
+      SetOptions(merge: true),
+    );
+  }
+
+  Future<void> adjustRawMaterialStock({
+    required RawMaterialModel material,
+    required double deltaQty,
+    double? unitCostOverride,
+    required String reason,
+    DateTime? date,
+  }) async {
+    final when = date ?? DateTime.now();
+    final ref = _db.collection('raw_materials').doc(material.id);
+    final snap = await ref.get();
+    final live = snap.exists
+        ? RawMaterialModel.fromMap(snap.id, snap.data()!)
+        : material;
+
+    final nextStock =
+        ((live.currentStock + deltaQty) * 10000).roundToDouble() / 10000.0;
+    final costToUse = unitCostOverride ?? live.weightedAvgCost;
+    final nextAvg = (deltaQty > 0 && costToUse > 0)
+        ? InventoryService.computeWeightedAverageCost(
+            currentStock: live.currentStock,
+            currentAvgCost: live.weightedAvgCost,
+            addedQty: deltaQty,
+            addedUnitCost: costToUse,
+          )
+        : live.weightedAvgCost;
+
+    final batch = _db.batch();
+    batch.set(
+      ref,
+      {
+        'currentStock': nextStock,
+        'weightedAvgCost': nextAvg,
+        'updatedAt': Timestamp.fromDate(DateTime.now()),
+      },
+      SetOptions(merge: true),
+    );
+
+    if (deltaQty.abs() > 0.0001) {
+      final mvRef = _db.collection('stock_movements').doc();
+      final absQty = deltaQty.abs();
+      final totalVal = ((absQty * costToUse) * 100).roundToDouble() / 100.0;
+      batch.set(
+        mvRef,
+        StockMovementModel(
+          id: mvRef.id,
+          itemType: 'raw',
+          itemId: live.id,
+          itemName: live.name,
+          direction: deltaQty >= 0 ? 'IN' : 'OUT',
+          qty: absQty,
+          unit: live.unit,
+          unitCost: costToUse,
+          totalValue: totalVal,
+          sourceType: 'adjustment',
+          sourceId: live.id,
+          date: when,
+          notes: reason,
+        ).toMap(),
+      );
+    }
+    await batch.commit();
+  }
+
+  Stream<List<ProductBomModel>> watchProductBoms() {
+    return _db.collection('product_boms').snapshots().map((snap) {
+      final list = snap.docs
+          .map((d) => ProductBomModel.fromMap(d.id, d.data()))
+          .toList();
+      list.sort((a, b) =>
+          '${a.productName} ${a.packLabel}'.toLowerCase().compareTo(
+              '${b.productName} ${b.packLabel}'.toLowerCase()));
+      return list;
+    });
+  }
+
+  Future<String> saveProductBom(ProductBomModel bom) async {
+    final docId = bom.id.isNotEmpty
+        ? bom.id
+        : ProductBomModel.buildDocId(bom.productId, bom.packLabel);
+    final saved = bom.copyWith(id: docId, updatedAt: DateTime.now());
+    await _db
+        .collection('product_boms')
+        .doc(docId)
+        .set(saved.toMap(), SetOptions(merge: true));
+    return docId;
+  }
+
+  Future<void> deleteProductBom(String id) {
+    return _db.collection('product_boms').doc(id).delete();
+  }
+
+  Stream<List<ProductionBatchModel>> watchProductionBatches() {
+    return _db
+        .collection('production_batches')
+        .orderBy('productionDate', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs
+            .map((d) => ProductionBatchModel.fromMap(d.id, d.data()))
+            .where((b) => !b.isDeleted)
+            .toList());
+  }
+
+  Stream<List<StockMovementModel>> watchStockMovements() {
+    return _db
+        .collection('stock_movements')
+        .orderBy('date', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs
+            .map((d) => StockMovementModel.fromMap(d.id, d.data()))
+            .toList());
+  }
+
+  Future<String> saveProductionBatch(ProductionBatchModel batchModel) async {
+    final docRef = batchModel.id.isEmpty
+        ? _db.collection('production_batches').doc()
+        : _db.collection('production_batches').doc(batchModel.id);
+    final savedBatch = batchModel.copyWith(id: docRef.id);
+    final writeBatch = _db.batch();
+    writeBatch.set(docRef, savedBatch.toMap(), SetOptions(merge: true));
+
+    // 1. Deduct consumed raw materials & log movements
+    for (final ing in savedBatch.consumedIngredients) {
+      if (ing.rawMaterialId.isEmpty || ing.qtyConsumedInBaseUnit <= 0) continue;
+      final matRef = _db.collection('raw_materials').doc(ing.rawMaterialId);
+      final matSnap = await matRef.get();
+      if (matSnap.exists) {
+        final live = RawMaterialModel.fromMap(matSnap.id, matSnap.data()!);
+        final nextStock = ((live.currentStock - ing.qtyConsumedInBaseUnit) * 10000)
+                .roundToDouble() /
+            10000.0;
+        writeBatch.set(
+          matRef,
+          {
+            'currentStock': nextStock,
+            'updatedAt': Timestamp.fromDate(DateTime.now()),
+          },
+          SetOptions(merge: true),
+        );
+      }
+      final mvRef = _db.collection('stock_movements').doc();
+      writeBatch.set(
+        mvRef,
+        StockMovementModel(
+          id: mvRef.id,
+          itemType: 'raw',
+          itemId: ing.rawMaterialId,
+          itemName: ing.rawMaterialName,
+          direction: 'OUT',
+          qty: ing.qtyConsumedInBaseUnit,
+          unit: ing.rawUnit,
+          unitCost: ing.unitCostAtBatch,
+          totalValue: ing.totalCost,
+          sourceType: 'batch_raw',
+          sourceId: docRef.id,
+          date: savedBatch.productionDate,
+          notes:
+              'Batch ${savedBatch.batchNumber} (${savedBatch.productName} - ${savedBatch.packLabel})',
+        ).toMap(),
+      );
+    }
+
+    // 2. Credit finished product pack stock & update latest unitCogs
+    if (savedBatch.productId.isNotEmpty && savedBatch.producedQty > 0) {
+      final prodRef = _db.collection('products').doc(savedBatch.productId);
+      final prodSnap = await prodRef.get();
+      if (prodSnap.exists) {
+        final prod = ProductModel.fromMap(prodSnap.id, prodSnap.data()!);
+        final updatedPacks = prod.packs.map((pk) {
+          if (pk.label.trim().toLowerCase() ==
+              savedBatch.packLabel.trim().toLowerCase()) {
+            final nextFin = ((pk.finishedStock + savedBatch.producedQty) * 100)
+                    .roundToDouble() /
+                100.0;
+            return pk.copyWith(
+              finishedStock: nextFin,
+              unitCogs: savedBatch.unitCogs,
+            );
+          }
+          return pk;
+        }).toList();
+        writeBatch.set(
+          prodRef,
+          {'packs': updatedPacks.map((e) => e.toMap()).toList()},
+          SetOptions(merge: true),
+        );
+      }
+
+      final mvFinRef = _db.collection('stock_movements').doc();
+      writeBatch.set(
+        mvFinRef,
+        StockMovementModel(
+          id: mvFinRef.id,
+          itemType: 'finished',
+          itemId: savedBatch.productId,
+          itemName: savedBatch.productName,
+          packLabel: savedBatch.packLabel,
+          direction: 'IN',
+          qty: savedBatch.producedQty,
+          unit: 'packs',
+          unitCost: savedBatch.unitCogs,
+          totalValue:
+              ((savedBatch.producedQty * savedBatch.unitCogs) * 100)
+                      .roundToDouble() /
+                  100.0,
+          sourceType: 'batch_finished',
+          sourceId: docRef.id,
+          date: savedBatch.productionDate,
+          notes: 'Batch ${savedBatch.batchNumber}',
+        ).toMap(),
+      );
+    }
+
+    await writeBatch.commit();
+    return docRef.id;
+  }
+
+  Future<void> softDeleteProductionBatch(ProductionBatchModel batchModel) async {
+    final writeBatch = _db.batch();
+    writeBatch.set(
+      _db.collection('production_batches').doc(batchModel.id),
+      {
+        'isDeleted': true,
+        'deletedAt': Timestamp.fromDate(DateTime.now()),
+      },
+      SetOptions(merge: true),
+    );
+
+    // Reverse raw material deductions
+    for (final ing in batchModel.consumedIngredients) {
+      if (ing.rawMaterialId.isEmpty || ing.qtyConsumedInBaseUnit <= 0) continue;
+      final matRef = _db.collection('raw_materials').doc(ing.rawMaterialId);
+      final matSnap = await matRef.get();
+      if (matSnap.exists) {
+        final live = RawMaterialModel.fromMap(matSnap.id, matSnap.data()!);
+        final restored =
+            ((live.currentStock + ing.qtyConsumedInBaseUnit) * 10000)
+                    .roundToDouble() /
+                10000.0;
+        writeBatch.set(
+          matRef,
+          {
+            'currentStock': restored,
+            'updatedAt': Timestamp.fromDate(DateTime.now()),
+          },
+          SetOptions(merge: true),
+        );
+      }
+      final mvRef = _db.collection('stock_movements').doc();
+      writeBatch.set(
+        mvRef,
+        StockMovementModel(
+          id: mvRef.id,
+          itemType: 'raw',
+          itemId: ing.rawMaterialId,
+          itemName: ing.rawMaterialName,
+          direction: 'IN',
+          qty: ing.qtyConsumedInBaseUnit,
+          unit: ing.rawUnit,
+          unitCost: ing.unitCostAtBatch,
+          totalValue: ing.totalCost,
+          sourceType: 'adjustment',
+          sourceId: batchModel.id,
+          date: DateTime.now(),
+          notes: 'Reversed deleted batch ${batchModel.batchNumber}',
+        ).toMap(),
+      );
+    }
+
+    // Reverse finished pack credit
+    if (batchModel.productId.isNotEmpty && batchModel.producedQty > 0) {
+      final prodRef = _db.collection('products').doc(batchModel.productId);
+      final prodSnap = await prodRef.get();
+      if (prodSnap.exists) {
+        final prod = ProductModel.fromMap(prodSnap.id, prodSnap.data()!);
+        final updatedPacks = prod.packs.map((pk) {
+          if (pk.label.trim().toLowerCase() ==
+              batchModel.packLabel.trim().toLowerCase()) {
+            final nextFin = ((pk.finishedStock - batchModel.producedQty) * 100)
+                    .roundToDouble() /
+                100.0;
+            return pk.copyWith(finishedStock: nextFin);
+          }
+          return pk;
+        }).toList();
+        writeBatch.set(
+          prodRef,
+          {'packs': updatedPacks.map((e) => e.toMap()).toList()},
+          SetOptions(merge: true),
+        );
+      }
+      final mvFinRef = _db.collection('stock_movements').doc();
+      writeBatch.set(
+        mvFinRef,
+        StockMovementModel(
+          id: mvFinRef.id,
+          itemType: 'finished',
+          itemId: batchModel.productId,
+          itemName: batchModel.productName,
+          packLabel: batchModel.packLabel,
+          direction: 'OUT',
+          qty: batchModel.producedQty,
+          unit: 'packs',
+          unitCost: batchModel.unitCogs,
+          totalValue:
+              ((batchModel.producedQty * batchModel.unitCogs) * 100)
+                      .roundToDouble() /
+                  100.0,
+          sourceType: 'adjustment',
+          sourceId: batchModel.id,
+          date: DateTime.now(),
+          notes: 'Reversed deleted batch ${batchModel.batchNumber}',
+        ).toMap(),
+      );
+    }
+
+    await writeBatch.commit();
+  }
+
+  Future<void> adjustFinishedPackStock({
+    required ProductModel product,
+    required String packLabel,
+    required double deltaQty,
+    double? unitCogsOverride,
+    required String reason,
+    DateTime? date,
+  }) async {
+    final prodRef = _db.collection('products').doc(product.id);
+    final prodSnap = await prodRef.get();
+    final liveProd =
+        prodSnap.exists ? ProductModel.fromMap(prodSnap.id, prodSnap.data()!) : product;
+
+    double usedCogs = unitCogsOverride ?? 0.0;
+    final updatedPacks = liveProd.packs.map((pk) {
+      if (pk.label.trim().toLowerCase() == packLabel.trim().toLowerCase()) {
+        final nextFin =
+            ((pk.finishedStock + deltaQty) * 100).roundToDouble() / 100.0;
+        if (unitCogsOverride == null) usedCogs = pk.unitCogs;
+        return pk.copyWith(
+          finishedStock: nextFin,
+          unitCogs: unitCogsOverride ?? pk.unitCogs,
+        );
+      }
+      return pk;
+    }).toList();
+
+    final writeBatch = _db.batch();
+    writeBatch.set(
+      prodRef,
+      {'packs': updatedPacks.map((e) => e.toMap()).toList()},
+      SetOptions(merge: true),
+    );
+    if (deltaQty.abs() > 0.0001) {
+      final mvRef = _db.collection('stock_movements').doc();
+      final absQty = deltaQty.abs();
+      writeBatch.set(
+        mvRef,
+        StockMovementModel(
+          id: mvRef.id,
+          itemType: 'finished',
+          itemId: liveProd.id,
+          itemName: liveProd.name,
+          packLabel: packLabel,
+          direction: deltaQty >= 0 ? 'IN' : 'OUT',
+          qty: absQty,
+          unit: 'packs',
+          unitCost: usedCogs,
+          totalValue: ((absQty * usedCogs) * 100).roundToDouble() / 100.0,
+          sourceType: 'adjustment',
+          sourceId: liveProd.id,
+          date: date ?? DateTime.now(),
+          notes: reason,
+        ).toMap(),
+      );
+    }
+    await writeBatch.commit();
+  }
+
+  Future<void> syncPurchaseRawMaterialStock({
+    required PurchaseModel savedPurchase,
+    PurchaseModel? previousPurchase,
+    required bool enabled,
+  }) async {
+    final hasPrevLinked = previousPurchase != null &&
+        previousPurchase.items.any((i) => i.rawMaterialId.isNotEmpty);
+    final hasNewLinked =
+        savedPurchase.items.any((i) => i.rawMaterialId.isNotEmpty);
+    if (!hasPrevLinked && (!enabled || !hasNewLinked)) return;
+
+    final writeBatch = _db.batch();
+    final stockDeltaByMat = <String, double>{};
+    final liveMatCache = <String, RawMaterialModel>{};
+
+    Future<RawMaterialModel?> loadMat(String id) async {
+      if (liveMatCache.containsKey(id)) return liveMatCache[id];
+      final snap = await _db.collection('raw_materials').doc(id).get();
+      if (!snap.exists) return null;
+      final m = RawMaterialModel.fromMap(snap.id, snap.data()!);
+      liveMatCache[id] = m;
+      return m;
+    }
+
+    // Reverse previous purchase items if any
+    if (previousPurchase != null) {
+      for (final item in previousPurchase.items) {
+        if (item.rawMaterialId.isEmpty || item.qty <= 0) continue;
+        final mat = await loadMat(item.rawMaterialId);
+        if (mat == null) continue;
+        final qtyInBase =
+            InventoryService.convertUnitQty(item.qty, item.unit, mat.unit);
+        stockDeltaByMat[mat.id] = (stockDeltaByMat[mat.id] ?? 0) - qtyInBase;
+        final mvRef = _db.collection('stock_movements').doc();
+        writeBatch.set(
+          mvRef,
+          StockMovementModel(
+            id: mvRef.id,
+            itemType: 'raw',
+            itemId: mat.id,
+            itemName: mat.name,
+            direction: 'OUT',
+            qty: qtyInBase,
+            unit: mat.unit,
+            unitCost: mat.weightedAvgCost,
+            totalValue: ((qtyInBase * mat.weightedAvgCost) * 100)
+                    .roundToDouble() /
+                100.0,
+            sourceType: 'adjustment',
+            sourceId: previousPurchase.id,
+            date: DateTime.now(),
+            notes: 'Reversed edit/delete Bill #${previousPurchase.billNumber}',
+          ).toMap(),
+        );
+      }
+    }
+
+    final newCostByMat = <String, double>{};
+    if (enabled && !savedPurchase.isDeleted) {
+      for (final item in savedPurchase.items) {
+        if (item.rawMaterialId.isEmpty || item.qty <= 0) continue;
+        final mat = await loadMat(item.rawMaterialId);
+        if (mat == null) continue;
+        final qtyInBase =
+            InventoryService.convertUnitQty(item.qty, item.unit, mat.unit);
+        final effectiveTotal = item.taxableAmount > 0
+            ? item.taxableAmount
+            : (item.qty * item.rate);
+        final ratePerBaseUnit = qtyInBase > 0 ? (effectiveTotal / qtyInBase) : item.rate;
+        final baseStock =
+            mat.currentStock + (stockDeltaByMat[mat.id] ?? 0.0);
+        final nextAvg = InventoryService.computeWeightedAverageCost(
+          currentStock: baseStock,
+          currentAvgCost: mat.weightedAvgCost,
+          addedQty: qtyInBase,
+          addedUnitCost: ratePerBaseUnit,
+        );
+        newCostByMat[mat.id] = nextAvg;
+        stockDeltaByMat[mat.id] = (stockDeltaByMat[mat.id] ?? 0) + qtyInBase;
+
+        final mvRef = _db.collection('stock_movements').doc();
+        writeBatch.set(
+          mvRef,
+          StockMovementModel(
+            id: mvRef.id,
+            itemType: 'raw',
+            itemId: mat.id,
+            itemName: mat.name,
+            direction: 'IN',
+            qty: qtyInBase,
+            unit: mat.unit,
+            unitCost: ratePerBaseUnit,
+            totalValue: ((effectiveTotal) * 100).roundToDouble() / 100.0,
+            sourceType: 'purchase',
+            sourceId: savedPurchase.id,
+            date: savedPurchase.billDate,
+            notes:
+                'Purchase #${savedPurchase.billNumber} (${savedPurchase.supplierName})',
+          ).toMap(),
+        );
+      }
+    }
+
+    for (final entry in stockDeltaByMat.entries) {
+      final mat = liveMatCache[entry.key];
+      if (mat == null) continue;
+      final nextStock =
+          ((mat.currentStock + entry.value) * 10000).roundToDouble() / 10000.0;
+      writeBatch.set(
+        _db.collection('raw_materials').doc(mat.id),
+        {
+          'currentStock': nextStock,
+          if (newCostByMat.containsKey(mat.id))
+            'weightedAvgCost': newCostByMat[mat.id],
+          'updatedAt': Timestamp.fromDate(DateTime.now()),
+        },
+        SetOptions(merge: true),
+      );
+    }
+
+    await writeBatch.commit();
+  }
+
+  Future<void> softDeletePurchaseWithStock(
+    PurchaseModel purchase, {
+    required bool autoStockEnabled,
+  }) async {
+    await softDeletePurchase(purchase.id);
+    if (autoStockEnabled) {
+      await syncPurchaseRawMaterialStock(
+        savedPurchase: purchase.copyWith(isDeleted: true),
+        previousPurchase: purchase,
+        enabled: false,
+      );
+    }
+  }
+
+  /// Idempotently synchronizes finished product pack stock for an [order]
+  /// based on [order.status], [order.isDeleted], [order.stockDeducted], and [order.stockDeductedItems].
+  Future<void> syncOrderFinishedStock({
+    required String orderId,
+    required bool autoDeductEnabled,
+  }) async {
+    final orderRef = _db.collection('orders').doc(orderId);
+    final orderSnap = await orderRef.get();
+    if (!orderSnap.exists) return;
+    final order = OrderModel.fromMap(orderSnap.id, orderSnap.data()!);
+
+    final shouldHaveDeducted = autoDeductEnabled &&
+        !order.isDeleted &&
+        OrderModel.isStockTriggerStatus(order.status);
+
+    final prevByKey = <String, OrderItem>{};
+    if (order.stockDeducted) {
+      for (final it in order.stockDeductedItems) {
+        if (it.productId.isEmpty) continue;
+        final k = '${it.productId}__${it.packLabel.trim().toLowerCase()}';
+        final existing = prevByKey[k];
+        prevByKey[k] = existing == null
+            ? it
+            : existing.copyWith(quantity: existing.quantity + it.quantity);
+      }
+    }
+
+    final targetByKey = <String, OrderItem>{};
+    if (shouldHaveDeducted) {
+      for (final it in order.items) {
+        if (it.productId.isEmpty) continue;
+        final k = '${it.productId}__${it.packLabel.trim().toLowerCase()}';
+        final existing = targetByKey[k];
+        targetByKey[k] = existing == null
+            ? it
+            : existing.copyWith(quantity: existing.quantity + it.quantity);
+      }
+    }
+
+    final allKeys = {...prevByKey.keys, ...targetByKey.keys};
+    if (allKeys.isEmpty &&
+        order.stockDeducted == shouldHaveDeducted) {
+      return;
+    }
+
+    final prodCache = <String, ProductModel>{};
+    Future<ProductModel?> loadProd(String pid) async {
+      if (prodCache.containsKey(pid)) return prodCache[pid];
+      final snap = await _db.collection('products').doc(pid).get();
+      if (!snap.exists) return null;
+      final p = ProductModel.fromMap(snap.id, snap.data()!);
+      prodCache[pid] = p;
+      return p;
+    }
+
+    final writeBatch = _db.batch();
+    final updatedProducts = <String, ProductModel>{};
+
+    for (final k in allKeys) {
+      final prev = prevByKey[k];
+      final next = targetByKey[k];
+      final deltaOut = (next?.quantity ?? 0) - (prev?.quantity ?? 0);
+      if (deltaOut == 0) continue;
+
+      final meta = next ?? prev!;
+      final prod = updatedProducts[meta.productId] ?? await loadProd(meta.productId);
+      if (prod == null) continue;
+
+      double unitCogs = 0;
+      final nextPacks = prod.packs.map((pk) {
+        if (pk.label.trim().toLowerCase() ==
+            meta.packLabel.trim().toLowerCase()) {
+          unitCogs = pk.unitCogs;
+          final nextStock =
+              ((pk.finishedStock - deltaOut) * 100).roundToDouble() / 100.0;
+          return pk.copyWith(finishedStock: nextStock);
+        }
+        return pk;
+      }).toList();
+
+      final updatedProd = prod.copyWith(packs: nextPacks);
+      updatedProducts[prod.id] = updatedProd;
+
+      final mvRef = _db.collection('stock_movements').doc();
+      final absQty = deltaOut.abs().toDouble();
+      writeBatch.set(
+        mvRef,
+        StockMovementModel(
+          id: mvRef.id,
+          itemType: 'finished',
+          itemId: prod.id,
+          itemName: prod.name,
+          packLabel: meta.packLabel,
+          direction: deltaOut > 0 ? 'OUT' : 'IN',
+          qty: absQty,
+          unit: 'packs',
+          unitCost: unitCogs,
+          totalValue: ((absQty * unitCogs) * 100).roundToDouble() / 100.0,
+          sourceType: order.isPromotional ? 'promo_sample' : 'order_sale',
+          sourceId: order.id,
+          date: DateTime.now(),
+          notes:
+              '${order.isPromotional ? "Promo" : "Order"} ${order.displayInvoiceNumber} (${order.customerName})',
+        ).toMap(),
+      );
+    }
+
+    for (final entry in updatedProducts.entries) {
+      writeBatch.set(
+        _db.collection('products').doc(entry.key),
+        {'packs': entry.value.packs.map((e) => e.toMap()).toList()},
+        SetOptions(merge: true),
+      );
+    }
+
+    writeBatch.set(
+      orderRef,
+      {
+        'stockDeducted': shouldHaveDeducted && targetByKey.isNotEmpty,
+        'stockDeductedItems':
+            shouldHaveDeducted ? order.items.map((e) => e.toMap()).toList() : [],
+      },
+      SetOptions(merge: true),
+    );
+
+    await writeBatch.commit();
   }
 
   // -------------------- Empty Bin & Defaults --------------------

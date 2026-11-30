@@ -8,6 +8,7 @@ import '../models/template_model.dart';
 import '../services/app_strings.dart';
 import '../services/delivery_calculator.dart';
 import '../services/firestore_service.dart';
+import '../services/inventory_service.dart';
 import '../services/pdf_document_service.dart';
 import '../services/pincode_service.dart';
 import '../services/template_engine.dart';
@@ -54,6 +55,31 @@ class _OrdersScreenState extends State<OrdersScreen> {
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  List<StockShortageWarning> _checkShortagesFor(
+    OrderModel existing, {
+    required String targetStatus,
+    required List<OrderItem> targetItems,
+  }) {
+    return InventoryService.checkOrderStockShortages(
+      targetStatus: targetStatus,
+      isDeleted: false,
+      targetItems: targetItems,
+      products: widget.products,
+      previouslyDeducted: existing.stockDeducted,
+      previousDeductedItems: existing.stockDeductedItems,
+      autoDeductEnabled: widget.profile.autoDeductStockOnOrderConfirm,
+    );
+  }
+
+  String _formatShortageMessage(
+      AppStrings s, List<StockShortageWarning> shortages) {
+    final detail = shortages
+        .map((e) =>
+            '${e.productName} (${e.packLabel}): ${e.availableStock.toInt()}/${e.requiredDelta.toInt()}')
+        .join(', ');
+    return '${s.t('shortage_blocked')} [$detail]';
   }
 
   Future<void> _openStatusDialog(OrderModel order) async {
@@ -125,14 +151,36 @@ class _OrdersScreenState extends State<OrdersScreen> {
     );
 
     if (confirmed == true) {
+      final shortages = _checkShortagesFor(
+        order,
+        targetStatus: selectedStatus,
+        targetItems: order.items,
+      );
+      if (shortages.isNotEmpty && widget.profile.blockInsufficientStock) {
+        if (mounted) {
+          UiHelpers.showFeedback(
+            context,
+            _formatShortageMessage(s, shortages),
+            isError: true,
+          );
+        }
+        return;
+      }
       try {
         await widget.service.updateOrderStatus(
           orderId: order.id,
           status: selectedStatus,
           trackingId: trackingCtrl.text.trim(),
         );
+        await widget.service.syncOrderFinishedStock(
+          orderId: order.id,
+          autoDeductEnabled: widget.profile.autoDeductStockOnOrderConfirm,
+        );
         if (mounted) {
-          UiHelpers.showFeedback(context, s.t('status_updated'));
+          final msg = shortages.isNotEmpty
+              ? '${s.t('status_updated')} — ${s.t('shortage_warning')}'
+              : s.t('status_updated');
+          UiHelpers.showFeedback(context, msg);
         }
       } catch (_) {
         if (mounted) {
@@ -1083,6 +1131,22 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                                 0)
                                             .clamp(0.0, finalTotal)
                                         : 0.0));
+                            final shortages = _checkShortagesFor(
+                              order,
+                              targetStatus: editOrderStatus,
+                              targetItems: finalCalc.resolvedItems,
+                            );
+                            if (shortages.isNotEmpty &&
+                                widget.profile.blockInsufficientStock) {
+                              if (mounted) {
+                                UiHelpers.showFeedback(
+                                  context,
+                                  _formatShortageMessage(s, shortages),
+                                  isError: true,
+                                );
+                              }
+                              return;
+                            }
                             try {
                               await widget.service.saveOrder(order.copyWith(
                                 customerName: nameCtrl.text.trim().isEmpty
@@ -1127,10 +1191,17 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                 trackingId: trackCtrl.text.trim(),
                                 notes: notesCtrl.text.trim(),
                               ));
+                              await widget.service.syncOrderFinishedStock(
+                                orderId: order.id,
+                                autoDeductEnabled:
+                                    widget.profile.autoDeductStockOnOrderConfirm,
+                              );
                               if (ctx.mounted) Navigator.pop(ctx);
                               if (mounted) {
-                                UiHelpers.showFeedback(
-                                    context, s.t('order_updated'));
+                                final msg = shortages.isNotEmpty
+                                    ? '${s.t('order_updated')} — ${s.t('shortage_warning')}'
+                                    : s.t('order_updated');
+                                UiHelpers.showFeedback(context, msg);
                               }
                             } catch (_) {
                               if (mounted) {
@@ -1347,14 +1418,36 @@ class _OrdersScreenState extends State<OrdersScreen> {
     );
     if (confirmed != true) return;
     final trackingId = trackingCtrl.text.trim();
+    final shortages = _checkShortagesFor(
+      order,
+      targetStatus: 'Dispatched',
+      targetItems: order.items,
+    );
+    if (shortages.isNotEmpty && widget.profile.blockInsufficientStock) {
+      if (mounted) {
+        UiHelpers.showFeedback(
+          context,
+          _formatShortageMessage(s, shortages),
+          isError: true,
+        );
+      }
+      return;
+    }
     try {
       await widget.service.updateOrderStatus(
         orderId: order.id,
         status: 'Dispatched',
         trackingId: trackingId,
       );
+      await widget.service.syncOrderFinishedStock(
+        orderId: order.id,
+        autoDeductEnabled: widget.profile.autoDeductStockOnOrderConfirm,
+      );
       if (mounted) {
-        UiHelpers.showFeedback(context, s.t('status_updated'));
+        final msg = shortages.isNotEmpty
+            ? '${s.t('status_updated')} — ${s.t('shortage_warning')}'
+            : s.t('status_updated');
+        UiHelpers.showFeedback(context, msg);
       }
       await _openStageWhatsApp(
         order,
@@ -1378,14 +1471,36 @@ class _OrdersScreenState extends State<OrdersScreen> {
       cancelLabel: s.t('cancel'),
     );
     if (!ok) return;
+    final shortages = _checkShortagesFor(
+      order,
+      targetStatus: 'Review Sent',
+      targetItems: order.items,
+    );
+    if (shortages.isNotEmpty && widget.profile.blockInsufficientStock) {
+      if (mounted) {
+        UiHelpers.showFeedback(
+          context,
+          _formatShortageMessage(s, shortages),
+          isError: true,
+        );
+      }
+      return;
+    }
     try {
       await widget.service.updateOrderStatus(
         orderId: order.id,
         status: 'Review Sent',
         reviewSent: true,
       );
+      await widget.service.syncOrderFinishedStock(
+        orderId: order.id,
+        autoDeductEnabled: widget.profile.autoDeductStockOnOrderConfirm,
+      );
       if (mounted) {
-        UiHelpers.showFeedback(context, s.t('status_updated'));
+        final msg = shortages.isNotEmpty
+            ? '${s.t('status_updated')} — ${s.t('shortage_warning')}'
+            : s.t('status_updated');
+        UiHelpers.showFeedback(context, msg);
       }
       await _openStageWhatsApp(order, 'review');
     } catch (_) {
@@ -2078,6 +2193,12 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                             try {
                                               await widget.service
                                                   .softDeleteOrder(order.id);
+                                              await widget.service
+                                                  .syncOrderFinishedStock(
+                                                orderId: order.id,
+                                                autoDeductEnabled: widget.profile
+                                                    .autoDeductStockOnOrderConfirm,
+                                              );
                                               if (context.mounted) {
                                                 UiHelpers.showFeedback(context,
                                                     s.t('order_moved_bin'));

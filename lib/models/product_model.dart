@@ -5,13 +5,35 @@ class ProductPack {
   final double price;
   final String taxNote;
   final double deliveryCharge;
+  final double finishedStock;
+  final double unitCogs;
 
   const ProductPack({
     required this.label,
     required this.price,
     this.taxNote = '',
     this.deliveryCharge = 0,
+    this.finishedStock = 0,
+    this.unitCogs = 0,
   });
+
+  ProductPack copyWith({
+    String? label,
+    double? price,
+    String? taxNote,
+    double? deliveryCharge,
+    double? finishedStock,
+    double? unitCogs,
+  }) {
+    return ProductPack(
+      label: label ?? this.label,
+      price: price ?? this.price,
+      taxNote: taxNote ?? this.taxNote,
+      deliveryCharge: deliveryCharge ?? this.deliveryCharge,
+      finishedStock: finishedStock ?? this.finishedStock,
+      unitCogs: unitCogs ?? this.unitCogs,
+    );
+  }
 
   factory ProductPack.fromMap(Map<String, dynamic> map) {
     return ProductPack(
@@ -19,6 +41,8 @@ class ProductPack {
       price: ((map['price'] ?? 0) as num).toDouble(),
       taxNote: (map['taxNote'] ?? '') as String,
       deliveryCharge: ((map['deliveryCharge'] ?? 0) as num).toDouble(),
+      finishedStock: ((map['finishedStock'] ?? 0) as num).toDouble(),
+      unitCogs: ((map['unitCogs'] ?? 0) as num).toDouble(),
     );
   }
 
@@ -27,6 +51,8 @@ class ProductPack {
         'price': price,
         'taxNote': taxNote,
         'deliveryCharge': deliveryCharge,
+        'finishedStock': finishedStock,
+        'unitCogs': unitCogs,
       };
 }
 

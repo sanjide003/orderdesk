@@ -1,8 +1,10 @@
 import '../models/accounting_models.dart';
 import '../models/business_profile.dart';
+import '../models/manufacturing_models.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
 import '../models/purchase_models.dart';
+import 'inventory_service.dart';
 import 'pincode_service.dart';
 
 class AccountBalanceSummary {
@@ -71,6 +73,9 @@ class PnlSummary {
   final double purchaseGstItc;
   final double totalExpenses;
   final double expenseGstInput;
+  final double promoSampleCost;
+  final double rawInventoryValue;
+  final double finishedInventoryValue;
   final Map<String, double> expenseByCategory;
   final Map<String, double> incomeByCategory;
 
@@ -87,14 +92,18 @@ class PnlSummary {
     this.purchaseGstItc = 0,
     required this.totalExpenses,
     required this.expenseGstInput,
+    this.promoSampleCost = 0,
+    this.rawInventoryValue = 0,
+    this.finishedInventoryValue = 0,
     required this.expenseByCategory,
     required this.incomeByCategory,
   });
 
   double get totalOperatingRevenue => salesTaxable + otherIncome;
   double get estimatedNetProfit =>
-      totalOperatingRevenue - purchasesTaxable - totalExpenses;
+      totalOperatingRevenue - purchasesTaxable - totalExpenses - promoSampleCost;
   double get cashSurplusCollected => salesCollected + otherIncome - totalExpenses;
+  double get totalInventoryValue => rawInventoryValue + finishedInventoryValue;
 }
 
 class SupplierPayableSummary {
@@ -547,6 +556,9 @@ class AccountingService {
     required List<OrderModel> orders,
     required List<LedgerEntry> entries,
     List<PurchaseModel> purchases = const [],
+    List<ProductModel> products = const [],
+    List<RawMaterialModel> rawMaterials = const [],
+    List<StockMovementModel> stockMovements = const [],
     DateTime? start,
     DateTime? end,
   }) {
@@ -605,6 +617,15 @@ class AccountingService {
       }
     }
 
+    final invSummary = InventoryService.buildInventorySummary(
+      rawMaterials: rawMaterials,
+      products: products,
+      orders: orders,
+      movements: stockMovements,
+      promoStart: start,
+      promoEnd: end,
+    );
+
     return PnlSummary(
       billableOrdersCount: billableCount,
       promoOrdersCount: promoCount,
@@ -618,6 +639,9 @@ class AccountingService {
       purchaseGstItc: purchaseGstItc,
       totalExpenses: totalExpenses,
       expenseGstInput: expenseGstInput,
+      promoSampleCost: invSummary.promoSampleCost,
+      rawInventoryValue: invSummary.rawStockValue,
+      finishedInventoryValue: invSummary.finishedStockValue,
       expenseByCategory: expCats,
       incomeByCategory: incCats,
     );

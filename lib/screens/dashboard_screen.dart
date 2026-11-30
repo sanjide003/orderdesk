@@ -26,6 +26,9 @@ class DashboardScreen extends StatefulWidget {
   final VoidCallback onOpenGstReports;
   final VoidCallback onOpenErpPlan;
   final VoidCallback onOpenPurchases;
+  final VoidCallback onOpenRawMaterials;
+  final VoidCallback onOpenProduction;
+  final VoidCallback onOpenStockLedger;
 
   const DashboardScreen({
     super.key,
@@ -45,6 +48,9 @@ class DashboardScreen extends StatefulWidget {
     required this.onOpenGstReports,
     required this.onOpenErpPlan,
     required this.onOpenPurchases,
+    required this.onOpenRawMaterials,
+    required this.onOpenProduction,
+    required this.onOpenStockLedger,
   });
 
   @override
@@ -645,29 +651,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 icon: Icons.grain_rounded,
                 color: Colors.brown.shade700,
                 title: s.t('tile_raw_materials'),
-                badgeText: s.t('coming_soon_tag'),
-                onTap: () => _openComingSoonPreview(
-                  icon: Icons.grain_rounded,
-                  color: Colors.brown.shade700,
-                  title: s.t('tile_raw_materials'),
-                  phaseLabel: 'Phase 4',
-                  description: s.isMl
-                      ? 'സ്പൈസസ്, ഓയിൽ, ടിന്നുകൾ, ലേബലുകൾ തുടങ്ങിയ അസംസ്കൃത വസ്തുക്കളുടെ സ്റ്റോക്കും ശരാശരി വിലയും ഇവിടെ മാനേജ് ചെയ്യാം.'
-                      : 'Manage ingredients, packaging supplies, units (kg/g/L/pcs), weighted average cost, and low-stock reorder levels.',
-                  features: s.isMl
-                      ? const [
-                          'ഓരോ അസംസ്കൃത വസ്തുവിന്റെയും അളവും യൂണിറ്റും (kg, g, litre, pcs)',
-                          'കുറഞ്ഞ സ്റ്റോക്ക് (Low Stock) മുന്നറിയിപ്പുകൾ',
-                          'പർച്ചേസ് അനുസരിച്ച് തനിയെ അപ്ഡേറ്റാകുന്ന ശരാശരി വില',
-                          'ഓരോ പ്രോഡക്റ്റ് പാക്കിനും ആവശ്യമായ റെസിപ്പി (BOM) ലിങ്ക്',
-                        ]
-                      : const [
-                          'Track ingredients & packaging units (kg, g, L, pcs)',
-                          'Minimum stock alerts before items run out',
-                          'Automatic weighted-average unit cost updates',
-                          'Recipe / Bill of Materials (BOM) mapping per product pack',
-                        ],
-                ),
+                onTap: widget.onOpenRawMaterials,
               ),
               _ModuleTile(
                 icon: Icons.shopping_bag_rounded,
@@ -679,57 +663,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 icon: Icons.precision_manufacturing_rounded,
                 color: Colors.cyan.shade800,
                 title: s.t('tile_production_batch'),
-                badgeText: s.t('coming_soon_tag'),
-                onTap: () => _openComingSoonPreview(
-                  icon: Icons.precision_manufacturing_rounded,
-                  color: Colors.cyan.shade800,
-                  title: s.t('tile_production_batch'),
-                  phaseLabel: 'Phase 4',
-                  description: s.isMl
-                      ? 'ഉൽപ്പാദന ബാച്ചുകൾ ലോഗ് ചെയ്യാനും അസംസ്കൃത വസ്തുക്കൾ കുറച്ച് പായ്ക്ക് ചെയ്ത പ്രോഡക്റ്റ് സ്റ്റോക്കിലേക്ക് ചേർക്കാനും.'
-                      : 'Log manufacturing batches, convert raw materials via BOM recipes into finished packs, and compute unit production cost.',
-                  features: s.isMl
-                      ? const [
-                          'ബാച്ച് നമ്പറും ഉൽപ്പാദന തീയതിയും (Batch Tracking)',
-                          'BOM അനുസരിച്ച് അസംസ്കൃത വസ്തുക്കൾ ഓട്ടോമാറ്റിക്കായി കുറയ്ക്കൽ',
-                          'വേസ്റ്റേജ്/ലോസ് രേഖപ്പെടുത്തലും യഥാർത്ഥ പാക്ക് ചെലവും (COGS)',
-                          'പൂർത്തിയായ ഫിനിഷ്ഡ് പാക്ക് സ്റ്റോക്കിലേക്ക് തനിയെ ചേർക്കൽ',
-                        ]
-                      : const [
-                          'Batch numbers, production dates & expiry tracking',
-                          'Auto-consume raw materials using product BOM recipes',
-                          'Record wastage & calculate true Cost of Goods (COGS)',
-                          'Auto-credit finished packed units into sellable inventory',
-                        ],
-                ),
+                onTap: widget.onOpenProduction,
               ),
               _ModuleTile(
                 icon: Icons.warehouse_rounded,
                 color: Colors.teal.shade700,
                 title: s.t('tile_stock_ledger'),
-                badgeText: s.t('coming_soon_tag'),
-                onTap: () => _openComingSoonPreview(
-                  icon: Icons.warehouse_rounded,
-                  color: Colors.teal.shade700,
-                  title: s.t('tile_stock_ledger'),
-                  phaseLabel: 'Phase 4',
-                  description: s.isMl
-                      ? 'ഓരോ ഉൽപ്പന്നത്തിന്റെയും ബാക്കി സ്റ്റോക്ക്, ഓർഡറുകളും പ്രൊമോഷനുകളും വഴിയുള്ള ഓട്ടോ സ്റ്റോക്ക് കുറയ്ക്കൽ എന്നിവ തത്സമയം കാണാം.'
-                      : 'Real-time finished & raw stock ledger with automatic deduction on confirmed orders and promotional samples.',
-                  features: s.isMl
-                      ? const [
-                          'ഓർഡറുകൾ സേവ്/ഡിസ്പാച്ച് ചെയ്യുമ്പോൾ ഓട്ടോ സ്റ്റോക്ക് കുറയ്ക്കൽ',
-                          'പ്രൊമോഷൻ സാമ്പിളുകളുടെ സ്റ്റോക്ക് & കോസ്റ്റ് വേർതിരിച്ചറിയൽ',
-                          'സ്റ്റോക്ക് ഇൻ / ഔട്ട് / അഡ്ജസ്റ്റ്മെന്റ് ഹിസ്റ്ററി',
-                          'ക്ലോസിംഗ് സ്റ്റോക്ക് വാല്യൂ റിപ്പോർട്ട്',
-                        ]
-                      : const [
-                          'Auto-deduct finished pack stock on order sale & dispatch',
-                          'Separate tracking for promotional / free sample stock',
-                          'Complete Stock In / Out / Wastage audit trail',
-                          'Live inventory valuation for P&L and Balance Sheet',
-                        ],
-                ),
+                onTap: widget.onOpenStockLedger,
               ),
             ]),
             const SizedBox(height: 10),

@@ -2000,6 +2000,21 @@ class PdfDocumentService {
                 _td('-${m(pnl.totalExpenses)}',
                     align: pw.TextAlign.right, bold: true),
               ]),
+              if (pnl.promoSampleCost > 0)
+                pw.TableRow(children: [
+                  _td('Promotional Sample Cost (COGS)'),
+                  _td('${pnl.promoOrdersCount} Promo Samples',
+                      align: pw.TextAlign.center),
+                  _td('-${m(pnl.promoSampleCost)}',
+                      align: pw.TextAlign.right, bold: true),
+                ]),
+              if (pnl.totalInventoryValue > 0)
+                pw.TableRow(children: [
+                  _td('Closing Stock Valuation (Raw + Finished)'),
+                  _td('Memo Asset Value', align: pw.TextAlign.center),
+                  _td(m(pnl.totalInventoryValue),
+                      align: pw.TextAlign.right, bold: true),
+                ]),
               pw.TableRow(children: [
                 _td('Estimated Net Surplus (Before Payroll)',
                     bold: true),

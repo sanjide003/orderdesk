@@ -68,6 +68,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late String _defaultPurchaseAccountId;
   late String _defaultPurchasePaymentMode;
 
+  // Manufacturing & Inventory settings (Phase 4)
+  late bool _autoUpdateRawStockFromPurchases;
+  late bool _autoDeductStockOnOrderConfirm;
+  late bool _blockInsufficientStock;
+
   static const List<int> _presetColors = [
     0xFF0F766E,
     0xFF1D4ED8,
@@ -143,6 +148,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _autoIncludePurchaseItcInGstr3b = profile.autoIncludePurchaseItcInGstr3b;
     _defaultPurchaseAccountId = profile.defaultPurchaseAccountId;
     _defaultPurchasePaymentMode = profile.defaultPurchasePaymentMode;
+    _autoUpdateRawStockFromPurchases = profile.autoUpdateRawStockFromPurchases;
+    _autoDeductStockOnOrderConfirm = profile.autoDeductStockOnOrderConfirm;
+    _blockInsufficientStock = profile.blockInsufficientStock;
   }
 
   @override
@@ -339,6 +347,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           autoIncludePurchaseItcInGstr3b: _autoIncludePurchaseItcInGstr3b,
           defaultPurchaseAccountId: _defaultPurchaseAccountId,
           defaultPurchasePaymentMode: _defaultPurchasePaymentMode,
+          autoUpdateRawStockFromPurchases: _autoUpdateRawStockFromPurchases,
+          autoDeductStockOnOrderConfirm: _autoDeductStockOnOrderConfirm,
+          blockInsufficientStock: _blockInsufficientStock,
         ),
       );
       await widget.service.saveDeliveryRules(
@@ -980,6 +991,59 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   value: _autoIncludePurchaseItcInGstr3b,
                                   onChanged: (v) => setState(() =>
                                       _autoIncludePurchaseItcInGstr3b = v),
+                                ),
+                                const Divider(height: 16),
+                                _sectionSubhead(s.t('erp_mfg_settings_sub')),
+                                SwitchListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  dense: true,
+                                  title: Text(
+                                    s.t('auto_update_raw_purchase'),
+                                    style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600),
+                                  ),
+                                  subtitle: Text(
+                                    s.t('auto_update_raw_purchase_sub'),
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                  value: _autoUpdateRawStockFromPurchases,
+                                  onChanged: (v) => setState(() =>
+                                      _autoUpdateRawStockFromPurchases = v),
+                                ),
+                                SwitchListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  dense: true,
+                                  title: Text(
+                                    s.t('auto_deduct_order_stock'),
+                                    style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600),
+                                  ),
+                                  subtitle: Text(
+                                    s.t('auto_deduct_order_stock_sub'),
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                  value: _autoDeductStockOnOrderConfirm,
+                                  onChanged: (v) => setState(() =>
+                                      _autoDeductStockOnOrderConfirm = v),
+                                ),
+                                SwitchListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  dense: true,
+                                  title: Text(
+                                    s.t('block_insufficient_stock'),
+                                    style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600),
+                                  ),
+                                  subtitle: Text(
+                                    s.t('block_insufficient_stock_sub'),
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                  value: _blockInsufficientStock,
+                                  onChanged: (v) => setState(
+                                      () => _blockInsufficientStock = v),
                                 ),
                                 const SizedBox(height: 8),
                                 SizedBox(

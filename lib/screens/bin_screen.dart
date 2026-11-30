@@ -183,6 +183,7 @@ class _BinScreenState extends State<BinScreen> {
                                           context,
                                           s: s,
                                           primary: primary,
+                                          profile: profile,
                                           orders: orders,
                                           products: products,
                                           templates: templates,
@@ -231,6 +232,7 @@ class _BinScreenState extends State<BinScreen> {
     BuildContext context, {
     required AppStrings s,
     required Color primary,
+    required BusinessProfile profile,
     required List<OrderModel> orders,
     required List<ProductModel> products,
     required List<TemplateModel> templates,
@@ -251,7 +253,13 @@ class _BinScreenState extends State<BinScreen> {
             subtitle:
                 '${o.phone} • ${TemplateEngine.formatMoney(o.totalAmount)} • ${o.status}',
             deletedAt: o.deletedAt,
-            onRestore: () => widget.service.restoreOrder(o.id),
+            onRestore: () async {
+              await widget.service.restoreOrder(o.id);
+              await widget.service.syncOrderFinishedStock(
+                orderId: o.id,
+                autoDeductEnabled: profile.autoDeductStockOnOrderConfirm,
+              );
+            },
             onDeleteForever: () => widget.service.permanentlyDeleteOrder(o.id),
           );
         },

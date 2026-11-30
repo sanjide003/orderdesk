@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import '../models/accounting_models.dart';
 import '../models/business_profile.dart';
+import '../models/manufacturing_models.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
 import '../models/purchase_models.dart';
@@ -129,13 +130,24 @@ class _GstReportsScreenState extends State<GstReportsScreen>
           stream: widget.service.watchPurchases(),
           builder: (context, purSnap) {
             final purchases = purSnap.data ?? [];
-            final pnl = AccountingService.buildPnlSummary(
-              orders: widget.orders,
-              entries: entries,
-              purchases: purchases,
-              start: start,
-              end: end,
-            );
+            return StreamBuilder<List<RawMaterialModel>>(
+              stream: widget.service.watchRawMaterials(),
+              builder: (context, rawSnap) {
+                final rawMaterials = rawSnap.data ?? [];
+                return StreamBuilder<List<StockMovementModel>>(
+                  stream: widget.service.watchStockMovements(),
+                  builder: (context, mvSnap) {
+                    final movements = mvSnap.data ?? [];
+                    final pnl = AccountingService.buildPnlSummary(
+                      orders: widget.orders,
+                      entries: entries,
+                      purchases: purchases,
+                      products: widget.products,
+                      rawMaterials: rawMaterials,
+                      stockMovements: movements,
+                      start: start,
+                      end: end,
+                    );
             final gstr1 = AccountingService.buildGstr1Summary(
               orders: widget.orders,
               products: widget.products,
@@ -271,6 +283,10 @@ class _GstReportsScreenState extends State<GstReportsScreen>
           ),
           body: bodyContent,
         );
+                  },
+                );
+              },
+            );
           },
         );
       },
@@ -326,6 +342,21 @@ class _GstReportsScreenState extends State<GstReportsScreen>
                     '-${TemplateEngine.formatMoney(pnl.totalExpenses)}',
                     color: Colors.red.shade700,
                   ),
+                  if (pnl.promoSampleCost > 0)
+                    _metricRow(
+                      s.t('promo_sample_cost'),
+                      '-${TemplateEngine.formatMoney(pnl.promoSampleCost)}',
+                      sub: '${pnl.promoOrdersCount} promo samples',
+                      color: Colors.deepOrange.shade700,
+                    ),
+                  if (pnl.totalInventoryValue > 0)
+                    _metricRow(
+                      s.t('total_inventory_value'),
+                      TemplateEngine.formatMoney(pnl.totalInventoryValue),
+                      sub:
+                          'Raw ${TemplateEngine.formatMoney(pnl.rawInventoryValue)} · Finished ${TemplateEngine.formatMoney(pnl.finishedInventoryValue)}',
+                      color: Colors.brown.shade700,
+                    ),
                   const Divider(),
                   _metricRow(
                     s.t('estimated_net_profit'),
