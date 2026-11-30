@@ -25,6 +25,7 @@ class DashboardScreen extends StatefulWidget {
   final VoidCallback onOpenCashBank;
   final VoidCallback onOpenGstReports;
   final VoidCallback onOpenErpPlan;
+  final VoidCallback onOpenPurchases;
 
   const DashboardScreen({
     super.key,
@@ -43,6 +44,7 @@ class DashboardScreen extends StatefulWidget {
     required this.onOpenCashBank,
     required this.onOpenGstReports,
     required this.onOpenErpPlan,
+    required this.onOpenPurchases,
   });
 
   @override
@@ -671,29 +673,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 icon: Icons.shopping_bag_rounded,
                 color: Colors.deepOrange.shade700,
                 title: s.t('tile_purchases'),
-                badgeText: s.t('coming_soon_tag'),
-                onTap: () => _openComingSoonPreview(
-                  icon: Icons.shopping_bag_rounded,
-                  color: Colors.deepOrange.shade700,
-                  title: s.t('tile_purchases'),
-                  phaseLabel: 'Phase 3',
-                  description: s.isMl
-                      ? 'സപ്ലയർമാരിൽ നിന്ന് സാധനം വാങ്ങുന്ന ബില്ലുകളും GST ഇൻപുട്ട് ടാക്സ് ക്രെഡിറ്റും (ITC) കൊടുക്കാനുള്ള തുകയും രേഖപ്പെടുത്താം.'
-                      : 'Record supplier purchase bills with GSTIN, HSN, Input Tax Credit (ITC), and supplier payable balances.',
-                  features: s.isMl
-                      ? const [
-                          'സപ്ലയർ ഡയറക്ടറിയും GSTIN വിവരങ്ങളും',
-                          'CGST/SGST & IGST ഇൻപുട്ട് ടാക്സ് ക്രെഡിറ്റ് (ITC) രജിസ്റ്റർ',
-                          'കടം/ക്രെഡിറ്റ് പർച്ചേസുകളും ബാക്കി കൊടുക്കാനുള്ള തുകയും',
-                          'ബിൽ സേവ് ചെയ്യുമ്പോൾ റോ മെറ്റീരിയൽ സ്റ്റോക്ക് തനിയെ കൂടൽ',
-                        ]
-                      : const [
-                          'Supplier directory with GSTIN & state code',
-                          'CGST/SGST & IGST Input Tax Credit (ITC) capture',
-                          'Credit purchases & supplier payable balance tracking',
-                          'Automatic raw material stock addition on bill save',
-                        ],
-                ),
+                onTap: widget.onOpenPurchases,
               ),
               _ModuleTile(
                 icon: Icons.precision_manufacturing_rounded,

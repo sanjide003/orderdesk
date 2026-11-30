@@ -56,6 +56,15 @@ class BusinessProfile {
   final int primaryColorHex;
   final List<CustomProfileField> customFields;
 
+  // ERP, Purchase & GST Configuration (Phase 3+)
+  final String gstRegime; // 'regular' | 'composition'
+  final String defaultPurchaseGstMode; // 'item_wise' | 'bill_level' | 'non_gst'
+  final bool defaultPurchaseTaxInclusive;
+  final bool autoLinkPurchaseToCashBank;
+  final bool autoIncludePurchaseItcInGstr3b;
+  final String defaultPurchaseAccountId;
+  final String defaultPurchasePaymentMode;
+
   const BusinessProfile({
     required this.brandName,
     this.legalName = '',
@@ -78,6 +87,13 @@ class BusinessProfile {
     this.appLanguage = 'en',
     this.primaryColorHex = 0xFF0F766E,
     this.customFields = const [],
+    this.gstRegime = 'regular',
+    this.defaultPurchaseGstMode = 'item_wise',
+    this.defaultPurchaseTaxInclusive = false,
+    this.autoLinkPurchaseToCashBank = true,
+    this.autoIncludePurchaseItcInGstr3b = true,
+    this.defaultPurchaseAccountId = 'acc_bank',
+    this.defaultPurchasePaymentMode = 'Bank Transfer',
   });
 
   factory BusinessProfile.fromMap(Map<String, dynamic> map) {
@@ -109,6 +125,19 @@ class BusinessProfile {
           .map((e) =>
               CustomProfileField.fromMap(Map<String, dynamic>.from(e as Map)))
           .toList(),
+      gstRegime: (map['gstRegime'] ?? 'regular') as String,
+      defaultPurchaseGstMode:
+          (map['defaultPurchaseGstMode'] ?? 'item_wise') as String,
+      defaultPurchaseTaxInclusive:
+          (map['defaultPurchaseTaxInclusive'] ?? false) as bool,
+      autoLinkPurchaseToCashBank:
+          (map['autoLinkPurchaseToCashBank'] ?? true) as bool,
+      autoIncludePurchaseItcInGstr3b:
+          (map['autoIncludePurchaseItcInGstr3b'] ?? true) as bool,
+      defaultPurchaseAccountId:
+          (map['defaultPurchaseAccountId'] ?? 'acc_bank') as String,
+      defaultPurchasePaymentMode:
+          (map['defaultPurchasePaymentMode'] ?? 'Bank Transfer') as String,
     );
   }
 
@@ -134,6 +163,13 @@ class BusinessProfile {
         'appLanguage': appLanguage,
         'primaryColorHex': primaryColorHex,
         'customFields': customFields.map((e) => e.toMap()).toList(),
+        'gstRegime': gstRegime,
+        'defaultPurchaseGstMode': defaultPurchaseGstMode,
+        'defaultPurchaseTaxInclusive': defaultPurchaseTaxInclusive,
+        'autoLinkPurchaseToCashBank': autoLinkPurchaseToCashBank,
+        'autoIncludePurchaseItcInGstr3b': autoIncludePurchaseItcInGstr3b,
+        'defaultPurchaseAccountId': defaultPurchaseAccountId,
+        'defaultPurchasePaymentMode': defaultPurchasePaymentMode,
       };
 
   BusinessProfile copyWith({
@@ -158,6 +194,13 @@ class BusinessProfile {
     String? appLanguage,
     int? primaryColorHex,
     List<CustomProfileField>? customFields,
+    String? gstRegime,
+    String? defaultPurchaseGstMode,
+    bool? defaultPurchaseTaxInclusive,
+    bool? autoLinkPurchaseToCashBank,
+    bool? autoIncludePurchaseItcInGstr3b,
+    String? defaultPurchaseAccountId,
+    String? defaultPurchasePaymentMode,
   }) {
     return BusinessProfile(
       brandName: brandName ?? this.brandName,
@@ -181,6 +224,19 @@ class BusinessProfile {
       appLanguage: appLanguage ?? this.appLanguage,
       primaryColorHex: primaryColorHex ?? this.primaryColorHex,
       customFields: customFields ?? this.customFields,
+      gstRegime: gstRegime ?? this.gstRegime,
+      defaultPurchaseGstMode:
+          defaultPurchaseGstMode ?? this.defaultPurchaseGstMode,
+      defaultPurchaseTaxInclusive:
+          defaultPurchaseTaxInclusive ?? this.defaultPurchaseTaxInclusive,
+      autoLinkPurchaseToCashBank:
+          autoLinkPurchaseToCashBank ?? this.autoLinkPurchaseToCashBank,
+      autoIncludePurchaseItcInGstr3b:
+          autoIncludePurchaseItcInGstr3b ?? this.autoIncludePurchaseItcInGstr3b,
+      defaultPurchaseAccountId:
+          defaultPurchaseAccountId ?? this.defaultPurchaseAccountId,
+      defaultPurchasePaymentMode:
+          defaultPurchasePaymentMode ?? this.defaultPurchasePaymentMode,
     );
   }
 }

@@ -5,6 +5,7 @@ import '../models/accounting_models.dart';
 import '../models/business_profile.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
+import '../models/purchase_models.dart';
 import '../services/accounting_service.dart';
 import '../services/app_strings.dart';
 import '../services/firestore_service.dart';
@@ -80,6 +81,7 @@ class _GstReportsScreenState extends State<GstReportsScreen>
   Future<void> _exportPdf({
     required PnlSummary pnl,
     required Gstr1Summary gstr1,
+    required Gstr3bSummary gstr3b,
     required String periodLabel,
     required bool downloadDirect,
   }) async {
@@ -90,6 +92,7 @@ class _GstReportsScreenState extends State<GstReportsScreen>
         profile: widget.profile,
         pnl: pnl,
         gstr1: gstr1,
+        gstr3b: gstr3b,
         periodLabel: periodLabel,
       );
       if (downloadDirect) {
@@ -122,19 +125,36 @@ class _GstReportsScreenState extends State<GstReportsScreen>
       stream: widget.service.watchLedgerEntries(),
       builder: (context, ledSnap) {
         final entries = ledSnap.data ?? [];
-        final pnl = AccountingService.buildPnlSummary(
-          orders: widget.orders,
-          entries: entries,
-          start: start,
-          end: end,
-        );
-        final gstr1 = AccountingService.buildGstr1Summary(
-          orders: widget.orders,
-          products: widget.products,
-          profile: widget.profile,
-          start: start,
-          end: end,
-        );
+        return StreamBuilder<List<PurchaseModel>>(
+          stream: widget.service.watchPurchases(),
+          builder: (context, purSnap) {
+            final purchases = purSnap.data ?? [];
+            final pnl = AccountingService.buildPnlSummary(
+              orders: widget.orders,
+              entries: entries,
+              purchases: purchases,
+              start: start,
+              end: end,
+            );
+            final gstr1 = AccountingService.buildGstr1Summary(
+              orders: widget.orders,
+              products: widget.products,
+              profile: widget.profile,
+              start: start,
+              end: end,
+            );
+            final itc = AccountingService.buildPurchaseItcSummary(
+              purchases: purchases,
+              start: start,
+              end: end,
+            );
+            final gstr3b = AccountingService.buildGstr3bSummary(
+              gstr1: gstr1,
+              pnl: pnl,
+              itc: itc,
+              includePurchaseItc: widget.profile.autoIncludePurchaseItcInGstr3b,
+              isRegularGst: widget.profile.gstRegime != 'composition',
+            );
 
         final bodyContent = Column(
           children: [
@@ -194,6 +214,7 @@ class _GstReportsScreenState extends State<GstReportsScreen>
                             : () => _exportPdf(
                                   pnl: pnl,
                                   gstr1: gstr1,
+                                  gstr3b: gstr3b,
                                   periodLabel: periodLabel,
                                   downloadDirect: true,
                                 ),
@@ -228,7 +249,7 @@ class _GstReportsScreenState extends State<GstReportsScreen>
                 children: [
                   _buildPnlTab(pnl, primary, s),
                   _buildGstr1Tab(gstr1, primary, s),
-                  _buildGstr3bTab(pnl, gstr1, primary, s),
+                  _buildGstr3bTab(gstr3b, primary, s),
                 ],
               ),
             ),
@@ -249,6 +270,8 @@ class _GstReportsScreenState extends State<GstReportsScreen>
             foregroundColor: Colors.white,
           ),
           body: bodyContent,
+        );
+          },
         );
       },
     );
@@ -292,6 +315,11 @@ class _GstReportsScreenState extends State<GstReportsScreen>
                     s.t('other_income_label'),
                     TemplateEngine.formatMoney(pnl.otherIncome),
                     color: const Color(0xFF16A34A),
+                  ),
+                  _metricRow(
+                    s.t('purchases_cost_label'),
+                    '-${TemplateEngine.formatMoney(pnl.purchasesTaxable)}',
+                    color: Colors.red.shade700,
                   ),
                   _metricRow(
                     s.t('operating_expenses_label'),
@@ -490,14 +518,10 @@ class _GstReportsScreenState extends State<GstReportsScreen>
   }
 
   Widget _buildGstr3bTab(
-    PnlSummary pnl,
-    Gstr1Summary gstr1,
+    Gstr3bSummary gstr3b,
     Color primary,
     AppStrings s,
   ) {
-    final estNetTax = (gstr1.totalOutputTax - pnl.expenseGstInput)
-        .clamp(0.0, double.infinity);
-
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 920),
@@ -507,15 +531,15 @@ class _GstReportsScreenState extends State<GstReportsScreen>
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: Colors.amber.shade50,
+                color: Colors.teal.shade50,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.amber.shade300),
+                border: Border.all(color: Colors.teal.shade300),
               ),
               child: Text(
                 s.t('gstr3b_itc_note'),
                 style: TextStyle(
                     fontSize: 12,
-                    color: Colors.amber.shade900,
+                    color: Colors.teal.shade900,
                     fontWeight: FontWeight.w600),
               ),
             ),
@@ -530,42 +554,74 @@ class _GstReportsScreenState extends State<GstReportsScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'GSTR-3B Monthly Liability Preview',
-                    style:
-                        TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+                  Text(
+                    gstr3b.isRegularGst
+                        ? 'GSTR-3B Monthly Liability (Regular GST)'
+                        : 'GST Liability (Composition Scheme)',
+                    style: const TextStyle(
+                        fontSize: 14.5, fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 10),
                   _metricRow(
                     'Table 3.1 Output CGST',
-                    TemplateEngine.formatMoney(gstr1.totalCgst),
+                    TemplateEngine.formatMoney(gstr3b.outputCgst),
                   ),
                   _metricRow(
                     'Table 3.1 Output SGST',
-                    TemplateEngine.formatMoney(gstr1.totalSgst),
+                    TemplateEngine.formatMoney(gstr3b.outputSgst),
                   ),
                   _metricRow(
                     'Table 3.1 Output IGST',
-                    TemplateEngine.formatMoney(gstr1.totalIgst),
+                    TemplateEngine.formatMoney(gstr3b.outputIgst),
                   ),
                   _metricRow(
                     'Total Output GST Liability',
-                    TemplateEngine.formatMoney(gstr1.totalOutputTax),
+                    TemplateEngine.formatMoney(gstr3b.outputTotal),
                     bold: true,
                     color: Colors.indigo.shade700,
                   ),
+                  const Divider(),
                   _metricRow(
-                    'Table 4 Expense GST Input (Preliminary)',
-                    '-${TemplateEngine.formatMoney(pnl.expenseGstInput)}',
+                    'Table 4 Purchase CGST ITC',
+                    '-${TemplateEngine.formatMoney(gstr3b.purchaseItcCgst)}',
+                    color: const Color(0xFF16A34A),
+                  ),
+                  _metricRow(
+                    'Table 4 Purchase SGST ITC',
+                    '-${TemplateEngine.formatMoney(gstr3b.purchaseItcSgst)}',
+                    color: const Color(0xFF16A34A),
+                  ),
+                  _metricRow(
+                    'Table 4 Purchase IGST ITC',
+                    '-${TemplateEngine.formatMoney(gstr3b.purchaseItcIgst)}',
+                    color: const Color(0xFF16A34A),
+                  ),
+                  _metricRow(
+                    'Expense GST Input',
+                    '-${TemplateEngine.formatMoney(gstr3b.expenseGstInput)}',
+                    color: const Color(0xFF16A34A),
+                  ),
+                  _metricRow(
+                    'Total Eligible ITC Claimed',
+                    '-${TemplateEngine.formatMoney(gstr3b.totalEligibleItc)}',
+                    bold: true,
                     color: const Color(0xFF16A34A),
                   ),
                   const Divider(),
-                  _metricRow(
-                    'Estimated Net GST Payable',
-                    TemplateEngine.formatMoney(estNetTax),
-                    bold: true,
-                    color: primary,
-                  ),
+                  if (gstr3b.itcCarryForward > 0)
+                    _metricRow(
+                      'Excess ITC Credit Carry Forward',
+                      TemplateEngine.formatMoney(gstr3b.itcCarryForward),
+                      bold: true,
+                      color: const Color(0xFF16A34A),
+                    )
+                  else
+                    _metricRow(
+                      'Net GST Payable (Cash Ledger)',
+                      TemplateEngine.formatMoney(gstr3b.netTaxPayable),
+                      bold: true,
+                      color: primary,
+                    ),
                 ],
               ),
             ),

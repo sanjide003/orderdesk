@@ -2,6 +2,7 @@ import '../models/accounting_models.dart';
 import '../models/business_profile.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
+import '../models/purchase_models.dart';
 import 'pincode_service.dart';
 
 class AccountBalanceSummary {
@@ -9,6 +10,7 @@ class AccountBalanceSummary {
   final double orderReceipts;
   final double otherIncome;
   final double expenses;
+  final double purchasePayments;
   final double contraIn;
   final double contraOut;
 
@@ -17,6 +19,7 @@ class AccountBalanceSummary {
     required this.orderReceipts,
     required this.otherIncome,
     required this.expenses,
+    this.purchasePayments = 0,
     required this.contraIn,
     required this.contraOut,
   });
@@ -25,7 +28,8 @@ class AccountBalanceSummary {
       account.openingBalance +
       orderReceipts +
       otherIncome -
-      expenses +
+      expenses -
+      purchasePayments +
       contraIn -
       contraOut;
 }
@@ -34,11 +38,12 @@ class PassbookRow {
   final DateTime date;
   final String title;
   final String subtitle;
-  final String sourceType; // 'order', 'income', 'expense', 'contra_in', 'contra_out'
+  final String sourceType; // 'order', 'income', 'expense', 'purchase', 'contra_in', 'contra_out'
   final double delta; // positive for inflow, negative for outflow
   final double runningBalance;
   final LedgerEntry? ledgerEntry;
   final OrderModel? order;
+  final PurchaseModel? purchase;
 
   const PassbookRow({
     required this.date,
@@ -49,6 +54,7 @@ class PassbookRow {
     required this.runningBalance,
     this.ledgerEntry,
     this.order,
+    this.purchase,
   });
 }
 
@@ -61,6 +67,8 @@ class PnlSummary {
   final double salesCollected;
   final double salesPending;
   final double otherIncome;
+  final double purchasesTaxable;
+  final double purchaseGstItc;
   final double totalExpenses;
   final double expenseGstInput;
   final Map<String, double> expenseByCategory;
@@ -75,6 +83,8 @@ class PnlSummary {
     required this.salesCollected,
     required this.salesPending,
     required this.otherIncome,
+    this.purchasesTaxable = 0,
+    this.purchaseGstItc = 0,
     required this.totalExpenses,
     required this.expenseGstInput,
     required this.expenseByCategory,
@@ -82,8 +92,85 @@ class PnlSummary {
   });
 
   double get totalOperatingRevenue => salesTaxable + otherIncome;
-  double get estimatedNetProfit => totalOperatingRevenue - totalExpenses;
+  double get estimatedNetProfit =>
+      totalOperatingRevenue - purchasesTaxable - totalExpenses;
   double get cashSurplusCollected => salesCollected + otherIncome - totalExpenses;
+}
+
+class SupplierPayableSummary {
+  final SupplierModel supplier;
+  final int billCount;
+  final double totalBilled;
+  final double totalPaid;
+  final double balanceDue;
+
+  const SupplierPayableSummary({
+    required this.supplier,
+    required this.billCount,
+    required this.totalBilled,
+    required this.totalPaid,
+    required this.balanceDue,
+  });
+}
+
+class PurchaseItcSummary {
+  final int billCount;
+  final int itcBillCount;
+  final double totalTaxable;
+  final double cgstItc;
+  final double sgstItc;
+  final double igstItc;
+  final double totalItc;
+  final double totalBilled;
+  final double totalPaid;
+  final double totalPayable;
+  final List<PurchaseModel> eligibleBills;
+
+  const PurchaseItcSummary({
+    required this.billCount,
+    required this.itcBillCount,
+    required this.totalTaxable,
+    required this.cgstItc,
+    required this.sgstItc,
+    required this.igstItc,
+    required this.totalItc,
+    required this.totalBilled,
+    required this.totalPaid,
+    required this.totalPayable,
+    required this.eligibleBills,
+  });
+}
+
+class Gstr3bSummary {
+  final bool isRegularGst;
+  final double outputCgst;
+  final double outputSgst;
+  final double outputIgst;
+  final double outputTotal;
+  final double purchaseItcCgst;
+  final double purchaseItcSgst;
+  final double purchaseItcIgst;
+  final double purchaseItcTotal;
+  final double expenseGstInput;
+  final double totalEligibleItc;
+  final double netTaxPayable;
+  final double itcCarryForward;
+
+  const Gstr3bSummary({
+    required this.isRegularGst,
+    required this.outputCgst,
+    required this.outputSgst,
+    required this.outputIgst,
+    required this.outputTotal,
+    required this.purchaseItcCgst,
+    required this.purchaseItcSgst,
+    required this.purchaseItcIgst,
+    required this.purchaseItcTotal,
+    required this.expenseGstInput,
+    required this.totalEligibleItc,
+    required this.netTaxPayable,
+    required this.itcCarryForward,
+  });
 }
 
 class Gstr1InvoiceRow {
@@ -235,17 +322,37 @@ class AccountingService {
     required List<CashAccount> accounts,
     required List<OrderModel> orders,
     required List<LedgerEntry> entries,
+    List<PurchaseModel> purchases = const [],
+    bool linkPurchasePayments = true,
   }) {
     final activeAccounts = accounts.where((a) => !a.isDeleted).toList();
     final activeEntries = entries.where((e) => !e.isDeleted).toList();
     final activeOrders = orders
         .where((o) => !o.isDeleted && !o.isPromotional && o.effectivePaidAmount > 0)
         .toList();
+    final activePurchases =
+        purchases.where((p) => !p.isDeleted && p.paidAmount > 0).toList();
 
     final orderSums = <String, double>{};
     for (final o in activeOrders) {
       final accId = resolveAccountIdForPaymentMode(o.paymentMode, activeAccounts);
       orderSums[accId] = _round2((orderSums[accId] ?? 0) + o.effectivePaidAmount);
+    }
+
+    final purchaseSums = <String, double>{};
+    if (linkPurchasePayments) {
+      for (final p in activePurchases) {
+        if (p.payments.isNotEmpty) {
+          for (final pay in p.payments) {
+            if (pay.amount <= 0) continue;
+            final accId = pay.accountId.isNotEmpty ? pay.accountId : 'acc_bank';
+            purchaseSums[accId] = _round2((purchaseSums[accId] ?? 0) + pay.amount);
+          }
+        } else {
+          final accId = p.accountId.isNotEmpty ? p.accountId : 'acc_bank';
+          purchaseSums[accId] = _round2((purchaseSums[accId] ?? 0) + p.paidAmount);
+        }
+      }
     }
 
     return activeAccounts.map((acc) {
@@ -274,6 +381,7 @@ class AccountingService {
         orderReceipts: orderSums[acc.id] ?? 0,
         otherIncome: income,
         expenses: expense,
+        purchasePayments: purchaseSums[acc.id] ?? 0,
         contraIn: contraIn,
         contraOut: contraOut,
       );
@@ -285,6 +393,8 @@ class AccountingService {
     required List<CashAccount> allAccounts,
     required List<OrderModel> orders,
     required List<LedgerEntry> entries,
+    List<PurchaseModel> purchases = const [],
+    bool linkPurchasePayments = true,
   }) {
     final activeAccounts = allAccounts.where((a) => !a.isDeleted).toList();
     final accNames = {for (final a in activeAccounts) a.id: a.name};
@@ -297,6 +407,7 @@ class AccountingService {
       double delta,
       LedgerEntry? entry,
       OrderModel? order,
+      PurchaseModel? purchase,
     })>[];
 
     for (final o in orders) {
@@ -314,7 +425,45 @@ class AccountingService {
         delta: o.effectivePaidAmount,
         entry: null,
         order: o,
+        purchase: null,
       ));
+    }
+
+    if (linkPurchasePayments) {
+      for (final p in purchases) {
+        if (p.isDeleted || p.paidAmount <= 0) continue;
+        if (p.payments.isNotEmpty) {
+          for (final pay in p.payments) {
+            if (pay.amount <= 0) continue;
+            final accId = pay.accountId.isNotEmpty ? pay.accountId : 'acc_bank';
+            if (accId != account.id) continue;
+            raw.add((
+              date: pay.date,
+              title: 'Purchase: ${p.supplierName} (${p.billNumber})',
+              subtitle: 'Supplier Payment · ${pay.paymentMode}',
+              sourceType: 'purchase',
+              delta: -pay.amount,
+              entry: null,
+              order: null,
+              purchase: p,
+            ));
+          }
+        } else {
+          final accId = p.accountId.isNotEmpty ? p.accountId : 'acc_bank';
+          if (accId == account.id) {
+            raw.add((
+              date: p.billDate,
+              title: 'Purchase: ${p.supplierName} (${p.billNumber})',
+              subtitle: 'Supplier Payment · ${p.paymentMode}',
+              sourceType: 'purchase',
+              delta: -p.paidAmount,
+              entry: null,
+              order: null,
+              purchase: p,
+            ));
+          }
+        }
+      }
     }
 
     for (final e in entries) {
@@ -328,6 +477,7 @@ class AccountingService {
           delta: e.amount,
           entry: e,
           order: null,
+          purchase: null,
         ));
       } else if (e.isExpense && e.accountId == account.id) {
         raw.add((
@@ -338,6 +488,7 @@ class AccountingService {
           delta: -e.amount,
           entry: e,
           order: null,
+          purchase: null,
         ));
       } else if (e.isContra) {
         if (e.accountId == account.id) {
@@ -350,6 +501,7 @@ class AccountingService {
             delta: -e.amount,
             entry: e,
             order: null,
+            purchase: null,
           ));
         }
         if (e.toAccountId == account.id) {
@@ -362,6 +514,7 @@ class AccountingService {
             delta: e.amount,
             entry: e,
             order: null,
+            purchase: null,
           ));
         }
       }
@@ -382,6 +535,7 @@ class AccountingService {
         runningBalance: balance,
         ledgerEntry: r.entry,
         order: r.order,
+        purchase: r.purchase,
       ));
     }
 
@@ -392,6 +546,7 @@ class AccountingService {
   static PnlSummary buildPnlSummary({
     required List<OrderModel> orders,
     required List<LedgerEntry> entries,
+    List<PurchaseModel> purchases = const [],
     DateTime? start,
     DateTime? end,
   }) {
@@ -440,6 +595,16 @@ class AccountingService {
       }
     }
 
+    double purchasesTaxable = 0;
+    double purchaseGstItc = 0;
+    for (final p in purchases) {
+      if (p.isDeleted || !isWithinRange(p.billDate, start, end)) continue;
+      purchasesTaxable = _round2(purchasesTaxable + p.subtotalTaxable + p.otherCharges);
+      if (p.isEligibleItc) {
+        purchaseGstItc = _round2(purchaseGstItc + p.totalTax);
+      }
+    }
+
     return PnlSummary(
       billableOrdersCount: billableCount,
       promoOrdersCount: promoCount,
@@ -449,10 +614,122 @@ class AccountingService {
       salesCollected: salesCollected,
       salesPending: salesPending,
       otherIncome: otherIncome,
+      purchasesTaxable: purchasesTaxable,
+      purchaseGstItc: purchaseGstItc,
       totalExpenses: totalExpenses,
       expenseGstInput: expenseGstInput,
       expenseByCategory: expCats,
       incomeByCategory: incCats,
+    );
+  }
+
+  static List<SupplierPayableSummary> buildSupplierSummaries({
+    required List<SupplierModel> suppliers,
+    required List<PurchaseModel> purchases,
+  }) {
+    final activeSuppliers = suppliers.where((s) => !s.isDeleted).toList();
+    final activePurchases = purchases.where((p) => !p.isDeleted).toList();
+
+    return activeSuppliers.map((sup) {
+      final matched = activePurchases
+          .where((p) =>
+              (p.supplierId.isNotEmpty && p.supplierId == sup.id) ||
+              (p.supplierId.isEmpty &&
+                  p.supplierName.trim().toLowerCase() ==
+                      sup.name.trim().toLowerCase()))
+          .toList();
+      final billed = matched.fold<double>(
+          0, (sum, p) => _round2(sum + p.grandTotal));
+      final paid = matched.fold<double>(
+          0, (sum, p) => _round2(sum + p.paidAmount));
+      final balance = _round2(sup.openingPayable + billed - paid);
+      return SupplierPayableSummary(
+        supplier: sup,
+        billCount: matched.length,
+        totalBilled: billed,
+        totalPaid: paid,
+        balanceDue: balance,
+      );
+    }).toList()
+      ..sort((a, b) => b.balanceDue.compareTo(a.balanceDue));
+  }
+
+  static PurchaseItcSummary buildPurchaseItcSummary({
+    required List<PurchaseModel> purchases,
+    DateTime? start,
+    DateTime? end,
+  }) {
+    int billCount = 0;
+    double totalTaxable = 0;
+    double cgst = 0;
+    double sgst = 0;
+    double igst = 0;
+    double totalItc = 0;
+    double totalBilled = 0;
+    double totalPaid = 0;
+    double totalPayable = 0;
+    final eligible = <PurchaseModel>[];
+
+    for (final p in purchases) {
+      if (p.isDeleted || !isWithinRange(p.billDate, start, end)) continue;
+      billCount++;
+      totalBilled = _round2(totalBilled + p.grandTotal);
+      totalPaid = _round2(totalPaid + p.paidAmount);
+      totalPayable = _round2(totalPayable + p.balanceDue);
+      if (p.isEligibleItc) {
+        eligible.add(p);
+        totalTaxable = _round2(totalTaxable + p.subtotalTaxable);
+        cgst = _round2(cgst + p.cgstTotal);
+        sgst = _round2(sgst + p.sgstTotal);
+        igst = _round2(igst + p.igstTotal);
+        totalItc = _round2(totalItc + p.totalTax);
+      }
+    }
+
+    return PurchaseItcSummary(
+      billCount: billCount,
+      itcBillCount: eligible.length,
+      totalTaxable: totalTaxable,
+      cgstItc: cgst,
+      sgstItc: sgst,
+      igstItc: igst,
+      totalItc: totalItc,
+      totalBilled: totalBilled,
+      totalPaid: totalPaid,
+      totalPayable: totalPayable,
+      eligibleBills: eligible,
+    );
+  }
+
+  static Gstr3bSummary buildGstr3bSummary({
+    required Gstr1Summary gstr1,
+    required PnlSummary pnl,
+    required PurchaseItcSummary itc,
+    bool includePurchaseItc = true,
+    bool isRegularGst = true,
+  }) {
+    final pCgst = (isRegularGst && includePurchaseItc) ? itc.cgstItc : 0.0;
+    final pSgst = (isRegularGst && includePurchaseItc) ? itc.sgstItc : 0.0;
+    final pIgst = (isRegularGst && includePurchaseItc) ? itc.igstItc : 0.0;
+    final pTotal = (isRegularGst && includePurchaseItc) ? itc.totalItc : 0.0;
+    final expInput = isRegularGst ? pnl.expenseGstInput : 0.0;
+    final totalItc = _round2(pTotal + expInput);
+    final rawNet = _round2(gstr1.totalOutputTax - totalItc);
+
+    return Gstr3bSummary(
+      isRegularGst: isRegularGst,
+      outputCgst: gstr1.totalCgst,
+      outputSgst: gstr1.totalSgst,
+      outputIgst: gstr1.totalIgst,
+      outputTotal: gstr1.totalOutputTax,
+      purchaseItcCgst: pCgst,
+      purchaseItcSgst: pSgst,
+      purchaseItcIgst: pIgst,
+      purchaseItcTotal: pTotal,
+      expenseGstInput: expInput,
+      totalEligibleItc: totalItc,
+      netTaxPayable: rawNet > 0 ? rawNet : 0.0,
+      itcCarryForward: rawNet < 0 ? _round2(-rawNet) : 0.0,
     );
   }
 
@@ -685,6 +962,32 @@ class AccountingService {
         e.amount.toStringAsFixed(2),
         e.gstAmount.toStringAsFixed(2),
         _csvCell(e.notes),
+      ].join(','));
+    }
+    return buf.toString();
+  }
+
+  static String buildPurchaseItcCsv(PurchaseItcSummary summary) {
+    final buf = StringBuffer();
+    buf.writeln(
+        'BILL_DATE,BILL_NO,SUPPLIER,GSTIN,PLACE_OF_SUPPLY,GST_MODE,TAXABLE,CGST_ITC,SGST_ITC,IGST_ITC,TOTAL_ITC,GRAND_TOTAL,PAID,BALANCE_DUE');
+    for (final p in summary.eligibleBills) {
+      final d = p.billDate.toIso8601String().substring(0, 10);
+      buf.writeln([
+        _csvCell(d),
+        _csvCell(p.billNumber),
+        _csvCell(p.supplierName),
+        _csvCell(p.supplierGstin),
+        _csvCell(p.placeOfSupply),
+        _csvCell(p.gstMode),
+        p.subtotalTaxable.toStringAsFixed(2),
+        p.cgstTotal.toStringAsFixed(2),
+        p.sgstTotal.toStringAsFixed(2),
+        p.igstTotal.toStringAsFixed(2),
+        p.totalTax.toStringAsFixed(2),
+        p.grandTotal.toStringAsFixed(2),
+        p.paidAmount.toStringAsFixed(2),
+        p.balanceDue.toStringAsFixed(2),
       ].join(','));
     }
     return buf.toString();

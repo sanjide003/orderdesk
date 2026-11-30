@@ -5,6 +5,7 @@ import 'package:orderdesk/models/business_profile.dart';
 import 'package:orderdesk/models/delivery_rules.dart';
 import 'package:orderdesk/models/order_model.dart';
 import 'package:orderdesk/models/product_model.dart';
+import 'package:orderdesk/models/purchase_models.dart';
 import 'package:orderdesk/services/accounting_service.dart';
 import 'package:orderdesk/services/delivery_calculator.dart';
 import 'package:orderdesk/services/lakfa_seed_data.dart';
@@ -779,6 +780,208 @@ void main() {
         profile: testProfile,
         pnl: pnl,
         gstr1: gstr1,
+        periodLabel: 'Nov 2026',
+      );
+      expect(pdfBytes.length, greaterThan(500));
+      expect(ascii.decode(pdfBytes.take(5).toList()), '%PDF-');
+    });
+  });
+
+  group('Phase 3 Suppliers, Purchase Bills, Cash/Bank Link, and GSTR-3B ITC', () {
+    final accounts = CashAccount.defaultAccounts()
+        .map((a) => a.id == 'acc_bank'
+            ? a.copyWith(openingBalance: 5000)
+            : a)
+        .toList();
+
+    final sup1 = SupplierModel(
+      id: 'sup_1',
+      name: 'Kochi Spice Traders',
+      gstin: '32ABCDE1234F1Z5',
+      state: 'Kerala',
+      stateCode: '32',
+      openingPayable: 500,
+      createdAt: DateTime(2026, 11, 1),
+    );
+
+    final itemWiseBill = PurchaseModel.calculateAndBuild(
+      id: 'pur_1',
+      supplierId: 'sup_1',
+      supplierName: 'Kochi Spice Traders',
+      supplierGstin: '32ABCDE1234F1Z5',
+      billNumber: 'PB-101',
+      billDate: DateTime(2026, 11, 30, 15),
+      placeOfSupply: 'Kerala',
+      isInterState: false,
+      gstMode: 'item_wise',
+      items: const [
+        PurchaseItem(
+          itemName: 'Red Chilli',
+          hsnCode: '0904',
+          qty: 10,
+          unit: 'kg',
+          rate: 200,
+          gstPercent: 5,
+          gstInclusive: false,
+        ),
+      ],
+      paymentStatus: 'Partial',
+      requestedPaidAmount: 1000,
+      accountId: 'acc_bank',
+      paymentMode: 'Bank Transfer',
+    );
+
+    final billLevelInterState = PurchaseModel.calculateAndBuild(
+      id: 'pur_2',
+      supplierId: 'sup_1',
+      supplierName: 'Kochi Spice Traders',
+      supplierGstin: '32ABCDE1234F1Z5',
+      billNumber: 'PB-102',
+      billDate: DateTime(2026, 11, 30, 16),
+      placeOfSupply: 'Tamil Nadu',
+      isInterState: true,
+      gstMode: 'bill_level',
+      billGstPercent: 18,
+      billGstInclusive: false,
+      items: const [
+        PurchaseItem(
+          itemName: 'Glass Jars',
+          hsnCode: '7010',
+          qty: 100,
+          unit: 'pcs',
+          rate: 10,
+        ),
+      ],
+      paymentStatus: 'Unpaid',
+      accountId: 'acc_bank',
+      paymentMode: 'Bank Transfer',
+    );
+
+    final nonGstBill = PurchaseModel.calculateAndBuild(
+      id: 'pur_3',
+      supplierId: '',
+      supplierName: 'Local Farmer',
+      billNumber: 'PB-103',
+      billDate: DateTime(2026, 11, 30, 17),
+      gstMode: 'non_gst',
+      items: const [
+        PurchaseItem(
+          itemName: 'Fresh Ginger',
+          qty: 10,
+          unit: 'kg',
+          rate: 60,
+          gstPercent: 12,
+        ),
+      ],
+      paymentStatus: 'Paid',
+      accountId: 'acc_cash',
+      paymentMode: 'Cash',
+    );
+
+    test('computes item-wise, bill-level, and non-GST purchase totals correctly', () {
+      expect(itemWiseBill.subtotalTaxable, 2000.0);
+      expect(itemWiseBill.cgstTotal, 50.0);
+      expect(itemWiseBill.sgstTotal, 50.0);
+      expect(itemWiseBill.igstTotal, 0.0);
+      expect(itemWiseBill.grandTotal, 2100.0);
+      expect(itemWiseBill.paidAmount, 1000.0);
+      expect(itemWiseBill.balanceDue, 1100.0);
+
+      expect(billLevelInterState.subtotalTaxable, 1000.0);
+      expect(billLevelInterState.igstTotal, 180.0);
+      expect(billLevelInterState.grandTotal, 1180.0);
+      expect(billLevelInterState.paidAmount, 0.0);
+      expect(billLevelInterState.balanceDue, 1180.0);
+
+      expect(nonGstBill.totalTax, 0.0);
+      expect(nonGstBill.isEligibleItc, isFalse);
+      expect(nonGstBill.grandTotal, 600.0);
+      expect(nonGstBill.paidAmount, 600.0);
+    });
+
+    test('updates Cash & Bank balances, Supplier Payables, and GSTR-3B ITC set-off', () async {
+      final purchases = [itemWiseBill, billLevelInterState, nonGstBill];
+
+      final accSummaries = AccountingService.buildAccountSummaries(
+        accounts: accounts,
+        orders: const [],
+        entries: const [],
+        purchases: purchases,
+        linkPurchasePayments: true,
+      );
+      final byId = {for (final s in accSummaries) s.account.id: s};
+      // Bank: 5000 opening - 1000 partial paid = 4000
+      expect(byId['acc_bank']!.currentBalance, 4000.0);
+      // Cash: 0 opening - 600 paid = -600
+      expect(byId['acc_cash']!.currentBalance, -600.0);
+
+      final supSummaries = AccountingService.buildSupplierSummaries(
+        suppliers: [sup1],
+        purchases: purchases,
+      );
+      // Opening 500 + (2100 + 1180) - 1000 = 2780 due
+      expect(supSummaries.first.balanceDue, 2780.0);
+
+      final itc = AccountingService.buildPurchaseItcSummary(purchases: purchases);
+      expect(itc.billCount, 3);
+      expect(itc.itcBillCount, 2);
+      expect(itc.cgstItc, 50.0);
+      expect(itc.sgstItc, 50.0);
+      expect(itc.igstItc, 180.0);
+      expect(itc.totalItc, 280.0);
+
+      final csv = AccountingService.buildPurchaseItcCsv(itc);
+      expect(csv.contains('PB-101'), isTrue);
+      expect(csv.contains('PB-102'), isTrue);
+      expect(csv.contains('PB-103'), isFalse);
+
+      // Output GST 500 vs (Purchase ITC 280 + Expense GST 20) = 200 Net Payable
+      const gstr1 = Gstr1Summary(
+        b2bInvoices: [],
+        b2cInvoices: [],
+        b2cByState: [],
+        hsnSummary: [],
+        promoExcludedCount: 0,
+        totalTaxable: 5000,
+        totalCgst: 250,
+        totalSgst: 250,
+        totalIgst: 0,
+        totalInvoiceValue: 5500,
+      );
+      final pnl = AccountingService.buildPnlSummary(
+        orders: const [],
+        entries: [
+          LedgerEntry(
+            id: 'e1',
+            type: 'expense',
+            category: 'Courier & Shipping',
+            title: 'Courier',
+            amount: 100,
+            gstAmount: 20,
+            accountId: 'acc_cash',
+            date: DateTime(2026, 11, 30),
+            createdAt: DateTime(2026, 11, 30),
+          ),
+        ],
+        purchases: purchases,
+      );
+      expect(pnl.purchasesTaxable, 3600.0); // 2000 + 1000 + 600
+
+      final gstr3b = AccountingService.buildGstr3bSummary(
+        gstr1: gstr1,
+        pnl: pnl,
+        itc: itc,
+        includePurchaseItc: true,
+        isRegularGst: true,
+      );
+      expect(gstr3b.totalEligibleItc, 300.0);
+      expect(gstr3b.netTaxPayable, 200.0);
+
+      final pdfBytes = await PdfDocumentService.buildPnlAndGstr1Pdf(
+        profile: testProfile,
+        pnl: pnl,
+        gstr1: gstr1,
+        gstr3b: gstr3b,
         periodLabel: 'Nov 2026',
       );
       expect(pdfBytes.length, greaterThan(500));

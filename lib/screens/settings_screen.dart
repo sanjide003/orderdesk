@@ -1,7 +1,10 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../models/accounting_models.dart';
 import '../models/business_profile.dart';
 import '../models/delivery_rules.dart';
+import '../models/order_model.dart';
+import '../models/purchase_models.dart';
 import '../services/app_strings.dart';
 import '../services/firestore_service.dart';
 import '../services/pincode_service.dart';
@@ -55,6 +58,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final List<TextEditingController> _customValueCtrls = [];
   bool _saving = false;
   bool _lookingUpBizPin = false;
+
+  // ERP, Purchase & GST settings
+  late String _gstRegime;
+  late String _defaultPurchaseGstMode;
+  late bool _defaultPurchaseTaxInclusive;
+  late bool _autoLinkPurchaseToCashBank;
+  late bool _autoIncludePurchaseItcInGstr3b;
+  late String _defaultPurchaseAccountId;
+  late String _defaultPurchasePaymentMode;
 
   static const List<int> _presetColors = [
     0xFF0F766E,
@@ -124,6 +136,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     for (final cf in _customFields) {
       _customValueCtrls.add(TextEditingController(text: cf.value));
     }
+    _gstRegime = profile.gstRegime;
+    _defaultPurchaseGstMode = profile.defaultPurchaseGstMode;
+    _defaultPurchaseTaxInclusive = profile.defaultPurchaseTaxInclusive;
+    _autoLinkPurchaseToCashBank = profile.autoLinkPurchaseToCashBank;
+    _autoIncludePurchaseItcInGstr3b = profile.autoIncludePurchaseItcInGstr3b;
+    _defaultPurchaseAccountId = profile.defaultPurchaseAccountId;
+    _defaultPurchasePaymentMode = profile.defaultPurchasePaymentMode;
   }
 
   @override
@@ -313,6 +332,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
               widget.service.languageNotifier.value ?? latestProfile.appLanguage,
           primaryColorHex: _colorHex,
           customFields: syncedCustomFields,
+          gstRegime: _gstRegime,
+          defaultPurchaseGstMode: _defaultPurchaseGstMode,
+          defaultPurchaseTaxInclusive: _defaultPurchaseTaxInclusive,
+          autoLinkPurchaseToCashBank: _autoLinkPurchaseToCashBank,
+          autoIncludePurchaseItcInGstr3b: _autoIncludePurchaseItcInGstr3b,
+          defaultPurchaseAccountId: _defaultPurchaseAccountId,
+          defaultPurchasePaymentMode: _defaultPurchasePaymentMode,
         ),
       );
       await widget.service.saveDeliveryRules(
@@ -752,6 +778,223 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ),
                             ),
                           ],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      _CardBox(
+                        title: s.t('erp_settings_title'),
+                        child: StreamBuilder<List<CashAccount>>(
+                          stream: widget.service.watchCashAccounts(),
+                          builder: (context, accSnap) {
+                            final accounts =
+                                accSnap.data ?? CashAccount.defaultAccounts();
+                            final safeAccId = accounts
+                                    .any((a) => a.id == _defaultPurchaseAccountId)
+                                ? _defaultPurchaseAccountId
+                                : accounts.first.id;
+                            final payModes = OrderModel.paymentModes
+                                .where((m) => m != 'COD' && m != 'Promotion')
+                                .toList();
+                            final safeMode =
+                                payModes.contains(_defaultPurchasePaymentMode)
+                                    ? _defaultPurchasePaymentMode
+                                    : payModes.first;
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  s.t('erp_settings_sub'),
+                                  style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: Colors.grey.shade600),
+                                ),
+                                const SizedBox(height: 10),
+                                DropdownButtonFormField<String>(
+                                  initialValue:
+                                      _gstRegime == 'composition'
+                                          ? 'composition'
+                                          : 'regular',
+                                  isDense: true,
+                                  decoration: InputDecoration(
+                                    labelText: s.t('gst_regime_label'),
+                                    border: OutlineInputBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(10)),
+                                  ),
+                                  items: [
+                                    DropdownMenuItem(
+                                      value: 'regular',
+                                      child: Text(s.t('gst_regime_regular')),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: 'composition',
+                                      child:
+                                          Text(s.t('gst_regime_composition')),
+                                    ),
+                                  ],
+                                  onChanged: (v) {
+                                    if (v != null) {
+                                      setState(() => _gstRegime = v);
+                                    }
+                                  },
+                                ),
+                                const SizedBox(height: 10),
+                                DropdownButtonFormField<String>(
+                                  initialValue: PurchaseModel.gstModes
+                                          .contains(_defaultPurchaseGstMode)
+                                      ? _defaultPurchaseGstMode
+                                      : 'item_wise',
+                                  isDense: true,
+                                  decoration: InputDecoration(
+                                    labelText:
+                                        s.t('default_purchase_gst_mode'),
+                                    border: OutlineInputBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(10)),
+                                  ),
+                                  items: [
+                                    DropdownMenuItem(
+                                      value: 'item_wise',
+                                      child: Text(s.t('gst_mode_item_wise')),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: 'bill_level',
+                                      child: Text(s.t('gst_mode_bill_level')),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: 'non_gst',
+                                      child: Text(s.t('gst_mode_non_gst')),
+                                    ),
+                                  ],
+                                  onChanged: (v) {
+                                    if (v != null) {
+                                      setState(
+                                          () => _defaultPurchaseGstMode = v);
+                                    }
+                                  },
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: DropdownButtonFormField<String>(
+                                        initialValue: safeAccId,
+                                        isDense: true,
+                                        decoration: InputDecoration(
+                                          labelText:
+                                              s.t('default_purchase_account'),
+                                          border: OutlineInputBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(10)),
+                                        ),
+                                        items: accounts
+                                            .map((a) => DropdownMenuItem(
+                                                value: a.id,
+                                                child: Text(a.name)))
+                                            .toList(),
+                                        onChanged: (v) {
+                                          if (v != null) {
+                                            setState(() =>
+                                                _defaultPurchaseAccountId = v);
+                                          }
+                                        },
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: DropdownButtonFormField<String>(
+                                        initialValue: safeMode,
+                                        isDense: true,
+                                        decoration: InputDecoration(
+                                          labelText:
+                                              s.t('default_purchase_mode'),
+                                          border: OutlineInputBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(10)),
+                                        ),
+                                        items: payModes
+                                            .map((m) => DropdownMenuItem(
+                                                value: m, child: Text(m)))
+                                            .toList(),
+                                        onChanged: (v) {
+                                          if (v != null) {
+                                            setState(() =>
+                                                _defaultPurchasePaymentMode =
+                                                    v);
+                                          }
+                                        },
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                SwitchListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  dense: true,
+                                  title: Text(
+                                    s.t('default_purchase_tax_type'),
+                                    style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600),
+                                  ),
+                                  subtitle: Text(
+                                    _defaultPurchaseTaxInclusive
+                                        ? s.t('gst_inclusive')
+                                        : s.t('gst_exclusive'),
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                  value: _defaultPurchaseTaxInclusive,
+                                  onChanged: (v) => setState(
+                                      () => _defaultPurchaseTaxInclusive = v),
+                                ),
+                                SwitchListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  dense: true,
+                                  title: Text(
+                                    s.t('auto_link_purchase_cash'),
+                                    style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600),
+                                  ),
+                                  subtitle: Text(
+                                    s.t('auto_link_purchase_cash_sub'),
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                  value: _autoLinkPurchaseToCashBank,
+                                  onChanged: (v) => setState(
+                                      () => _autoLinkPurchaseToCashBank = v),
+                                ),
+                                SwitchListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  dense: true,
+                                  title: Text(
+                                    s.t('auto_include_itc_gstr3b'),
+                                    style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600),
+                                  ),
+                                  subtitle: Text(
+                                    s.t('auto_include_itc_gstr3b_sub'),
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                  value: _autoIncludePurchaseItcInGstr3b,
+                                  onChanged: (v) => setState(() =>
+                                      _autoIncludePurchaseItcInGstr3b = v),
+                                ),
+                                const SizedBox(height: 8),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: FilledButton.icon(
+                                    onPressed: _saving
+                                        ? null
+                                        : () => _saveSettings(liveProfile, s),
+                                    icon: const Icon(Icons.save, size: 18),
+                                    label: Text(s.t('save_settings')),
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
                         ),
                       ),
                       const SizedBox(height: 12),

@@ -9,9 +9,9 @@
 | ഘട്ടം (Phase) | വിഭാഗം (Module) | നില (Status) |
 | :--- | :--- | :--- |
 | **Phase 1** | Workspace Roadmap & Coming Soon Preview Tiles | ✅ **Completed** |
-| **Phase 2** | Income & Expense Ledger, Cash & Bank Accounts, Live P&L & GSTR-1 Sales | 🚀 **Live Now** |
-| **Phase 3** | Suppliers, Purchase Bills, Accounts Payable & GST ITC Register | ⏳ **Planned Next** |
-| **Phase 4** | Raw Materials, BOM Recipes, Batch Production & Auto-Stock Deduction | ⏳ **Planned** |
+| **Phase 2** | Income & Expense Ledger, Cash & Bank Accounts, Live P&L & GSTR-1 Sales | ✅ **Completed** |
+| **Phase 3** | Suppliers, Purchase Bills, Accounts Payable, GST ITC & ERP Settings | ✅ **Completed (Live Now)** |
+| **Phase 4** | Raw Materials, BOM Recipes, Batch Production & Auto-Stock Deduction | ⏳ **Next Step** |
 | **Phase 5** | Staff Attendance, Advances, Payroll & Complete GSTR-3B / Balance Sheet | ⏳ **Planned** |
 
 ---
@@ -28,7 +28,7 @@
 
 ---
 
-### Phase 2: Core Cashbook, Income/Expense Ledger & Sales GST / P&L 🚀 (Live Now)
+### Phase 2: Core Cashbook, Income/Expense Ledger & Sales GST / P&L ✅ (Completed)
 എന്തുകൊണ്ട് ആദ്യം? എല്ലാ പണമിടപാടുകളുടെയും അടിസ്ഥാനം **Cash/Bank Accounts** ഉം **Income/Expense Vouchers** ഉം ആണ്. നിലവിലുള്ള **Sales Orders** ഇതിനോട് ബന്ധിപ്പിച്ചാൽ തൽക്ഷണം പണത്തിന്റെ ഒഴുക്കും (Cashflow) ലാഭനഷ്ടവും ജി.എസ്.ടി സെയിൽസ് റിപ്പോർട്ടും ലഭിക്കും.
 
 #### 2.1 Data Models & Firestore Collections
@@ -55,25 +55,27 @@
 
 ---
 
-### Phase 3: Suppliers, Purchase Bills & GST Input Tax Credit (ITC) ⏳ (Next Step)
+### Phase 3: Suppliers, Purchase Bills, GST ITC & ERP Settings ✅ (Completed — Live Now)
 എന്തുകൊണ്ട് രണ്ടാമത്? അസംസ്കൃത വസ്തുക്കൾ വാങ്ങുന്നതിന്റെയും (Purchases) നികുതി ഇളവിന്റെയും (ITC) കണക്ക് കൃത്യമായാലേ നിർമ്മാണച്ചെലവും GSTR-3B നെറ്റ് ടാക്സും കണക്കാക്കാൻ പറ്റൂ.
 
-#### 3.1 Data Models & Firestore Collections
-- **`suppliers`**: `id`, `name`, `phone`, `gstin`, `state`, `stateCode`, `address`, `openingPayable`, `isDeleted`
-- **`purchases`**:
-  - `id`, `supplierId`, `supplierName`, `supplierGstin`, `billNumber`, `billDate`, `placeOfSupply`, `isInterState`
-  - `items` (`List<PurchaseItem>`: `itemName`, `rawMaterialId`, `hsnCode`, `qty`, `unit`, `rate`, `gstPercent`, `taxableAmount`, `taxAmount`, `lineTotal`)
-  - `subtotal`, `totalTax` (ITC), `otherCharges`, `grandTotal`
-  - `paymentStatus` (`Paid` | `Partial` | `Unpaid`), `paidAmount`, `accountId`, `paymentMode`, `notes`
+#### 3.1 നടപ്പിലാക്കിയ സൗകര്യങ്ങൾ (Implemented Modules)
+- **Settings (`ERP, Purchase & GST Settings`):**
+  - `gstRegime` (`Regular GST` vs `Composition`), `defaultPurchaseGstMode` (`Item-wise`, `Bill-level`, `Non-GST`), `defaultPurchaseTaxInclusive`, `autoLinkPurchaseToCashBank`, `autoIncludePurchaseItcInGstr3b`, `defaultPurchaseAccountId`, `defaultPurchasePaymentMode` എന്നിവ സെറ്റിംഗ്സിൽ നിന്ന് നിയന്ത്രിക്കാം.
+- **`suppliers` (`SupplierModel`):**
+  - `id`, `name`, `phone`, `gstin`, `pincode`, `state`, `stateCode`, `address`, `openingPayable`, `notes`, `isDeleted`.
+- **`purchases` (`PurchaseModel`):**
+  - `id`, `supplierId`, `supplierName`, `supplierGstin`, `billNumber`, `billDate`, `placeOfSupply`, `isInterState`, `gstMode` (`item_wise` | `bill_level` | `non_gst`), `billGstPercent`, `billGstInclusive`
+  - `items` (`List<PurchaseItem>`), `subtotalTaxable`, `cgstTotal`, `sgstTotal`, `igstTotal`, `totalTax`, `otherCharges`, `grandTotal`
+  - `paymentStatus` (`Paid` | `Partial` | `Unpaid`), `paidAmount`, `accountId`, `paymentMode`, `payments` (`List<PurchasePayment>`)
 
-#### 3.2 പ്രധാന കണക്കുകൂട്ടലുകളും ഓട്ടോമേഷനും
-- **Accounts Payable:** `Supplier Opening Payable + Credit Purchases - Paid Amounts`
-- **GST ITC Register:** പർച്ചേസ് ബില്ലുകളിലെ `CGST ITC`, `SGST ITC`, `IGST ITC` എന്നിവ പ്രത്യേകമായി ശേഖരിക്കുന്നു.
-- **Auto-Posting:** പർച്ചേസ് ബില്ലിൽ പണം നൽകുമ്പോൾ (`Paid` / `Partial`) `cash_accounts` ബാലൻസിൽ നിന്ന് കുറയുകയും, പർച്ചേസ് ചെലവുകൾ ചെലവ് റിപ്പോർട്ടിൽ പ്രതിഫലിക്കുകയും ചെയ്യും.
+#### 3.2 കണക്കുകൂട്ടലുകളും ഓട്ടോമേഷനും
+- **Accounts Payable:** `Supplier Opening Payable + Credit Purchases - Paid Amounts` (+ ബിൽ തിരിച്ചും സപ്ലയർ തിരിച്ചും `Pay Due` / `Settle Due`).
+- **GST ITC Register & GSTR-3B:** പർച്ചേസ് ബില്ലുകളിലെ `CGST ITC`, `SGST ITC`, `IGST ITC` എന്നിവ ശേഖരിച്ച് **GSTR-3B** ടാബിലും A4 PDF-ലും Output GST-യിൽ നിന്ന് ഓട്ടോമാറ്റിക്കായി കുറയ്ക്കുന്നു.
+- **Cash & Bank Link:** പർച്ചേസ് ബില്ലുകളിൽ പണം നൽകുമ്പോൾ തിരഞ്ഞെടുത്ത `cash_accounts` ബാലൻസിൽ നിന്ന് കുറയുകയും പാസ്‌ബുക്കിൽ രേഖപ്പെടുത്തുകയും ചെയ്യും.
 
 ---
 
-### Phase 4: Raw Materials, BOM Recipes, Manufacturing Batches & Auto-Stock ⏳
+### Phase 4: Raw Materials, BOM Recipes, Manufacturing Batches & Auto-Stock ⏳ (Next Step)
 എന്തുകൊണ്ട് മൂന്നാമത്? Phase 3 വഴി പർച്ചേസ് ബില്ലുകൾ വരുന്നതോടെ റോ മെറ്റീരിയൽ സ്റ്റോക്കും വിലയും തനിയെ അപ്ഡേറ്റ് ആകും. അതിന് മുകളിൽ മാനുഫാക്ചറിംഗ് ബാച്ചുകളും ഓട്ടോ-സ്റ്റോക്ക് കുറയ്ക്കലും കെട്ടിപ്പടുക്കാം.
 
 #### 4.1 Data Models & Firestore Collections
@@ -121,6 +123,6 @@
 ## ചെക്ക്‌ലിസ്റ്റ് (Developer Implementation Checklist)
 - [x] **Phase 1:** Workspace Coming Soon sections + roadmap preview sheet
 - [x] **Phase 2:** `CashAccount` & `LedgerEntry` models + `AccountingService` + `GstReportService` + `IncomeExpenseScreen` + `CashBankScreen` + `GstReportsScreen` + In-App `.md` Plan Viewer
-- [ ] **Phase 3:** `SupplierModel` & `PurchaseModel` + Purchase Entry Screen + Payable Ledger + ITC Capture
+- [x] **Phase 3:** `SupplierModel` & `PurchaseModel` + Configurable GST Modes + `PurchasesScreen` (Bills, Suppliers & Payables, ITC Register CSV) + Cash/Bank & GSTR-3B Link + `ERP, Purchase & GST Settings`
 - [ ] **Phase 4:** `RawMaterialModel`, `ProductBom`, `ProductionBatch` + Auto-Stock Deduction inside Order Create/Edit/Delete
-- [ ] **Phase 5:** `StaffModel`, `Attendance`, `PayrollRun` + Accounts Expense Link + Full GSTR-3B Offset & JSON/Excel Export
+- [ ] **Phase 5:** `StaffModel`, `Attendance`, `PayrollRun` + Accounts Expense Link + Full Balance Sheet & JSON/Excel Export

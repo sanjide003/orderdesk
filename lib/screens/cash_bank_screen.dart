@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import '../models/accounting_models.dart';
 import '../models/business_profile.dart';
 import '../models/order_model.dart';
+import '../models/purchase_models.dart';
 import '../services/accounting_service.dart';
 import '../services/app_strings.dart';
 import '../services/firestore_service.dart';
@@ -404,19 +405,28 @@ class _CashBankScreenState extends State<CashBankScreen> {
           stream: widget.service.watchLedgerEntries(),
           builder: (context, ledSnap) {
             final entries = ledSnap.data ?? [];
-            final summaries = AccountingService.buildAccountSummaries(
-              accounts: accounts,
-              orders: widget.orders,
-              entries: entries,
-            );
-            final totalBalance = summaries.fold<double>(
-                0, (sum, a) => sum + a.currentBalance);
-            final passbook = AccountingService.buildPassbookMovements(
-              account: activeAcc,
-              allAccounts: accounts,
-              orders: widget.orders,
-              entries: entries,
-            );
+            return StreamBuilder<List<PurchaseModel>>(
+              stream: widget.service.watchPurchases(),
+              builder: (context, purSnap) {
+                final purchases = purSnap.data ?? [];
+                final linkPurchases = widget.profile.autoLinkPurchaseToCashBank;
+                final summaries = AccountingService.buildAccountSummaries(
+                  accounts: accounts,
+                  orders: widget.orders,
+                  entries: entries,
+                  purchases: purchases,
+                  linkPurchasePayments: linkPurchases,
+                );
+                final totalBalance = summaries.fold<double>(
+                    0, (sum, a) => sum + a.currentBalance);
+                final passbook = AccountingService.buildPassbookMovements(
+                  account: activeAcc,
+                  allAccounts: accounts,
+                  orders: widget.orders,
+                  entries: entries,
+                  purchases: purchases,
+                  linkPurchasePayments: linkPurchases,
+                );
 
             final bodyContent = Center(
               child: ConstrainedBox(
@@ -533,7 +543,7 @@ class _CashBankScreenState extends State<CashBankScreen> {
                                           fontSize: 13.5),
                                     ),
                                     Text(
-                                      'Open: ${TemplateEngine.formatMoney(sum.account.openingBalance)} · Orders: +${TemplateEngine.formatMoney(sum.orderReceipts)} · Exp: -${TemplateEngine.formatMoney(sum.expenses)}',
+                                      'Open: ${TemplateEngine.formatMoney(sum.account.openingBalance)} · Orders: +${TemplateEngine.formatMoney(sum.orderReceipts)} · Purch/Exp: -${TemplateEngine.formatMoney(sum.expenses + sum.purchasePayments)}',
                                       style: TextStyle(
                                           fontSize: 11,
                                           color: Colors.grey.shade700),
@@ -683,6 +693,8 @@ class _CashBankScreenState extends State<CashBankScreen> {
                 foregroundColor: Colors.white,
               ),
               body: bodyContent,
+            );
+              },
             );
           },
         );

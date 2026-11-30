@@ -1877,11 +1877,12 @@ class PdfDocumentService {
     return pdf.save();
   }
 
-  /// Builds pure Black & White A4 Profit & Loss + GSTR-1 Sales & HSN Summary PDF.
+  /// Builds pure Black & White A4 Profit & Loss + GSTR-1 + GSTR-3B Summary PDF.
   static Future<Uint8List> buildPnlAndGstr1Pdf({
     required BusinessProfile profile,
     required PnlSummary pnl,
     required Gstr1Summary gstr1,
+    Gstr3bSummary? gstr3b,
     required String periodLabel,
   }) async {
     final fonts = await _loadFonts();
@@ -1987,6 +1988,12 @@ class PdfDocumentService {
                 _td(m(pnl.otherIncome), align: pw.TextAlign.right),
               ]),
               pw.TableRow(children: [
+                _td('Purchases (Raw Materials & Stock, Taxable)'),
+                _td('Purchase Bills', align: pw.TextAlign.center),
+                _td('-${m(pnl.purchasesTaxable)}',
+                    align: pw.TextAlign.right, bold: true),
+              ]),
+              pw.TableRow(children: [
                 _td('Total Operating Expenses'),
                 _td('${pnl.expenseByCategory.length} Categories',
                     align: pw.TextAlign.center),
@@ -1994,7 +2001,7 @@ class PdfDocumentService {
                     align: pw.TextAlign.right, bold: true),
               ]),
               pw.TableRow(children: [
-                _td('Estimated Net Surplus (Before COGS & Payroll)',
+                _td('Estimated Net Surplus (Before Payroll)',
                     bold: true),
                 _td('${pnl.promoOrdersCount} Promo Samples',
                     align: pw.TextAlign.center),
@@ -2151,6 +2158,72 @@ class PdfDocumentService {
                     _td(m(h.igst), align: pw.TextAlign.right),
                   ]),
                 ),
+              ],
+            ),
+          ],
+          if (gstr3b != null) ...[
+            pw.SizedBox(height: 14),
+            pw.Text(
+              '5. GSTR-3B NET GST LIABILITY & ITC SUMMARY',
+              style: pw.TextStyle(
+                fontSize: 10.5,
+                fontWeight: pw.FontWeight.bold,
+                color: _black,
+              ),
+            ),
+            pw.SizedBox(height: 6),
+            pw.Table(
+              border: pw.TableBorder.all(color: _black, width: 0.7),
+              children: [
+                pw.TableRow(children: [
+                  _th('Component', align: pw.TextAlign.left),
+                  _th('CGST', align: pw.TextAlign.right),
+                  _th('SGST', align: pw.TextAlign.right),
+                  _th('IGST', align: pw.TextAlign.right),
+                  _th('Total', align: pw.TextAlign.right),
+                ]),
+                pw.TableRow(children: [
+                  _td('Table 3.1 Output GST (Sales)'),
+                  _td(m(gstr3b.outputCgst), align: pw.TextAlign.right),
+                  _td(m(gstr3b.outputSgst), align: pw.TextAlign.right),
+                  _td(m(gstr3b.outputIgst), align: pw.TextAlign.right),
+                  _td(m(gstr3b.outputTotal),
+                      align: pw.TextAlign.right, bold: true),
+                ]),
+                pw.TableRow(children: [
+                  _td('Table 4 Purchase Input Tax Credit (ITC)'),
+                  _td(m(gstr3b.purchaseItcCgst), align: pw.TextAlign.right),
+                  _td(m(gstr3b.purchaseItcSgst), align: pw.TextAlign.right),
+                  _td(m(gstr3b.purchaseItcIgst), align: pw.TextAlign.right),
+                  _td('-${m(gstr3b.purchaseItcTotal)}',
+                      align: pw.TextAlign.right),
+                ]),
+                pw.TableRow(children: [
+                  _td('Expense GST Input'),
+                  _td('-', align: pw.TextAlign.right),
+                  _td('-', align: pw.TextAlign.right),
+                  _td('-', align: pw.TextAlign.right),
+                  _td('-${m(gstr3b.expenseGstInput)}',
+                      align: pw.TextAlign.right),
+                ]),
+                pw.TableRow(children: [
+                  _td(
+                    gstr3b.itcCarryForward > 0
+                        ? 'Net ITC Credit Carry Forward'
+                        : 'Net GST Payable (Cash Ledger)',
+                    bold: true,
+                  ),
+                  _td('-', align: pw.TextAlign.right),
+                  _td('-', align: pw.TextAlign.right),
+                  _td('-', align: pw.TextAlign.right),
+                  _td(
+                    m(gstr3b.itcCarryForward > 0
+                        ? gstr3b.itcCarryForward
+                        : gstr3b.netTaxPayable),
+                    align: pw.TextAlign.right,
+                    bold: true,
+                  ),
+                ]),
               ],
             ),
           ],

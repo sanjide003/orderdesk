@@ -26,6 +26,7 @@ import 'message_history_screen.dart';
 import 'new_order_screen.dart';
 import 'orders_screen.dart';
 import 'products_screen.dart';
+import 'purchases_screen.dart';
 import 'settings_screen.dart';
 import 'templates_screen.dart';
 
@@ -420,6 +421,23 @@ class _HomeShellState extends State<HomeShell> {
                                     );
                                   }
 
+                                  void openPurchases() {
+                                    if (isDesktop) {
+                                      selectTab(15);
+                                      return;
+                                    }
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => PurchasesScreen(
+                                          service: _service,
+                                          profile: profile,
+                                          s: s,
+                                        ),
+                                      ),
+                                    );
+                                  }
+
                                   final allPages = [
                                     DashboardScreen(
                                       profile: profile,
@@ -437,6 +455,7 @@ class _HomeShellState extends State<HomeShell> {
                                       onOpenCashBank: openCashBank,
                                       onOpenGstReports: openGstReports,
                                       onOpenErpPlan: openErpPlan,
+                                      onOpenPurchases: openPurchases,
                                     ),
                                     TemplatesScreen(
                                       service: _service,
@@ -573,6 +592,12 @@ class _HomeShellState extends State<HomeShell> {
                                       s: s,
                                       embedded: true,
                                     ),
+                                    PurchasesScreen(
+                                      service: _service,
+                                      profile: profile,
+                                      s: s,
+                                      embedded: true,
+                                    ),
                                   ];
 
                                   final navItems = [
@@ -633,6 +658,12 @@ class _HomeShellState extends State<HomeShell> {
                                       icon: Icons.history_outlined,
                                       selectedIcon: Icons.history_rounded,
                                       label: s.t('tile_message_logs'),
+                                    ),
+                                    _SidebarItem(
+                                      index: 15,
+                                      icon: Icons.shopping_bag_outlined,
+                                      selectedIcon: Icons.shopping_bag_rounded,
+                                      label: s.t('tile_purchases'),
                                     ),
                                     _SidebarItem(
                                       index: 11,

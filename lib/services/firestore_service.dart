@@ -7,6 +7,7 @@ import '../models/delivery_rules.dart';
 import '../models/message_log_model.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
+import '../models/purchase_models.dart';
 import '../models/template_model.dart';
 import 'excel_import_service.dart';
 import 'lakfa_seed_data.dart';
@@ -608,6 +609,86 @@ class FirestoreService {
 
   Future<void> softDeleteLedgerEntry(String id) {
     return _db.collection('ledger_entries').doc(id).set(
+          {'isDeleted': true, 'deletedAt': Timestamp.fromDate(DateTime.now())},
+          SetOptions(merge: true),
+        );
+  }
+
+  // -------------------- Phase 3: Suppliers & Purchase Bills --------------------
+
+  Stream<List<SupplierModel>> watchSuppliers() {
+    return _db.collection('suppliers').snapshots().map((snap) {
+      final list = snap.docs
+          .map((d) => SupplierModel.fromMap(d.id, d.data()))
+          .where((s) => !s.isDeleted)
+          .toList();
+      list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      return list;
+    });
+  }
+
+  Future<String> saveSupplier(SupplierModel supplier) async {
+    final doc = supplier.id.isEmpty
+        ? _db.collection('suppliers').doc()
+        : _db.collection('suppliers').doc(supplier.id);
+    await doc.set(supplier.copyWith(id: doc.id).toMap(), SetOptions(merge: true));
+    return doc.id;
+  }
+
+  Future<void> softDeleteSupplier(String id) {
+    return _db.collection('suppliers').doc(id).set(
+          {'isDeleted': true, 'deletedAt': Timestamp.fromDate(DateTime.now())},
+          SetOptions(merge: true),
+        );
+  }
+
+  Stream<List<PurchaseModel>> watchPurchases() {
+    return _db
+        .collection('purchases')
+        .orderBy('billDate', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs
+            .map((d) => PurchaseModel.fromMap(d.id, d.data()))
+            .where((p) => !p.isDeleted)
+            .toList());
+  }
+
+  Future<String> savePurchase(PurchaseModel purchase) async {
+    await ensureDefaultCashAccountsSeeded();
+    final doc = purchase.id.isEmpty
+        ? _db.collection('purchases').doc()
+        : _db.collection('purchases').doc(purchase.id);
+    await doc.set(purchase.copyWith(id: doc.id).toMap(), SetOptions(merge: true));
+    return doc.id;
+  }
+
+  Future<void> recordPurchasePayment({
+    required PurchaseModel purchase,
+    required PurchasePayment payment,
+  }) async {
+    await ensureDefaultCashAccountsSeeded();
+    final updatedPayments = [...purchase.payments, payment];
+    final nextPaid = ((purchase.paidAmount + payment.amount) * 100)
+            .roundToDouble() /
+        100.0;
+    final clampedPaid = nextPaid.clamp(0.0, purchase.grandTotal);
+    final nextStatus = (purchase.grandTotal - clampedPaid) <= 0.01
+        ? 'Paid'
+        : (clampedPaid > 0 ? 'Partial' : 'Unpaid');
+    await _db.collection('purchases').doc(purchase.id).set(
+          {
+            'paidAmount': clampedPaid,
+            'paymentStatus': nextStatus,
+            'accountId': payment.accountId,
+            'paymentMode': payment.paymentMode,
+            'payments': updatedPayments.map((e) => e.toMap()).toList(),
+          },
+          SetOptions(merge: true),
+        );
+  }
+
+  Future<void> softDeletePurchase(String id) {
+    return _db.collection('purchases').doc(id).set(
           {'isDeleted': true, 'deletedAt': Timestamp.fromDate(DateTime.now())},
           SetOptions(merge: true),
         );
