@@ -11,8 +11,8 @@
 | **Phase 1** | Workspace Roadmap & Coming Soon Preview Tiles | ✅ **Completed** |
 | **Phase 2** | Income & Expense Ledger, Cash & Bank Accounts, Live P&L & GSTR-1 Sales | ✅ **Completed** |
 | **Phase 3** | Suppliers, Purchase Bills, Accounts Payable, GST ITC & ERP Settings | ✅ **Completed** |
-| **Phase 4** | Raw Materials, BOM Recipes, Batch Production & Auto-Stock Deduction | ✅ **Completed (Live Now)** |
-| **Phase 5** | Staff Attendance, Advances, Payroll & Complete GSTR-3B / Balance Sheet | ⏳ **Next Step** |
+| **Phase 4** | Raw Materials, BOM Recipes, Batch Production & Auto-Stock Deduction | ✅ **Completed** |
+| **Phase 5** | Staff Management, Advances, Monthly Payroll (No Attendance) & Balance Sheet / GSTR-1 JSON | ✅ **Completed (Live Now)** |
 
 ---
 
@@ -98,21 +98,23 @@
 
 ---
 
-### Phase 5: Staff Attendance, Advances, Payroll & Complete Regular GST Filing ⏳ (Next Step)
-എന്തുകൊണ്ട് അവസാനം? കമ്പനിയുടെ മുഴുവൻ സ്റ്റാഫ് ശമ്പളവും (Payroll) + സെയിൽസ് Output GST (Phase 2) + പർച്ചേസ് Input ITC (Phase 3) + നിർമ്മാണ ചെലവ് COGS (Phase 4) എന്നിവയും ഒത്തുചേരുന്നതോടെ സമ്പൂർണ്ണ **Profit & Loss**, **Balance Sheet**, **GSTR-3B Net Tax Filing Pack** എന്നിവ 100% കൃത്യതയോടെ ലഭിക്കും.
+### Phase 5: Staff Management, Advances, Monthly Payroll & Balance Sheet / GSTR-1 JSON ✅ (Completed — Live Now)
+എന്തുകൊണ്ട് അവസാനം? കമ്പനിയുടെ മുഴുവൻ സ്റ്റാഫ് ശമ്പളവും (Payroll) + സെയിൽസ് Output GST (Phase 2) + പർച്ചേസ് Input ITC (Phase 3) + നിർമ്മാണ ചെലവ് COGS (Phase 4) എന്നിവയും ഒത്തുചേരുന്നതോടെ സമ്പൂർണ്ണ **Profit & Loss**, **Balance Sheet**, **GSTR-1 JSON**, **GSTR-3B Net Tax Filing Pack** എന്നിവ 100% കൃത്യതയോടെ ലഭിക്കും. *(ഉപയോക്താവിന്റെ നിർദ്ദേശപ്രകാരം ദൈനംദിന ഹാജർ ഒഴിവാക്കി ഫിക്സ്ഡ് പ്രതിമാസ ശമ്പള + ഓവർടൈം/ബോണസ്/കിഴിവ് രീതിയാണ് നടപ്പിലാക്കിയത്.)*
 
-#### 5.1 Staff & Payroll Collections
-- **`staff`**: `id`, `name`, `phone`, `role`, `salaryType` (`monthly` | `daily`), `baseSalary`, `joiningDate`, `upiOrBank`, `active`
-- **`attendance`**: `id` (`YYYY-MM-DD_staffId`), `date`, `staffId`, `status` (`present` | `half_day` | `absent` | `paid_leave`), `overtimeHours`, `overtimePay`
-- **`staff_advances`**: `id`, `staffId`, `date`, `amount`, `type` (`given` | `recovered`), `accountId`, `notes`
-- **`payroll_runs`**: `id` (`YYYY-MM_staffId`), `monthKey`, `staffId`, `presentDays`, `halfDays`, `payableDays`, `grossSalary`, `overtimePay`, `advanceDeducted`, `netPayable`, `status` (`draft` | `paid`), `paidAt`, `accountId`
+#### 5.1 നടപ്പിലാക്കിയ സ്റ്റാഫ് & പേറോൾ മോഡ്യൂളുകൾ (`StaffPayrollScreen`)
+- **`staff` (`StaffModel`):** `id`, `name`, `phone`, `role`, `baseSalary` (Monthly Fixed Salary), `joiningDate`, `upiOrBank`, `active`, `notes`.
+- **`staff_advances` (`StaffAdvanceModel`):** `id`, `staffId`, `staffName`, `date`, `amount`, `type` (`given` | `recovered`), `linkToAccounts` (ഓരോ എൻട്രിയിലും ഓൺ/ഓഫ് ചെയ്യാം), `accountId`, `paymentMode`, `notes`.
+- **`payroll_runs` (`PayrollRunModel`):** `id` (`YYYY-MM_staffId`), `monthKey`, `staffId`, `baseSalary`, `overtimeBonus`, `deductions` (Leave cuts/other), `advanceDeducted`, `netPayable` (`baseSalary + overtimeBonus - deductions - advanceDeducted`), `status` (`draft` | `paid`), `paidAt`, `linkToAccounts`, `accountId`, `paymentMode`.
+- **ഫ്ലെക്സിബിൾ അക്കൗണ്ട്സ് ലിങ്കിംഗ് & സെറ്റിംഗ്സ് (`Settings` + Per-entry Override):**
+  - `ERP Settings`-ൽ `autoLinkPayrollToCashBank`, `defaultPayrollAccountId`, `defaultPayrollPaymentMode` എന്നിവ ക്രമീകരിക്കാം. ഓരോ അഡ്വാൻസിലും മാസശമ്പളത്തിലും അത് ആവശ്യാനുസരണം ഓൺ/ഓഫ് ചെയ്യാനും സാധിക്കും.
+  - ശമ്പളം `Paid` ആക്കുമ്പോൾ (`linkToAccounts: true`), `netPayable` ക്യാഷ്/ബാങ്ക് ബാലൻസിൽ നിന്ന് കുറയുകയും `earnedSalary` (`baseSalary + overtimeBonus - deductions`) P&L-ലെ `Staff Salaries & Payroll` ചെലവിൽ രേഖപ്പെടുത്തുകയും ചെയ്യും (അഡ്വാൻസ് തുക ഇരട്ടിക്കാതെ).
+- **Salary Payslip A4 PDF & WhatsApp:** ഓരോ സ്റ്റാഫിനും B&W A4 **Salary Payslip PDF** ഡൗൺലോഡ് ചെയ്യാനും വാട്സാപ്പിൽ അയക്കാനും സൗകര്യം.
 
-#### 5.2 Complete GST Filing & Financial Statements
-- **GSTR-3B Monthly Computation:**
-  - Table 3.1: Outward Taxable Supplies & Output Tax (`CGST`, `SGST`, `IGST`)
-  - Table 4: Eligible Input Tax Credit (`ITC` from Phase 3 Purchases & GST Expenses)
-  - Net Tax Payable = `Output GST - Eligible ITC` (IGST/CGST/SGST set-off rules പ്രകാരം)
-- **Exports:** GSTR-1 JSON, HSN Summary CSV, GSTR-3B Worksheet PDF, Profit & Loss A4 PDF, Balance Sheet Summary PDF, Salary Payslip PDF (WhatsApp-ൽ ഷെയർ ചെയ്യാം).
+#### 5.2 Complete GST Filing & Financial Statements (`GstReportsScreen`)
+- **Balance Sheet ടാബ് & A4 PDF സെക്ഷൻ:**
+  - **Assets:** Cash & Bank Balances, Customer Receivables Due, Raw & Finished Stock Valuation, Staff Advances Recoverable, Excess GST ITC Credit.
+  - **Liabilities & Equity:** Supplier Payables Due, Unpaid Staff Payroll, Net GST Payable, Owner Equity / Net Worth (`Total Assets - Total Liabilities`).
+- **Portal-Compatible GSTR-1 JSON Export:** GSTN പോർട്ടലുമായി യോജിക്കുന്ന `b2b`, `b2cs`, `hsn.data`, `doc_issue` ഘടനയിലുള്ള JSON ഫയൽ ഒറ്റ ക്ലിക്കിൽ കോപ്പി ചെയ്യാനും ഷെയർ ചെയ്യാനും സാധിക്കും.
 
 ---
 
@@ -121,4 +123,4 @@
 - [x] **Phase 2:** `CashAccount` & `LedgerEntry` models + `AccountingService` + `GstReportService` + `IncomeExpenseScreen` + `CashBankScreen` + `GstReportsScreen` + In-App `.md` Plan Viewer
 - [x] **Phase 3:** `SupplierModel` & `PurchaseModel` + Configurable GST Modes + `PurchasesScreen` (Bills, Suppliers & Payables, ITC Register CSV) + Cash/Bank & GSTR-3B Link + `ERP, Purchase & GST Settings`
 - [x] **Phase 4:** `RawMaterialModel`, `ProductBomModel`, `ProductionBatchModel`, `StockMovementModel` + `RawMaterialsScreen`, `ProductionScreen`, `StockLedgerScreen` + Purchase-to-Raw-Stock & Auto-Stock Deduction inside Order Create/Edit/Delete/Restore
-- [ ] **Phase 5:** `StaffModel`, `Attendance`, `PayrollRun` + Accounts Expense Link + Full Balance Sheet & JSON/Excel Export
+- [x] **Phase 5:** `StaffModel`, `StaffAdvanceModel`, `PayrollRunModel` + `StaffPayrollScreen` + Salary Payslip PDF + Flexible Cash/Bank & P&L Link + Live Balance Sheet Tab/PDF + GSTR-1 JSON Export

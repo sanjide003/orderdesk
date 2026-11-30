@@ -70,6 +70,11 @@ class BusinessProfile {
   final bool autoDeductStockOnOrderConfirm;
   final bool blockInsufficientStock;
 
+  // Staff & Payroll Configuration (Phase 5)
+  final bool autoLinkPayrollToCashBank;
+  final String defaultPayrollAccountId;
+  final String defaultPayrollPaymentMode;
+
   const BusinessProfile({
     required this.brandName,
     this.legalName = '',
@@ -102,6 +107,9 @@ class BusinessProfile {
     this.autoUpdateRawStockFromPurchases = true,
     this.autoDeductStockOnOrderConfirm = true,
     this.blockInsufficientStock = false,
+    this.autoLinkPayrollToCashBank = true,
+    this.defaultPayrollAccountId = 'acc_bank',
+    this.defaultPayrollPaymentMode = 'Bank Transfer',
   });
 
   factory BusinessProfile.fromMap(Map<String, dynamic> map) {
@@ -152,6 +160,12 @@ class BusinessProfile {
           (map['autoDeductStockOnOrderConfirm'] ?? true) as bool,
       blockInsufficientStock:
           (map['blockInsufficientStock'] ?? false) as bool,
+      autoLinkPayrollToCashBank:
+          (map['autoLinkPayrollToCashBank'] ?? true) as bool,
+      defaultPayrollAccountId:
+          (map['defaultPayrollAccountId'] ?? 'acc_bank') as String,
+      defaultPayrollPaymentMode:
+          (map['defaultPayrollPaymentMode'] ?? 'Bank Transfer') as String,
     );
   }
 
@@ -187,6 +201,9 @@ class BusinessProfile {
         'autoUpdateRawStockFromPurchases': autoUpdateRawStockFromPurchases,
         'autoDeductStockOnOrderConfirm': autoDeductStockOnOrderConfirm,
         'blockInsufficientStock': blockInsufficientStock,
+        'autoLinkPayrollToCashBank': autoLinkPayrollToCashBank,
+        'defaultPayrollAccountId': defaultPayrollAccountId,
+        'defaultPayrollPaymentMode': defaultPayrollPaymentMode,
       };
 
   BusinessProfile copyWith({
@@ -221,6 +238,9 @@ class BusinessProfile {
     bool? autoUpdateRawStockFromPurchases,
     bool? autoDeductStockOnOrderConfirm,
     bool? blockInsufficientStock,
+    bool? autoLinkPayrollToCashBank,
+    String? defaultPayrollAccountId,
+    String? defaultPayrollPaymentMode,
   }) {
     return BusinessProfile(
       brandName: brandName ?? this.brandName,
@@ -263,6 +283,12 @@ class BusinessProfile {
           autoDeductStockOnOrderConfirm ?? this.autoDeductStockOnOrderConfirm,
       blockInsufficientStock:
           blockInsufficientStock ?? this.blockInsufficientStock,
+      autoLinkPayrollToCashBank:
+          autoLinkPayrollToCashBank ?? this.autoLinkPayrollToCashBank,
+      defaultPayrollAccountId:
+          defaultPayrollAccountId ?? this.defaultPayrollAccountId,
+      defaultPayrollPaymentMode:
+          defaultPayrollPaymentMode ?? this.defaultPayrollPaymentMode,
     );
   }
 }

@@ -73,6 +73,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late bool _autoDeductStockOnOrderConfirm;
   late bool _blockInsufficientStock;
 
+  // Staff & Payroll settings (Phase 5)
+  late bool _autoLinkPayrollToCashBank;
+  late String _defaultPayrollAccountId;
+  late String _defaultPayrollPaymentMode;
+
   static const List<int> _presetColors = [
     0xFF0F766E,
     0xFF1D4ED8,
@@ -151,6 +156,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _autoUpdateRawStockFromPurchases = profile.autoUpdateRawStockFromPurchases;
     _autoDeductStockOnOrderConfirm = profile.autoDeductStockOnOrderConfirm;
     _blockInsufficientStock = profile.blockInsufficientStock;
+    _autoLinkPayrollToCashBank = profile.autoLinkPayrollToCashBank;
+    _defaultPayrollAccountId = profile.defaultPayrollAccountId;
+    _defaultPayrollPaymentMode = profile.defaultPayrollPaymentMode;
   }
 
   @override
@@ -350,6 +358,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           autoUpdateRawStockFromPurchases: _autoUpdateRawStockFromPurchases,
           autoDeductStockOnOrderConfirm: _autoDeductStockOnOrderConfirm,
           blockInsufficientStock: _blockInsufficientStock,
+          autoLinkPayrollToCashBank: _autoLinkPayrollToCashBank,
+          defaultPayrollAccountId: _defaultPayrollAccountId,
+          defaultPayrollPaymentMode: _defaultPayrollPaymentMode,
         ),
       );
       await widget.service.saveDeliveryRules(
@@ -1045,7 +1056,86 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   onChanged: (v) => setState(
                                       () => _blockInsufficientStock = v),
                                 ),
-                                const SizedBox(height: 8),
+                                const Divider(height: 16),
+                                _sectionSubhead(s.t('erp_payroll_settings_sub')),
+                                SwitchListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  dense: true,
+                                  title: Text(
+                                    s.t('auto_link_payroll_cash'),
+                                    style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600),
+                                  ),
+                                  subtitle: Text(
+                                    s.t('auto_link_payroll_cash_sub'),
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                  value: _autoLinkPayrollToCashBank,
+                                  onChanged: (v) => setState(
+                                      () => _autoLinkPayrollToCashBank = v),
+                                ),
+                                const SizedBox(height: 6),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: DropdownButtonFormField<String>(
+                                        initialValue: accounts.any((a) =>
+                                                a.id ==
+                                                _defaultPayrollAccountId)
+                                            ? _defaultPayrollAccountId
+                                            : accounts.first.id,
+                                        isDense: true,
+                                        decoration: InputDecoration(
+                                          labelText:
+                                              s.t('default_payroll_account'),
+                                          border: OutlineInputBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(10)),
+                                        ),
+                                        items: accounts
+                                            .map((a) => DropdownMenuItem(
+                                                value: a.id,
+                                                child: Text(a.name)))
+                                            .toList(),
+                                        onChanged: (v) {
+                                          if (v != null) {
+                                            setState(() =>
+                                                _defaultPayrollAccountId = v);
+                                          }
+                                        },
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: DropdownButtonFormField<String>(
+                                        initialValue: payModes.contains(
+                                                _defaultPayrollPaymentMode)
+                                            ? _defaultPayrollPaymentMode
+                                            : payModes.first,
+                                        isDense: true,
+                                        decoration: InputDecoration(
+                                          labelText:
+                                              s.t('default_payroll_mode'),
+                                          border: OutlineInputBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(10)),
+                                        ),
+                                        items: payModes
+                                            .map((m) => DropdownMenuItem(
+                                                value: m, child: Text(m)))
+                                            .toList(),
+                                        onChanged: (v) {
+                                          if (v != null) {
+                                            setState(() =>
+                                                _defaultPayrollPaymentMode = v);
+                                          }
+                                        },
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
                                 SizedBox(
                                   width: double.infinity,
                                   child: FilledButton.icon(

@@ -12,6 +12,7 @@ file:///app/applet/lib/models/message_log_model.dart
 file:///app/applet/lib/models/order_model.dart
 file:///app/applet/lib/models/product_model.dart
 file:///app/applet/lib/models/purchase_models.dart
+file:///app/applet/lib/models/staff_models.dart
 file:///app/applet/lib/models/template_model.dart
 file:///app/applet/lib/screens/bills_screen.dart
 file:///app/applet/lib/screens/bin_screen.dart
@@ -32,6 +33,7 @@ file:///app/applet/lib/screens/products_screen.dart
 file:///app/applet/lib/screens/purchases_screen.dart
 file:///app/applet/lib/screens/raw_materials_screen.dart
 file:///app/applet/lib/screens/settings_screen.dart
+file:///app/applet/lib/screens/staff_payroll_screen.dart
 file:///app/applet/lib/screens/stock_ledger_screen.dart
 file:///app/applet/lib/screens/templates_screen.dart
 file:///app/applet/lib/services/accounting_service.dart

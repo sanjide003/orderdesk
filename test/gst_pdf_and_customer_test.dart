@@ -7,6 +7,7 @@ import 'package:orderdesk/models/manufacturing_models.dart';
 import 'package:orderdesk/models/order_model.dart';
 import 'package:orderdesk/models/product_model.dart';
 import 'package:orderdesk/models/purchase_models.dart';
+import 'package:orderdesk/models/staff_models.dart';
 import 'package:orderdesk/services/accounting_service.dart';
 import 'package:orderdesk/services/delivery_calculator.dart';
 import 'package:orderdesk/services/inventory_service.dart';
@@ -1258,6 +1259,286 @@ void main() {
       );
       expect(pdfBytes.length, greaterThan(500));
       expect(ascii.decode(pdfBytes.take(5).toList()), '%PDF-');
+    });
+  });
+
+  group('Phase 5 Staff, Advances, Monthly Payroll, Balance Sheet & GSTR-1 JSON', () {
+    test('computes staff advance balance, payroll net payable, cash/bank & P&L linking, and honors linkToAccounts=false', () {
+      final staff = [
+        StaffModel(
+          id: 'st_1',
+          name: 'Kiran Kumar',
+          phone: '9847011111',
+          role: 'Production Staff',
+          baseSalary: 15000,
+          joiningDate: DateTime(2026, 1, 1),
+          createdAt: DateTime(2026, 1, 1),
+        ),
+        StaffModel(
+          id: 'st_2',
+          name: 'Meera Nair',
+          role: 'Packing & Dispatch',
+          baseSalary: 12000,
+          joiningDate: DateTime(2026, 2, 1),
+          createdAt: DateTime(2026, 2, 1),
+        ),
+      ];
+
+      final advances = [
+        StaffAdvanceModel(
+          id: 'adv_1',
+          staffId: 'st_1',
+          staffName: 'Kiran Kumar',
+          date: DateTime(2026, 11, 10),
+          amount: 3000,
+          type: 'given',
+          linkToAccounts: true,
+          accountId: 'acc_cash',
+          paymentMode: 'Cash',
+          createdAt: DateTime(2026, 11, 10),
+        ),
+        StaffAdvanceModel(
+          id: 'adv_2',
+          staffId: 'st_2',
+          staffName: 'Meera Nair',
+          date: DateTime(2026, 11, 12),
+          amount: 1000,
+          type: 'given',
+          linkToAccounts: false, // Must not affect cash/bank
+          accountId: 'acc_cash',
+          createdAt: DateTime(2026, 11, 12),
+        ),
+      ];
+
+      final payrollRuns = [
+        PayrollRunModel(
+          id: PayrollRunModel.buildDocId('2026-11', 'st_1'),
+          monthKey: '2026-11',
+          staffId: 'st_1',
+          staffName: 'Kiran Kumar',
+          staffRole: 'Production Staff',
+          baseSalary: 15000,
+          overtimeBonus: 1000,
+          deductions: 500,
+          advanceDeducted: 2000,
+          netPayable: PayrollRunModel.computeNetPayable(
+            baseSalary: 15000,
+            overtimeBonus: 1000,
+            deductions: 500,
+            advanceDeducted: 2000,
+          ),
+          status: 'paid',
+          paidAt: DateTime(2026, 11, 30),
+          linkToAccounts: true,
+          accountId: 'acc_bank',
+          paymentMode: 'Bank Transfer',
+          createdAt: DateTime(2026, 11, 30),
+        ),
+        PayrollRunModel(
+          id: PayrollRunModel.buildDocId('2026-11', 'st_2'),
+          monthKey: '2026-11',
+          staffId: 'st_2',
+          staffName: 'Meera Nair',
+          staffRole: 'Packing & Dispatch',
+          baseSalary: 12000,
+          overtimeBonus: 0,
+          deductions: 0,
+          advanceDeducted: 0,
+          netPayable: 12000,
+          status: 'draft', // Unpaid -> balance sheet liability, not cash or P&L yet
+          linkToAccounts: true,
+          accountId: 'acc_bank',
+          createdAt: DateTime(2026, 11, 30),
+        ),
+      ];
+
+      // Kiran net payable: 15000 + 1000 - 500 - 2000 = 13500; earned = 15500
+      expect(payrollRuns.first.netPayable, 13500.0);
+      expect(payrollRuns.first.earnedSalary, 15500.0);
+
+      final staffSums = AccountingService.buildStaffSummaries(
+        staff: staff,
+        advances: advances,
+        payrollRuns: payrollRuns,
+      );
+      expect(staffSums[0].pendingAdvanceBalance, 1000.0); // 3000 - 2000
+      expect(staffSums[0].totalSalaryPaid, 15500.0);
+      expect(staffSums[1].pendingAdvanceBalance, 1000.0);
+
+      final accounts = CashAccount.defaultAccounts()
+          .map((a) => a.id == 'acc_cash'
+              ? a.copyWith(openingBalance: 10000)
+              : (a.id == 'acc_bank' ? a.copyWith(openingBalance: 50000) : a))
+          .toList();
+
+      final accSums = AccountingService.buildAccountSummaries(
+        accounts: accounts,
+        orders: const [],
+        entries: const [],
+        staffAdvances: advances,
+        payrollRuns: payrollRuns,
+      );
+      final byId = {for (final a in accSums) a.account.id: a};
+      // Cash: 10000 - 3000 (adv_2 unlinked is ignored) = 7000
+      expect(byId['acc_cash']!.currentBalance, 7000.0);
+      // Bank: 50000 - 13500 (draft run ignored) = 36500
+      expect(byId['acc_bank']!.currentBalance, 36500.0);
+
+      final pnl = AccountingService.buildPnlSummary(
+        orders: const [],
+        entries: const [],
+        payrollRuns: payrollRuns,
+      );
+      expect(pnl.staffPayrollExpense, 15500.0);
+      expect(pnl.estimatedNetProfit, -15500.0);
+    });
+
+    test('builds Balance Sheet, portal GSTR-1 JSON, and A4 PDFs (Payslip + Balance Sheet)', () async {
+      final accounts = CashAccount.defaultAccounts()
+          .map((a) => a.id == 'acc_bank'
+              ? a.copyWith(openingBalance: 25000)
+              : a)
+          .toList();
+      final staff = [
+        StaffModel(
+          id: 'st_1',
+          name: 'Kiran Kumar',
+          phone: '9847011111',
+          role: 'Production Staff',
+          baseSalary: 15000,
+          joiningDate: DateTime(2026, 1, 1),
+          createdAt: DateTime(2026, 1, 1),
+        ),
+      ];
+      final advances = [
+        StaffAdvanceModel(
+          id: 'adv_1',
+          staffId: 'st_1',
+          staffName: 'Kiran Kumar',
+          date: DateTime(2026, 11, 10),
+          amount: 2000,
+          type: 'given',
+          linkToAccounts: true,
+          accountId: 'acc_bank',
+          createdAt: DateTime(2026, 11, 10),
+        ),
+      ];
+      final run = PayrollRunModel(
+        id: '2026-11_st_1',
+        monthKey: '2026-11',
+        staffId: 'st_1',
+        staffName: 'Kiran Kumar',
+        staffRole: 'Production Staff',
+        baseSalary: 15000,
+        overtimeBonus: 500,
+        deductions: 0,
+        advanceDeducted: 1000,
+        netPayable: 14500,
+        status: 'draft',
+        linkToAccounts: true,
+        accountId: 'acc_bank',
+        createdAt: DateTime(2026, 11, 30),
+      );
+      final orders = [
+        OrderModel(
+          id: 'ord_bs1',
+          invoiceNumber: 'INV-261130-99',
+          customerName: 'Metro Mart',
+          customerGstin: '33AABCU9603R1ZM',
+          phone: '9840000001',
+          address: 'Chennai',
+          placeOfSupply: 'Tamil Nadu',
+          isInterState: true,
+          paymentStatus: 'Pending',
+          paymentMode: 'Bank Transfer',
+          items: const [
+            OrderItem(
+              productId: 'p_excl',
+              productName: 'Gift Box',
+              packLabel: '1kg',
+              unitPrice: 1000,
+              packDeliveryCharge: 0,
+              quantity: 1,
+              hsnCode: '2008',
+              gstPercent: 12,
+              gstInclusive: false,
+              taxableAmount: 1000,
+              taxAmount: 120,
+            ),
+          ],
+          subtotal: 1000,
+          taxableSubtotal: 1000,
+          totalTax: 120,
+          deliveryCharge: 0,
+          totalAmount: 1120,
+          createdAt: DateTime(2026, 11, 30),
+        ),
+      ];
+
+      final bs = AccountingService.buildBalanceSheetSummary(
+        accounts: accounts,
+        orders: orders,
+        entries: const [],
+        suppliers: const [],
+        purchases: const [],
+        products: testProducts,
+        rawMaterials: const [],
+        stockMovements: const [],
+        staff: staff,
+        staffAdvances: advances,
+        payrollRuns: [run],
+        profile: testProfile,
+      );
+
+      // Bank 25000 - 2000 adv = 23000 cash; receivables = 1120; adv recoverable = 1000 (2000 - 1000 deducted)
+      expect(bs.cashAndBankTotal, 23000.0);
+      expect(bs.customerReceivables, 1120.0);
+      expect(bs.staffAdvancesReceivable, 1000.0);
+      expect(bs.totalAssets, 25120.0);
+      // Liabilities: 14500 unpaid payroll + 120 GST payable = 14620
+      expect(bs.unpaidPayrollLiability, 14500.0);
+      expect(bs.gstPayableLiability, 120.0);
+      expect(bs.totalLiabilities, 14620.0);
+      expect(bs.netEquitySurplus, 10500.0);
+
+      final gstr1 = AccountingService.buildGstr1Summary(
+        orders: orders,
+        products: testProducts,
+        profile: testProfile,
+      );
+      final jsonStr = AccountingService.buildGstr1Json(
+        summary: gstr1,
+        profile: testProfile,
+        fp: '112026',
+      );
+      final decoded = jsonDecode(jsonStr) as Map<String, dynamic>;
+      expect(decoded['gstin'], '32AABCU9603R1ZM');
+      expect(decoded['fp'], '112026');
+      expect((decoded['b2b'] as List).length, 1);
+      expect(((decoded['hsn'] as Map)['data'] as List).length, 1);
+
+      final payslipBytes = await PdfDocumentService.buildSalaryPayslipPdf(
+        profile: testProfile,
+        run: run,
+        staff: staff.first,
+      );
+      expect(payslipBytes.length, greaterThan(500));
+      expect(ascii.decode(payslipBytes.take(5).toList()), '%PDF-');
+
+      final pnl = AccountingService.buildPnlSummary(
+        orders: orders,
+        entries: const [],
+        payrollRuns: [run],
+      );
+      final reportPdfBytes = await PdfDocumentService.buildPnlAndGstr1Pdf(
+        profile: testProfile,
+        pnl: pnl,
+        gstr1: gstr1,
+        balanceSheet: bs,
+        periodLabel: 'Nov 2026',
+      );
+      expect(reportPdfBytes.length, greaterThan(500));
+      expect(ascii.decode(reportPdfBytes.take(5).toList()), '%PDF-');
     });
   });
 }

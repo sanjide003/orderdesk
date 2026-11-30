@@ -30,6 +30,7 @@ import 'products_screen.dart';
 import 'purchases_screen.dart';
 import 'raw_materials_screen.dart';
 import 'settings_screen.dart';
+import 'staff_payroll_screen.dart';
 import 'stock_ledger_screen.dart';
 import 'templates_screen.dart';
 
@@ -495,6 +496,23 @@ class _HomeShellState extends State<HomeShell> {
                                     );
                                   }
 
+                                  void openStaffPayroll() {
+                                    if (isDesktop) {
+                                      selectTab(19);
+                                      return;
+                                    }
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => StaffPayrollScreen(
+                                          service: _service,
+                                          profile: profile,
+                                          s: s,
+                                        ),
+                                      ),
+                                    );
+                                  }
+
                                   final allPages = [
                                     DashboardScreen(
                                       profile: profile,
@@ -516,6 +534,7 @@ class _HomeShellState extends State<HomeShell> {
                                       onOpenRawMaterials: openRawMaterials,
                                       onOpenProduction: openProduction,
                                       onOpenStockLedger: openStockLedger,
+                                      onOpenStaffPayroll: openStaffPayroll,
                                     ),
                                     TemplatesScreen(
                                       service: _service,
@@ -679,6 +698,12 @@ class _HomeShellState extends State<HomeShell> {
                                       s: s,
                                       embedded: true,
                                     ),
+                                    StaffPayrollScreen(
+                                      service: _service,
+                                      profile: profile,
+                                      s: s,
+                                      embedded: true,
+                                    ),
                                   ];
 
                                   final navItems = [
@@ -776,6 +801,12 @@ class _HomeShellState extends State<HomeShell> {
                                       icon: Icons.account_balance_outlined,
                                       selectedIcon: Icons.account_balance_rounded,
                                       label: s.t('tile_cash_bank'),
+                                    ),
+                                    _SidebarItem(
+                                      index: 19,
+                                      icon: Icons.badge_outlined,
+                                      selectedIcon: Icons.badge_rounded,
+                                      label: s.t('tile_staff_payroll'),
                                     ),
                                     _SidebarItem(
                                       index: 13,

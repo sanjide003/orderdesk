@@ -7,6 +7,7 @@ import '../models/manufacturing_models.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
 import '../models/purchase_models.dart';
+import '../models/staff_models.dart';
 import '../services/accounting_service.dart';
 import '../services/app_strings.dart';
 import '../services/firestore_service.dart';
@@ -45,7 +46,7 @@ class _GstReportsScreenState extends State<GstReportsScreen>
   @override
   void initState() {
     super.initState();
-    _tabCtrl = TabController(length: 3, vsync: this);
+    _tabCtrl = TabController(length: 4, vsync: this);
   }
 
   @override
@@ -83,6 +84,7 @@ class _GstReportsScreenState extends State<GstReportsScreen>
     required PnlSummary pnl,
     required Gstr1Summary gstr1,
     required Gstr3bSummary gstr3b,
+    required BalanceSheetSummary balanceSheet,
     required String periodLabel,
     required bool downloadDirect,
   }) async {
@@ -94,6 +96,7 @@ class _GstReportsScreenState extends State<GstReportsScreen>
         pnl: pnl,
         gstr1: gstr1,
         gstr3b: gstr3b,
+        balanceSheet: balanceSheet,
         periodLabel: periodLabel,
       );
       if (downloadDirect) {
@@ -138,35 +141,80 @@ class _GstReportsScreenState extends State<GstReportsScreen>
                   stream: widget.service.watchStockMovements(),
                   builder: (context, mvSnap) {
                     final movements = mvSnap.data ?? [];
-                    final pnl = AccountingService.buildPnlSummary(
-                      orders: widget.orders,
-                      entries: entries,
-                      purchases: purchases,
-                      products: widget.products,
-                      rawMaterials: rawMaterials,
-                      stockMovements: movements,
-                      start: start,
-                      end: end,
-                    );
-            final gstr1 = AccountingService.buildGstr1Summary(
-              orders: widget.orders,
-              products: widget.products,
-              profile: widget.profile,
-              start: start,
-              end: end,
-            );
-            final itc = AccountingService.buildPurchaseItcSummary(
-              purchases: purchases,
-              start: start,
-              end: end,
-            );
-            final gstr3b = AccountingService.buildGstr3bSummary(
-              gstr1: gstr1,
-              pnl: pnl,
-              itc: itc,
-              includePurchaseItc: widget.profile.autoIncludePurchaseItcInGstr3b,
-              isRegularGst: widget.profile.gstRegime != 'composition',
-            );
+                    return StreamBuilder<List<CashAccount>>(
+                      stream: widget.service.watchCashAccounts(),
+                      builder: (context, accSnap) {
+                        final accounts =
+                            accSnap.data ?? CashAccount.defaultAccounts();
+                        return StreamBuilder<List<SupplierModel>>(
+                          stream: widget.service.watchSuppliers(),
+                          builder: (context, supSnap) {
+                            final suppliers = supSnap.data ?? [];
+                            return StreamBuilder<List<StaffModel>>(
+                              stream: widget.service.watchStaff(),
+                              builder: (context, stSnap) {
+                                final staff = stSnap.data ?? [];
+                                return StreamBuilder<List<StaffAdvanceModel>>(
+                                  stream: widget.service.watchStaffAdvances(),
+                                  builder: (context, advSnap) {
+                                    final staffAdvances = advSnap.data ?? [];
+                                    return StreamBuilder<List<PayrollRunModel>>(
+                                      stream: widget.service.watchPayrollRuns(),
+                                      builder: (context, runSnap) {
+                                        final payrollRuns = runSnap.data ?? [];
+                                        final pnl =
+                                            AccountingService.buildPnlSummary(
+                                          orders: widget.orders,
+                                          entries: entries,
+                                          purchases: purchases,
+                                          products: widget.products,
+                                          rawMaterials: rawMaterials,
+                                          stockMovements: movements,
+                                          payrollRuns: payrollRuns,
+                                          start: start,
+                                          end: end,
+                                        );
+                                        final gstr1 =
+                                            AccountingService.buildGstr1Summary(
+                                          orders: widget.orders,
+                                          products: widget.products,
+                                          profile: widget.profile,
+                                          start: start,
+                                          end: end,
+                                        );
+                                        final itc = AccountingService
+                                            .buildPurchaseItcSummary(
+                                          purchases: purchases,
+                                          start: start,
+                                          end: end,
+                                        );
+                                        final gstr3b = AccountingService
+                                            .buildGstr3bSummary(
+                                          gstr1: gstr1,
+                                          pnl: pnl,
+                                          itc: itc,
+                                          includePurchaseItc: widget.profile
+                                              .autoIncludePurchaseItcInGstr3b,
+                                          isRegularGst:
+                                              widget.profile.gstRegime !=
+                                                  'composition',
+                                        );
+                                        final balanceSheet = AccountingService
+                                            .buildBalanceSheetSummary(
+                                          accounts: accounts,
+                                          orders: widget.orders,
+                                          entries: entries,
+                                          suppliers: suppliers,
+                                          purchases: purchases,
+                                          products: widget.products,
+                                          rawMaterials: rawMaterials,
+                                          stockMovements: movements,
+                                          staff: staff,
+                                          staffAdvances: staffAdvances,
+                                          payrollRuns: payrollRuns,
+                                          profile: widget.profile,
+                                          gstr3b: gstr3b,
+                                        );
 
         final bodyContent = Column(
           children: [
@@ -215,6 +263,26 @@ class _GstReportsScreenState extends State<GstReportsScreen>
                         },
                         icon: const Icon(Icons.table_chart_outlined, size: 17),
                       ),
+                      IconButton.outlined(
+                        tooltip: s.t('export_gstr1_json'),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () async {
+                          final jsonStr = AccountingService.buildGstr1Json(
+                            summary: gstr1,
+                            profile: widget.profile,
+                          );
+                          await Clipboard.setData(ClipboardData(text: jsonStr));
+                          if (context.mounted) {
+                            UiHelpers.showFeedback(
+                                context, s.t('gstr1_json_copied'));
+                          }
+                          await SharePlus.instance.share(
+                            ShareParams(
+                                text: jsonStr, title: 'orderdesk_gstr1.json'),
+                          );
+                        },
+                        icon: const Icon(Icons.data_object_rounded, size: 17),
+                      ),
                       const SizedBox(width: 4),
                       FilledButton.icon(
                         style: FilledButton.styleFrom(
@@ -227,6 +295,7 @@ class _GstReportsScreenState extends State<GstReportsScreen>
                                   pnl: pnl,
                                   gstr1: gstr1,
                                   gstr3b: gstr3b,
+                                  balanceSheet: balanceSheet,
                                   periodLabel: periodLabel,
                                   downloadDirect: true,
                                 ),
@@ -240,6 +309,8 @@ class _GstReportsScreenState extends State<GstReportsScreen>
                   const SizedBox(height: 6),
                   TabBar(
                     controller: _tabCtrl,
+                    isScrollable: true,
+                    tabAlignment: TabAlignment.start,
                     labelColor: primary,
                     unselectedLabelColor: Colors.grey.shade700,
                     indicatorColor: primary,
@@ -249,6 +320,7 @@ class _GstReportsScreenState extends State<GstReportsScreen>
                       Tab(text: s.t('pnl_tab')),
                       Tab(text: s.t('gstr1_tab')),
                       Tab(text: s.t('gstr3b_tab')),
+                      Tab(text: s.t('balance_sheet_tab')),
                     ],
                   ),
                 ],
@@ -262,6 +334,7 @@ class _GstReportsScreenState extends State<GstReportsScreen>
                   _buildPnlTab(pnl, primary, s),
                   _buildGstr1Tab(gstr1, primary, s),
                   _buildGstr3bTab(gstr3b, primary, s),
+                  _buildBalanceSheetTab(balanceSheet, primary, s),
                 ],
               ),
             ),
@@ -283,6 +356,16 @@ class _GstReportsScreenState extends State<GstReportsScreen>
           ),
           body: bodyContent,
         );
+                                      },
+                                    );
+                                  },
+                                );
+                              },
+                            );
+                          },
+                        );
+                      },
+                    );
                   },
                 );
               },
@@ -342,6 +425,12 @@ class _GstReportsScreenState extends State<GstReportsScreen>
                     '-${TemplateEngine.formatMoney(pnl.totalExpenses)}',
                     color: Colors.red.shade700,
                   ),
+                  if (pnl.staffPayrollExpense > 0)
+                    _metricRow(
+                      s.t('staff_payroll_expense'),
+                      '-${TemplateEngine.formatMoney(pnl.staffPayrollExpense)}',
+                      color: Colors.red.shade700,
+                    ),
                   if (pnl.promoSampleCost > 0)
                     _metricRow(
                       s.t('promo_sample_cost'),
@@ -653,6 +742,129 @@ class _GstReportsScreenState extends State<GstReportsScreen>
                       bold: true,
                       color: primary,
                     ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBalanceSheetTab(
+    BalanceSheetSummary bs,
+    Color primary,
+    AppStrings s,
+  ) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 920),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 28),
+          children: [
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: Colors.black12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    s.t('assets_section'),
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: primary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _metricRow(
+                    s.t('cash_bank_asset'),
+                    TemplateEngine.formatMoney(bs.cashAndBankTotal),
+                  ),
+                  _metricRow(
+                    s.t('customer_receivables'),
+                    TemplateEngine.formatMoney(bs.customerReceivables),
+                  ),
+                  _metricRow(
+                    s.t('total_inventory_value'),
+                    TemplateEngine.formatMoney(bs.totalInventoryValue),
+                    sub:
+                        'Raw ${TemplateEngine.formatMoney(bs.rawInventoryValue)} · Finished ${TemplateEngine.formatMoney(bs.finishedInventoryValue)}',
+                  ),
+                  _metricRow(
+                    s.t('staff_advances_asset'),
+                    TemplateEngine.formatMoney(bs.staffAdvancesReceivable),
+                  ),
+                  if (bs.gstItcCredit > 0)
+                    _metricRow(
+                      s.t('gst_itc_credit'),
+                      TemplateEngine.formatMoney(bs.gstItcCredit),
+                      color: const Color(0xFF16A34A),
+                    ),
+                  const Divider(),
+                  _metricRow(
+                    s.t('total_assets'),
+                    TemplateEngine.formatMoney(bs.totalAssets),
+                    bold: true,
+                    color: primary,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: Colors.black12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    s.t('liabilities_equity_section'),
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.indigo.shade800,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _metricRow(
+                    s.t('supplier_payables_liab'),
+                    TemplateEngine.formatMoney(bs.supplierPayables),
+                    color: Colors.red.shade700,
+                  ),
+                  _metricRow(
+                    s.t('unpaid_payroll_liab'),
+                    TemplateEngine.formatMoney(bs.unpaidPayrollLiability),
+                    color: Colors.red.shade700,
+                  ),
+                  _metricRow(
+                    s.t('gst_payable_liab'),
+                    TemplateEngine.formatMoney(bs.gstPayableLiability),
+                    color: Colors.red.shade700,
+                  ),
+                  const Divider(),
+                  _metricRow(
+                    s.t('total_liabilities'),
+                    TemplateEngine.formatMoney(bs.totalLiabilities),
+                    bold: true,
+                    color: Colors.red.shade700,
+                  ),
+                  _metricRow(
+                    s.t('owner_equity_surplus'),
+                    TemplateEngine.formatMoney(bs.netEquitySurplus),
+                    bold: true,
+                    color: bs.netEquitySurplus >= 0
+                        ? const Color(0xFF15803D)
+                        : Colors.red.shade700,
+                  ),
                 ],
               ),
             ),

@@ -9,6 +9,7 @@ import '../models/message_log_model.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
 import '../models/purchase_models.dart';
+import '../models/staff_models.dart';
 import '../models/template_model.dart';
 import 'excel_import_service.dart';
 import 'inventory_service.dart';
@@ -1368,6 +1369,94 @@ class FirestoreService {
     );
 
     await writeBatch.commit();
+  }
+
+  // -------------------- Phase 5: Staff Profiles, Advances & Payroll --------------------
+
+  Stream<List<StaffModel>> watchStaff() {
+    return _db.collection('staff').snapshots().map((snap) {
+      final list = snap.docs
+          .map((d) => StaffModel.fromMap(d.id, d.data()))
+          .where((s) => !s.isDeleted)
+          .toList();
+      list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      return list;
+    });
+  }
+
+  Future<String> saveStaff(StaffModel staff) async {
+    final doc = staff.id.isEmpty
+        ? _db.collection('staff').doc()
+        : _db.collection('staff').doc(staff.id);
+    await doc.set(staff.copyWith(id: doc.id).toMap(), SetOptions(merge: true));
+    return doc.id;
+  }
+
+  Future<void> softDeleteStaff(String id) {
+    return _db.collection('staff').doc(id).set(
+      {'isDeleted': true, 'deletedAt': Timestamp.fromDate(DateTime.now())},
+      SetOptions(merge: true),
+    );
+  }
+
+  Stream<List<StaffAdvanceModel>> watchStaffAdvances() {
+    return _db
+        .collection('staff_advances')
+        .orderBy('date', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs
+            .map((d) => StaffAdvanceModel.fromMap(d.id, d.data()))
+            .where((a) => !a.isDeleted)
+            .toList());
+  }
+
+  Future<String> saveStaffAdvance(StaffAdvanceModel advance) async {
+    await ensureDefaultCashAccountsSeeded();
+    final doc = advance.id.isEmpty
+        ? _db.collection('staff_advances').doc()
+        : _db.collection('staff_advances').doc(advance.id);
+    await doc.set(
+      advance.copyWith(id: doc.id).toMap(),
+      SetOptions(merge: true),
+    );
+    return doc.id;
+  }
+
+  Future<void> softDeleteStaffAdvance(String id) {
+    return _db.collection('staff_advances').doc(id).set(
+      {'isDeleted': true, 'deletedAt': Timestamp.fromDate(DateTime.now())},
+      SetOptions(merge: true),
+    );
+  }
+
+  Stream<List<PayrollRunModel>> watchPayrollRuns() {
+    return _db
+        .collection('payroll_runs')
+        .orderBy('monthKey', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs
+            .map((d) => PayrollRunModel.fromMap(d.id, d.data()))
+            .where((r) => !r.isDeleted)
+            .toList());
+  }
+
+  Future<String> savePayrollRun(PayrollRunModel run) async {
+    await ensureDefaultCashAccountsSeeded();
+    final docId = run.id.isNotEmpty
+        ? run.id
+        : PayrollRunModel.buildDocId(run.monthKey, run.staffId);
+    await _db
+        .collection('payroll_runs')
+        .doc(docId)
+        .set(run.copyWith(id: docId).toMap(), SetOptions(merge: true));
+    return docId;
+  }
+
+  Future<void> softDeletePayrollRun(String id) {
+    return _db.collection('payroll_runs').doc(id).set(
+      {'isDeleted': true, 'deletedAt': Timestamp.fromDate(DateTime.now())},
+      SetOptions(merge: true),
+    );
   }
 
   // -------------------- Empty Bin & Defaults --------------------

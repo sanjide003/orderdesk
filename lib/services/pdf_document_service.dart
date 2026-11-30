@@ -9,6 +9,7 @@ import 'package:printing/printing.dart';
 import '../models/business_profile.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
+import '../models/staff_models.dart';
 import 'accounting_service.dart';
 import 'pincode_service.dart';
 
@@ -1877,12 +1878,13 @@ class PdfDocumentService {
     return pdf.save();
   }
 
-  /// Builds pure Black & White A4 Profit & Loss + GSTR-1 + GSTR-3B Summary PDF.
+  /// Builds pure Black & White A4 Profit & Loss + GSTR-1 + GSTR-3B + Balance Sheet Summary PDF.
   static Future<Uint8List> buildPnlAndGstr1Pdf({
     required BusinessProfile profile,
     required PnlSummary pnl,
     required Gstr1Summary gstr1,
     Gstr3bSummary? gstr3b,
+    BalanceSheetSummary? balanceSheet,
     required String periodLabel,
   }) async {
     final fonts = await _loadFonts();
@@ -1930,7 +1932,7 @@ class PdfDocumentService {
                 crossAxisAlignment: pw.CrossAxisAlignment.end,
                 children: [
                   pw.Text(
-                    'ACCOUNTING & GSTR-1 SUMMARY',
+                    'ACCOUNTING, GST & BALANCE SHEET',
                     style: pw.TextStyle(
                       fontSize: 12,
                       fontWeight: pw.FontWeight.bold,
@@ -1953,7 +1955,7 @@ class PdfDocumentService {
           pw.Divider(color: _black, thickness: 1),
           pw.SizedBox(height: 8),
           pw.Text(
-            '1. PRELIMINARY PROFIT & LOSS SUMMARY',
+            '1. PROFIT & LOSS SUMMARY',
             style: pw.TextStyle(
               fontSize: 10.5,
               fontWeight: pw.FontWeight.bold,
@@ -2000,6 +2002,13 @@ class PdfDocumentService {
                 _td('-${m(pnl.totalExpenses)}',
                     align: pw.TextAlign.right, bold: true),
               ]),
+              if (pnl.staffPayrollExpense > 0)
+                pw.TableRow(children: [
+                  _td('Staff Salaries & Payroll'),
+                  _td('Paid Payroll Runs', align: pw.TextAlign.center),
+                  _td('-${m(pnl.staffPayrollExpense)}',
+                      align: pw.TextAlign.right, bold: true),
+                ]),
               if (pnl.promoSampleCost > 0)
                 pw.TableRow(children: [
                   _td('Promotional Sample Cost (COGS)'),
@@ -2016,8 +2025,7 @@ class PdfDocumentService {
                       align: pw.TextAlign.right, bold: true),
                 ]),
               pw.TableRow(children: [
-                _td('Estimated Net Surplus (Before Payroll)',
-                    bold: true),
+                _td('Estimated Net Profit / Surplus', bold: true),
                 _td('${pnl.promoOrdersCount} Promo Samples',
                     align: pw.TextAlign.center),
                 _td(m(pnl.estimatedNetProfit),
@@ -2242,7 +2250,274 @@ class PdfDocumentService {
               ],
             ),
           ],
+          if (balanceSheet != null) ...[
+            pw.SizedBox(height: 14),
+            pw.Text(
+              '6. BALANCE SHEET SNAPSHOT (ASSETS vs LIABILITIES & EQUITY)',
+              style: pw.TextStyle(
+                fontSize: 10.5,
+                fontWeight: pw.FontWeight.bold,
+                color: _black,
+              ),
+            ),
+            pw.SizedBox(height: 6),
+            pw.Table(
+              border: pw.TableBorder.all(color: _black, width: 0.7),
+              children: [
+                pw.TableRow(children: [
+                  _th('Assets', align: pw.TextAlign.left),
+                  _th('Amount', align: pw.TextAlign.right),
+                  _th('Liabilities & Equity', align: pw.TextAlign.left),
+                  _th('Amount', align: pw.TextAlign.right),
+                ]),
+                pw.TableRow(children: [
+                  _td('Cash & Bank Balances'),
+                  _td(m(balanceSheet.cashAndBankTotal),
+                      align: pw.TextAlign.right),
+                  _td('Supplier Payables Due'),
+                  _td(m(balanceSheet.supplierPayables),
+                      align: pw.TextAlign.right),
+                ]),
+                pw.TableRow(children: [
+                  _td('Customer Receivables Due'),
+                  _td(m(balanceSheet.customerReceivables),
+                      align: pw.TextAlign.right),
+                  _td('Unpaid Staff Payroll'),
+                  _td(m(balanceSheet.unpaidPayrollLiability),
+                      align: pw.TextAlign.right),
+                ]),
+                pw.TableRow(children: [
+                  _td('Raw & Finished Stock Value'),
+                  _td(m(balanceSheet.totalInventoryValue),
+                      align: pw.TextAlign.right),
+                  _td('Net GST Payable'),
+                  _td(m(balanceSheet.gstPayableLiability),
+                      align: pw.TextAlign.right),
+                ]),
+                pw.TableRow(children: [
+                  _td('Staff Advances Recoverable'),
+                  _td(m(balanceSheet.staffAdvancesReceivable),
+                      align: pw.TextAlign.right),
+                  _td('Total Liabilities', bold: true),
+                  _td(m(balanceSheet.totalLiabilities),
+                      align: pw.TextAlign.right, bold: true),
+                ]),
+                pw.TableRow(children: [
+                  _td('GST ITC Credit Carry Forward'),
+                  _td(m(balanceSheet.gstItcCredit), align: pw.TextAlign.right),
+                  _td('Owner Equity / Net Worth', bold: true),
+                  _td(m(balanceSheet.netEquitySurplus),
+                      align: pw.TextAlign.right, bold: true),
+                ]),
+                pw.TableRow(children: [
+                  _td('TOTAL ASSETS', bold: true),
+                  _td(m(balanceSheet.totalAssets),
+                      align: pw.TextAlign.right, bold: true),
+                  _td('TOTAL LIABILITIES & EQUITY', bold: true),
+                  _td(m(balanceSheet.totalAssets),
+                      align: pw.TextAlign.right, bold: true),
+                ]),
+              ],
+            ),
+          ],
         ],
+      ),
+    );
+
+    return pdf.save();
+  }
+
+  /// Builds pure Black & White A4 Staff Salary Payslip PDF.
+  static Future<Uint8List> buildSalaryPayslipPdf({
+    required BusinessProfile profile,
+    required PayrollRunModel run,
+    StaffModel? staff,
+  }) async {
+    final fonts = await _loadFonts();
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(
+        base: fonts.regular,
+        bold: fonts.bold,
+      ),
+    );
+    final sellerTitle = profile.legalName.trim().isNotEmpty
+        ? profile.legalName.trim()
+        : profile.brandName;
+    final df = DateFormat('dd MMM yyyy');
+    String m(double v) => _money(v, fonts.supportsRupee);
+    final gross = run.baseSalary + run.overtimeBonus;
+    final totalDed = run.deductions + run.advanceDeducted;
+
+    pdf.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(28),
+        build: (context) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            pw.Container(
+              padding: const pw.EdgeInsets.all(14),
+              decoration: pw.BoxDecoration(
+                border: pw.Border.all(color: _black, width: 1),
+              ),
+              child: pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text(
+                        sellerTitle,
+                        style: pw.TextStyle(
+                          fontSize: 15,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _black,
+                        ),
+                      ),
+                      if (profile.businessAddress.trim().isNotEmpty)
+                        pw.Text(
+                          profile.businessAddress.trim(),
+                          style: const pw.TextStyle(fontSize: 8.5, color: _black),
+                        ),
+                      if (profile.phone.trim().isNotEmpty)
+                        pw.Text(
+                          'Ph: ${profile.phone.trim()}',
+                          style: const pw.TextStyle(fontSize: 8.5, color: _black),
+                        ),
+                    ],
+                  ),
+                  pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.end,
+                    children: [
+                      pw.Text(
+                        'SALARY PAYSLIP',
+                        style: pw.TextStyle(
+                          fontSize: 13,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _black,
+                        ),
+                      ),
+                      pw.Text(
+                        'Month: ${run.monthKey}',
+                        style: pw.TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _black,
+                        ),
+                      ),
+                      pw.Text(
+                        'Status: ${run.isPaid ? "PAID" : "DRAFT"}',
+                        style: const pw.TextStyle(fontSize: 8.5, color: _black),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            pw.SizedBox(height: 14),
+            pw.Table(
+              border: pw.TableBorder.all(color: _black, width: 0.7),
+              children: [
+                pw.TableRow(children: [
+                  _td('Employee Name: ${run.staffName}', bold: true),
+                  _td('Role: ${run.staffRole.isEmpty ? (staff?.role ?? "-") : run.staffRole}'),
+                ]),
+                pw.TableRow(children: [
+                  _td('Phone: ${staff?.phone.isNotEmpty == true ? staff!.phone : "-"}'),
+                  _td('Payment Mode: ${run.paymentMode}'),
+                ]),
+                pw.TableRow(children: [
+                  _td('UPI / Bank: ${staff?.upiOrBank.isNotEmpty == true ? staff!.upiOrBank : "-"}'),
+                  _td(
+                    run.paidAt != null
+                        ? 'Paid Date: ${df.format(run.paidAt!)}'
+                        : 'Generated: ${df.format(DateTime.now())}',
+                  ),
+                ]),
+              ],
+            ),
+            pw.SizedBox(height: 16),
+            pw.Table(
+              border: pw.TableBorder.all(color: _black, width: 0.7),
+              children: [
+                pw.TableRow(children: [
+                  _th('Earnings', align: pw.TextAlign.left),
+                  _th('Amount', align: pw.TextAlign.right),
+                  _th('Deductions & Adjustments', align: pw.TextAlign.left),
+                  _th('Amount', align: pw.TextAlign.right),
+                ]),
+                pw.TableRow(children: [
+                  _td('Monthly Base Salary'),
+                  _td(m(run.baseSalary), align: pw.TextAlign.right),
+                  _td('Deductions / Leave Cut'),
+                  _td(m(run.deductions), align: pw.TextAlign.right),
+                ]),
+                pw.TableRow(children: [
+                  _td('Overtime / Bonus'),
+                  _td(m(run.overtimeBonus), align: pw.TextAlign.right),
+                  _td('Advance Adjusted'),
+                  _td(m(run.advanceDeducted), align: pw.TextAlign.right),
+                ]),
+                pw.TableRow(children: [
+                  _td('Total Gross Earnings', bold: true),
+                  _td(m(gross), align: pw.TextAlign.right, bold: true),
+                  _td('Total Deductions', bold: true),
+                  _td(m(totalDed), align: pw.TextAlign.right, bold: true),
+                ]),
+              ],
+            ),
+            pw.SizedBox(height: 16),
+            pw.Container(
+              padding: const pw.EdgeInsets.all(12),
+              decoration: pw.BoxDecoration(
+                border: pw.Border.all(color: _black, width: 1),
+              ),
+              child: pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Text(
+                    'NET SALARY PAYABLE',
+                    style: pw.TextStyle(
+                      fontSize: 12,
+                      fontWeight: pw.FontWeight.bold,
+                      color: _black,
+                    ),
+                  ),
+                  pw.Text(
+                    m(run.netPayable),
+                    style: pw.TextStyle(
+                      fontSize: 14,
+                      fontWeight: pw.FontWeight.bold,
+                      color: _black,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (run.notes.trim().isNotEmpty) ...[
+              pw.SizedBox(height: 12),
+              pw.Text(
+                'Notes: ${run.notes.trim()}',
+                style: const pw.TextStyle(fontSize: 9, color: _black),
+              ),
+            ],
+            pw.Spacer(),
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text(
+                  'Employee Signature: ___________________',
+                  style: const pw.TextStyle(fontSize: 9, color: _black),
+                ),
+                pw.Text(
+                  'Authorized Signatory: ___________________',
+                  style: const pw.TextStyle(fontSize: 9, color: _black),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
 

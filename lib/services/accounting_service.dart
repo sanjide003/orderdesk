@@ -1,9 +1,11 @@
+import 'dart:convert';
 import '../models/accounting_models.dart';
 import '../models/business_profile.dart';
 import '../models/manufacturing_models.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
 import '../models/purchase_models.dart';
+import '../models/staff_models.dart';
 import 'inventory_service.dart';
 import 'pincode_service.dart';
 
@@ -13,6 +15,7 @@ class AccountBalanceSummary {
   final double otherIncome;
   final double expenses;
   final double purchasePayments;
+  final double payrollOutflows;
   final double contraIn;
   final double contraOut;
 
@@ -22,6 +25,7 @@ class AccountBalanceSummary {
     required this.otherIncome,
     required this.expenses,
     this.purchasePayments = 0,
+    this.payrollOutflows = 0,
     required this.contraIn,
     required this.contraOut,
   });
@@ -31,7 +35,8 @@ class AccountBalanceSummary {
       orderReceipts +
       otherIncome -
       expenses -
-      purchasePayments +
+      purchasePayments -
+      payrollOutflows +
       contraIn -
       contraOut;
 }
@@ -40,12 +45,14 @@ class PassbookRow {
   final DateTime date;
   final String title;
   final String subtitle;
-  final String sourceType; // 'order', 'income', 'expense', 'purchase', 'contra_in', 'contra_out'
+  final String sourceType; // 'order', 'income', 'expense', 'purchase', 'staff_advance_given', 'staff_advance_recovered', 'payroll_paid', 'contra_in', 'contra_out'
   final double delta; // positive for inflow, negative for outflow
   final double runningBalance;
   final LedgerEntry? ledgerEntry;
   final OrderModel? order;
   final PurchaseModel? purchase;
+  final StaffAdvanceModel? staffAdvance;
+  final PayrollRunModel? payrollRun;
 
   const PassbookRow({
     required this.date,
@@ -57,6 +64,8 @@ class PassbookRow {
     this.ledgerEntry,
     this.order,
     this.purchase,
+    this.staffAdvance,
+    this.payrollRun,
   });
 }
 
@@ -74,6 +83,7 @@ class PnlSummary {
   final double totalExpenses;
   final double expenseGstInput;
   final double promoSampleCost;
+  final double staffPayrollExpense;
   final double rawInventoryValue;
   final double finishedInventoryValue;
   final Map<String, double> expenseByCategory;
@@ -93,6 +103,7 @@ class PnlSummary {
     required this.totalExpenses,
     required this.expenseGstInput,
     this.promoSampleCost = 0,
+    this.staffPayrollExpense = 0,
     this.rawInventoryValue = 0,
     this.finishedInventoryValue = 0,
     required this.expenseByCategory,
@@ -101,9 +112,82 @@ class PnlSummary {
 
   double get totalOperatingRevenue => salesTaxable + otherIncome;
   double get estimatedNetProfit =>
-      totalOperatingRevenue - purchasesTaxable - totalExpenses - promoSampleCost;
-  double get cashSurplusCollected => salesCollected + otherIncome - totalExpenses;
+      totalOperatingRevenue -
+      purchasesTaxable -
+      totalExpenses -
+      promoSampleCost -
+      staffPayrollExpense;
+  double get cashSurplusCollected =>
+      salesCollected + otherIncome - totalExpenses - staffPayrollExpense;
   double get totalInventoryValue => rawInventoryValue + finishedInventoryValue;
+}
+
+class StaffSummary {
+  final StaffModel staff;
+  final double advancesGiven;
+  final double advancesRecovered;
+  final double payrollAdvanceDeducted;
+  final double pendingAdvanceBalance;
+  final double totalSalaryPaid;
+
+  const StaffSummary({
+    required this.staff,
+    required this.advancesGiven,
+    required this.advancesRecovered,
+    required this.payrollAdvanceDeducted,
+    required this.pendingAdvanceBalance,
+    required this.totalSalaryPaid,
+  });
+}
+
+class BalanceSheetSummary {
+  // Assets
+  final double cashAndBankTotal;
+  final double customerReceivables;
+  final double rawInventoryValue;
+  final double finishedInventoryValue;
+  final double staffAdvancesReceivable;
+  final double gstItcCredit;
+
+  // Liabilities
+  final double supplierPayables;
+  final double unpaidPayrollLiability;
+  final double gstPayableLiability;
+
+  const BalanceSheetSummary({
+    required this.cashAndBankTotal,
+    required this.customerReceivables,
+    required this.rawInventoryValue,
+    required this.finishedInventoryValue,
+    required this.staffAdvancesReceivable,
+    required this.gstItcCredit,
+    required this.supplierPayables,
+    required this.unpaidPayrollLiability,
+    required this.gstPayableLiability,
+  });
+
+  double get totalInventoryValue =>
+      ((rawInventoryValue + finishedInventoryValue) * 100).roundToDouble() /
+      100.0;
+
+  double get totalAssets =>
+      ((cashAndBankTotal +
+              customerReceivables +
+              totalInventoryValue +
+              staffAdvancesReceivable +
+              gstItcCredit) *
+          100)
+          .roundToDouble() /
+      100.0;
+
+  double get totalLiabilities =>
+      ((supplierPayables + unpaidPayrollLiability + gstPayableLiability) *
+              100)
+          .roundToDouble() /
+      100.0;
+
+  double get netEquitySurplus =>
+      ((totalAssets - totalLiabilities) * 100).roundToDouble() / 100.0;
 }
 
 class SupplierPayableSummary {
@@ -333,6 +417,8 @@ class AccountingService {
     required List<LedgerEntry> entries,
     List<PurchaseModel> purchases = const [],
     bool linkPurchasePayments = true,
+    List<StaffAdvanceModel> staffAdvances = const [],
+    List<PayrollRunModel> payrollRuns = const [],
   }) {
     final activeAccounts = accounts.where((a) => !a.isDeleted).toList();
     final activeEntries = entries.where((e) => !e.isDeleted).toList();
@@ -364,6 +450,21 @@ class AccountingService {
       }
     }
 
+    final payrollSums = <String, double>{};
+    for (final adv in staffAdvances) {
+      if (adv.isDeleted || !adv.linkToAccounts || adv.amount <= 0) continue;
+      final accId = adv.accountId.isNotEmpty ? adv.accountId : 'acc_cash';
+      final signedOutflow = adv.isGiven ? adv.amount : -adv.amount;
+      payrollSums[accId] = _round2((payrollSums[accId] ?? 0) + signedOutflow);
+    }
+    for (final run in payrollRuns) {
+      if (run.isDeleted || !run.isPaid || !run.linkToAccounts || run.netPayable <= 0) {
+        continue;
+      }
+      final accId = run.accountId.isNotEmpty ? run.accountId : 'acc_bank';
+      payrollSums[accId] = _round2((payrollSums[accId] ?? 0) + run.netPayable);
+    }
+
     return activeAccounts.map((acc) {
       double income = 0;
       double expense = 0;
@@ -391,6 +492,7 @@ class AccountingService {
         otherIncome: income,
         expenses: expense,
         purchasePayments: purchaseSums[acc.id] ?? 0,
+        payrollOutflows: payrollSums[acc.id] ?? 0,
         contraIn: contraIn,
         contraOut: contraOut,
       );
@@ -404,6 +506,8 @@ class AccountingService {
     required List<LedgerEntry> entries,
     List<PurchaseModel> purchases = const [],
     bool linkPurchasePayments = true,
+    List<StaffAdvanceModel> staffAdvances = const [],
+    List<PayrollRunModel> payrollRuns = const [],
   }) {
     final activeAccounts = allAccounts.where((a) => !a.isDeleted).toList();
     final accNames = {for (final a in activeAccounts) a.id: a.name};
@@ -417,6 +521,8 @@ class AccountingService {
       LedgerEntry? entry,
       OrderModel? order,
       PurchaseModel? purchase,
+      StaffAdvanceModel? staffAdvance,
+      PayrollRunModel? payrollRun,
     })>[];
 
     for (final o in orders) {
@@ -435,6 +541,8 @@ class AccountingService {
         entry: null,
         order: o,
         purchase: null,
+        staffAdvance: null,
+        payrollRun: null,
       ));
     }
 
@@ -455,6 +563,8 @@ class AccountingService {
               entry: null,
               order: null,
               purchase: p,
+              staffAdvance: null,
+              payrollRun: null,
             ));
           }
         } else {
@@ -469,10 +579,52 @@ class AccountingService {
               entry: null,
               order: null,
               purchase: p,
+              staffAdvance: null,
+              payrollRun: null,
             ));
           }
         }
       }
+    }
+
+    for (final adv in staffAdvances) {
+      if (adv.isDeleted || !adv.linkToAccounts || adv.amount <= 0) continue;
+      final accId = adv.accountId.isNotEmpty ? adv.accountId : 'acc_cash';
+      if (accId != account.id) continue;
+      raw.add((
+        date: adv.date,
+        title:
+            '${adv.isGiven ? "Advance Given" : "Advance Recovered"}: ${adv.staffName}',
+        subtitle: 'Staff Advance · ${adv.paymentMode}',
+        sourceType:
+            adv.isGiven ? 'staff_advance_given' : 'staff_advance_recovered',
+        delta: adv.isGiven ? -adv.amount : adv.amount,
+        entry: null,
+        order: null,
+        purchase: null,
+        staffAdvance: adv,
+        payrollRun: null,
+      ));
+    }
+
+    for (final run in payrollRuns) {
+      if (run.isDeleted || !run.isPaid || !run.linkToAccounts || run.netPayable <= 0) {
+        continue;
+      }
+      final accId = run.accountId.isNotEmpty ? run.accountId : 'acc_bank';
+      if (accId != account.id) continue;
+      raw.add((
+        date: run.paidAt ?? run.createdAt,
+        title: 'Salary Paid: ${run.staffName} (${run.monthKey})',
+        subtitle: 'Staff Payroll · ${run.paymentMode}',
+        sourceType: 'payroll_paid',
+        delta: -run.netPayable,
+        entry: null,
+        order: null,
+        purchase: null,
+        staffAdvance: null,
+        payrollRun: run,
+      ));
     }
 
     for (final e in entries) {
@@ -487,6 +639,8 @@ class AccountingService {
           entry: e,
           order: null,
           purchase: null,
+          staffAdvance: null,
+          payrollRun: null,
         ));
       } else if (e.isExpense && e.accountId == account.id) {
         raw.add((
@@ -498,6 +652,8 @@ class AccountingService {
           entry: e,
           order: null,
           purchase: null,
+          staffAdvance: null,
+          payrollRun: null,
         ));
       } else if (e.isContra) {
         if (e.accountId == account.id) {
@@ -511,6 +667,8 @@ class AccountingService {
             entry: e,
             order: null,
             purchase: null,
+            staffAdvance: null,
+            payrollRun: null,
           ));
         }
         if (e.toAccountId == account.id) {
@@ -524,6 +682,8 @@ class AccountingService {
             entry: e,
             order: null,
             purchase: null,
+            staffAdvance: null,
+            payrollRun: null,
           ));
         }
       }
@@ -545,6 +705,8 @@ class AccountingService {
         ledgerEntry: r.entry,
         order: r.order,
         purchase: r.purchase,
+        staffAdvance: r.staffAdvance,
+        payrollRun: r.payrollRun,
       ));
     }
 
@@ -559,6 +721,7 @@ class AccountingService {
     List<ProductModel> products = const [],
     List<RawMaterialModel> rawMaterials = const [],
     List<StockMovementModel> stockMovements = const [],
+    List<PayrollRunModel> payrollRuns = const [],
     DateTime? start,
     DateTime? end,
   }) {
@@ -617,6 +780,14 @@ class AccountingService {
       }
     }
 
+    double staffPayrollExpense = 0;
+    for (final run in payrollRuns) {
+      if (run.isDeleted || !run.isPaid || !run.linkToAccounts) continue;
+      final dt = run.paidAt ?? run.createdAt;
+      if (!isWithinRange(dt, start, end)) continue;
+      staffPayrollExpense = _round2(staffPayrollExpense + run.earnedSalary);
+    }
+
     final invSummary = InventoryService.buildInventorySummary(
       rawMaterials: rawMaterials,
       products: products,
@@ -640,10 +811,167 @@ class AccountingService {
       totalExpenses: totalExpenses,
       expenseGstInput: expenseGstInput,
       promoSampleCost: invSummary.promoSampleCost,
+      staffPayrollExpense: staffPayrollExpense,
       rawInventoryValue: invSummary.rawStockValue,
       finishedInventoryValue: invSummary.finishedStockValue,
       expenseByCategory: expCats,
       incomeByCategory: incCats,
+    );
+  }
+
+  static List<StaffSummary> buildStaffSummaries({
+    required List<StaffModel> staff,
+    required List<StaffAdvanceModel> advances,
+    required List<PayrollRunModel> payrollRuns,
+  }) {
+    final activeStaff = staff.where((s) => !s.isDeleted).toList();
+    final activeAdv = advances.where((a) => !a.isDeleted).toList();
+    final activeRuns = payrollRuns.where((r) => !r.isDeleted).toList();
+
+    return activeStaff.map((member) {
+      double given = 0;
+      double recovered = 0;
+      for (final a in activeAdv) {
+        if (a.staffId != member.id) continue;
+        if (a.isGiven) {
+          given = _round2(given + a.amount);
+        } else {
+          recovered = _round2(recovered + a.amount);
+        }
+      }
+      double advDeducted = 0;
+      double salaryPaid = 0;
+      for (final r in activeRuns) {
+        if (r.staffId != member.id) continue;
+        advDeducted = _round2(advDeducted + r.advanceDeducted);
+        if (r.isPaid) {
+          salaryPaid = _round2(salaryPaid + r.earnedSalary);
+        }
+      }
+      final pending = _round2(given - recovered - advDeducted);
+      return StaffSummary(
+        staff: member,
+        advancesGiven: given,
+        advancesRecovered: recovered,
+        payrollAdvanceDeducted: advDeducted,
+        pendingAdvanceBalance: pending > 0 ? pending : 0.0,
+        totalSalaryPaid: salaryPaid,
+      );
+    }).toList();
+  }
+
+  static BalanceSheetSummary buildBalanceSheetSummary({
+    required List<CashAccount> accounts,
+    required List<OrderModel> orders,
+    required List<LedgerEntry> entries,
+    required List<SupplierModel> suppliers,
+    required List<PurchaseModel> purchases,
+    required List<ProductModel> products,
+    required List<RawMaterialModel> rawMaterials,
+    required List<StockMovementModel> stockMovements,
+    required List<StaffModel> staff,
+    required List<StaffAdvanceModel> staffAdvances,
+    required List<PayrollRunModel> payrollRuns,
+    required BusinessProfile profile,
+    Gstr3bSummary? gstr3b,
+  }) {
+    final accSummaries = buildAccountSummaries(
+      accounts: accounts,
+      orders: orders,
+      entries: entries,
+      purchases: purchases,
+      linkPurchasePayments: profile.autoLinkPurchaseToCashBank,
+      staffAdvances: staffAdvances,
+      payrollRuns: payrollRuns,
+    );
+    final cashBankTotal = accSummaries.fold<double>(
+        0, (sum, a) => _round2(sum + a.currentBalance));
+
+    double receivables = 0;
+    for (final o in orders) {
+      if (o.isDeleted || o.isPromotional) continue;
+      if (o.balanceDue > 0) {
+        receivables = _round2(receivables + o.balanceDue);
+      }
+    }
+
+    final inv = InventoryService.buildInventorySummary(
+      rawMaterials: rawMaterials,
+      products: products,
+      orders: orders,
+      movements: stockMovements,
+    );
+
+    final staffSummaries = buildStaffSummaries(
+      staff: staff,
+      advances: staffAdvances,
+      payrollRuns: payrollRuns,
+    );
+    final advReceivable = staffSummaries.fold<double>(
+        0, (sum, s) => _round2(sum + s.pendingAdvanceBalance));
+
+    final supSummaries = buildSupplierSummaries(
+      suppliers: suppliers,
+      purchases: purchases,
+    );
+    double payables = supSummaries.fold<double>(
+        0, (sum, s) => s.balanceDue > 0 ? _round2(sum + s.balanceDue) : sum);
+    // Include unpaid purchase bills without a linked supplier record
+    final matchedSupIds = {
+      for (final s in suppliers.where((x) => !x.isDeleted)) s.id
+    };
+    final matchedSupNames = {
+      for (final s in suppliers.where((x) => !x.isDeleted))
+        s.name.trim().toLowerCase()
+    };
+    for (final p in purchases) {
+      if (p.isDeleted || p.balanceDue <= 0) continue;
+      final matched = (p.supplierId.isNotEmpty &&
+              matchedSupIds.contains(p.supplierId)) ||
+          (p.supplierId.isEmpty &&
+              matchedSupNames.contains(p.supplierName.trim().toLowerCase()));
+      if (!matched) {
+        payables = _round2(payables + p.balanceDue);
+      }
+    }
+
+    double unpaidPayroll = 0;
+    for (final r in payrollRuns) {
+      if (r.isDeleted || r.isPaid || r.netPayable <= 0) continue;
+      unpaidPayroll = _round2(unpaidPayroll + r.netPayable);
+    }
+
+    final resolvedGstr3b = gstr3b ??
+        buildGstr3bSummary(
+          gstr1: buildGstr1Summary(
+            orders: orders,
+            products: products,
+            profile: profile,
+          ),
+          pnl: buildPnlSummary(
+            orders: orders,
+            entries: entries,
+            purchases: purchases,
+            products: products,
+            rawMaterials: rawMaterials,
+            stockMovements: stockMovements,
+            payrollRuns: payrollRuns,
+          ),
+          itc: buildPurchaseItcSummary(purchases: purchases),
+          includePurchaseItc: profile.autoIncludePurchaseItcInGstr3b,
+          isRegularGst: profile.gstRegime != 'composition',
+        );
+
+    return BalanceSheetSummary(
+      cashAndBankTotal: cashBankTotal,
+      customerReceivables: receivables,
+      rawInventoryValue: inv.rawStockValue,
+      finishedInventoryValue: inv.finishedStockValue,
+      staffAdvancesReceivable: advReceivable,
+      gstItcCredit: resolvedGstr3b.itcCarryForward,
+      supplierPayables: payables,
+      unpaidPayrollLiability: unpaidPayroll,
+      gstPayableLiability: resolvedGstr3b.netTaxPayable,
     );
   }
 
@@ -1015,5 +1343,114 @@ class AccountingService {
       ].join(','));
     }
     return buf.toString();
+  }
+
+  /// Generates GSTN Portal-compatible GSTR-1 JSON payload (B2B, B2CS, HSN & Doc summary).
+  static String buildGstr1Json({
+    required Gstr1Summary summary,
+    required BusinessProfile profile,
+    String fp = '',
+  }) {
+    final now = DateTime.now();
+    final resolvedFp = fp.trim().isNotEmpty
+        ? fp.trim()
+        : '${now.month.toString().padLeft(2, '0')}${now.year}';
+
+    final b2bByGstin = <String, List<Map<String, dynamic>>>{};
+    for (final r in summary.b2bInvoices) {
+      final ctin = r.order.customerGstin.trim().toUpperCase();
+      final d = r.order.createdAt;
+      final idt =
+          '${d.day.toString().padLeft(2, '0')}-${d.month.toString().padLeft(2, '0')}-${d.year}';
+      final posCode = PincodeService.stateCodeForState(r.placeOfSupply) ??
+          (profile.businessStateCode.isNotEmpty
+              ? profile.businessStateCode
+              : '32');
+      final firstRate = r.order.items.isNotEmpty
+          ? r.order.items.first.gstPercent
+          : (r.taxableValue > 0
+              ? _round2((r.totalTax / r.taxableValue) * 100)
+              : 0.0);
+      b2bByGstin.putIfAbsent(ctin, () => []).add({
+        'inum': r.order.displayInvoiceNumber,
+        'idt': idt,
+        'val': _round2(r.invoiceTotal),
+        'pos': posCode,
+        'rchrg': 'N',
+        'inv_typ': 'R',
+        'itms': [
+          {
+            'num': 1,
+            'itm_det': {
+              'rt': firstRate,
+              'txval': _round2(r.taxableValue),
+              'iamt': _round2(r.igst),
+              'camt': _round2(r.cgst),
+              'samt': _round2(r.sgst),
+              'csamt': 0.0,
+            }
+          }
+        ],
+      });
+    }
+
+    final b2csRows = summary.b2cByState.map((st) {
+      final posCode = PincodeService.stateCodeForState(st.state) ??
+          (profile.businessStateCode.isNotEmpty
+              ? profile.businessStateCode
+              : '32');
+      final rate = st.taxableValue > 0
+          ? _round2((st.totalTax / st.taxableValue) * 100)
+          : 0.0;
+      return {
+        'sply_ty': st.isInterState ? 'INTER' : 'INTRA',
+        'pos': posCode,
+        'typ': 'OE',
+        'rt': rate,
+        'txval': _round2(st.taxableValue),
+        'iamt': _round2(st.igst),
+        'camt': _round2(st.cgst),
+        'samt': _round2(st.sgst),
+        'csamt': 0.0,
+      };
+    }).toList();
+
+    final hsnData = <Map<String, dynamic>>[];
+    for (int i = 0; i < summary.hsnSummary.length; i++) {
+      final h = summary.hsnSummary[i];
+      hsnData.add({
+        'num': i + 1,
+        'hsn_sc': h.hsnCode == '-' ? '2103' : h.hsnCode,
+        'uqc': 'NOS',
+        'qty': h.totalQty,
+        'rt': h.gstRate,
+        'val': _round2(h.taxableValue + h.totalTax),
+        'txval': _round2(h.taxableValue),
+        'iamt': _round2(h.igst),
+        'camt': _round2(h.cgst),
+        'samt': _round2(h.sgst),
+        'csamt': 0.0,
+      });
+    }
+
+    final payload = {
+      'gstin': profile.gstin.trim().toUpperCase(),
+      'legal_name': profile.legalName.trim().isNotEmpty
+          ? profile.legalName.trim()
+          : profile.brandName,
+      'fp': resolvedFp,
+      'gt': _round2(summary.totalInvoiceValue),
+      'cur_gt': _round2(summary.totalInvoiceValue),
+      'b2b': b2bByGstin.entries
+          .map((e) => {'ctin': e.key, 'inv': e.value})
+          .toList(),
+      'b2cs': b2csRows,
+      'hsn': {'data': hsnData},
+      'doc_issue': {
+        'total_invoices': summary.totalBillableInvoices,
+        'promo_excluded': summary.promoExcludedCount,
+      },
+    };
+    return const JsonEncoder.withIndent('  ').convert(payload);
   }
 }

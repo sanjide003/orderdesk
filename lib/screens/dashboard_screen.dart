@@ -29,6 +29,7 @@ class DashboardScreen extends StatefulWidget {
   final VoidCallback onOpenRawMaterials;
   final VoidCallback onOpenProduction;
   final VoidCallback onOpenStockLedger;
+  final VoidCallback onOpenStaffPayroll;
 
   const DashboardScreen({
     super.key,
@@ -51,6 +52,7 @@ class DashboardScreen extends StatefulWidget {
     required this.onOpenRawMaterials,
     required this.onOpenProduction,
     required this.onOpenStockLedger,
+    required this.onOpenStaffPayroll,
   });
 
   @override
@@ -108,131 +110,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
         installed: _installed,
         latest: _latestInfo,
         primaryColor: primary,
-      ),
-    );
-  }
-
-  void _openComingSoonPreview({
-    required IconData icon,
-    required Color color,
-    required String title,
-    required String phaseLabel,
-    required String description,
-    required List<String> features,
-  }) {
-    final s = widget.s;
-    showModalBottomSheet(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 16, 18, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(icon, color: color, size: 22),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          style: const TextStyle(
-                            fontSize: 16.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${s.t("coming_soon_badge")}  ·  ${s.t("roadmap_phase_label")}: $phaseLabel',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: color,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                description,
-                style: TextStyle(
-                  fontSize: 13,
-                  color: Colors.grey.shade800,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.black12),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      s.t('roadmap_preview_title'),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    for (final feat in features)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(
-                              Icons.check_circle_outline_rounded,
-                              size: 15,
-                              color: color,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                feat,
-                                style: const TextStyle(
-                                  fontSize: 12.2,
-                                  height: 1.35,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: color),
-                onPressed: () => Navigator.pop(ctx),
-                child: Text(s.t('close')),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -690,29 +567,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 icon: Icons.badge_rounded,
                 color: Colors.purple.shade700,
                 title: s.t('tile_staff_payroll'),
-                badgeText: s.t('coming_soon_tag'),
-                onTap: () => _openComingSoonPreview(
-                  icon: Icons.badge_rounded,
-                  color: Colors.purple.shade700,
-                  title: s.t('tile_staff_payroll'),
-                  phaseLabel: 'Phase 5',
-                  description: s.isMl
-                      ? 'സ്റ്റാഫ് വിവരങ്ങൾ, ദിവസേനയുള്ള ഹാജർ, അഡ്വാൻസ്, മാസശമ്പളം, അക്കൗണ്ട്സ് ചെലവ് ലിങ്കിംഗ് എന്നിവയെല്ലാം ഒരിടത്ത്.'
-                      : 'Complete staff attendance, overtime, salary advances, monthly payroll calculation, and automatic expense ledger posting.',
-                  features: s.isMl
-                      ? const [
-                          'പ്രതിദിന ഹാജർ (Present / Half-Day / Leave / OT)',
-                          'ശമ്പള അഡ്വാൻസുകളും തവണയായി തിരിച്ചുപിടിക്കലും',
-                          'മാസാവസാന ശമ്പള കാൽക്കുലേഷനും പേ സ്ലിപ്പും',
-                          'ശമ്പളം നൽകുമ്പോൾ അക്കൗണ്ട്സ് & ക്യാഷ്/ബാങ്കിൽ ഓട്ടോ എൻട്രി',
-                        ]
-                      : const [
-                          'Daily attendance (Present / Half-Day / Leave / Overtime)',
-                          'Staff salary advances & auto-deduction at payroll',
-                          'Monthly salary computation & printable Salary Slip',
-                          'Auto-posts paid salaries to Expenses & Cash/Bank ledger',
-                        ],
-                ),
+                onTap: widget.onOpenStaffPayroll,
               ),
               _ModuleTile(
                 icon: Icons.assessment_rounded,
@@ -1050,14 +905,12 @@ class _ModuleTile extends StatelessWidget {
   final IconData icon;
   final Color color;
   final String title;
-  final String? badgeText;
   final VoidCallback onTap;
 
   const _ModuleTile({
     required this.icon,
     required this.color,
     required this.title,
-    this.badgeText,
     required this.onTap,
   });
 
@@ -1071,66 +924,36 @@ class _ModuleTile extends StatelessWidget {
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: badgeText != null
-                ? color.withValues(alpha: 0.22)
-                : Colors.black12,
-          ),
+          border: Border.all(color: Colors.black12),
         ),
-        child: Stack(
-          children: [
-            Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(icon, size: 18, color: color),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    title,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 10.5,
-                      height: 1.15,
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-            if (badgeText != null)
-              Positioned(
-                top: 0,
-                right: 0,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(5),
-                  ),
-                  child: Text(
-                    badgeText!,
-                    style: TextStyle(
-                      fontSize: 7.5,
-                      fontWeight: FontWeight.w800,
-                      color: color,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
+        child: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
                 ),
+                child: Icon(icon, size: 18, color: color),
               ),
-          ],
+              const SizedBox(height: 6),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 10.5,
+                  height: 1.15,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
         ),
       ),
     );
