@@ -75,6 +75,15 @@ class BusinessProfile {
   final String defaultPayrollAccountId;
   final String defaultPayrollPaymentMode;
 
+  // Desktop Sidebar & Dashboard Workspace Pins
+  static const List<String> defaultPinnedTabs = [
+    'new_order',
+    'orders',
+    'bills',
+    'cash_bank',
+  ];
+  final List<String> pinnedTabs;
+
   const BusinessProfile({
     required this.brandName,
     this.legalName = '',
@@ -110,10 +119,19 @@ class BusinessProfile {
     this.autoLinkPayrollToCashBank = true,
     this.defaultPayrollAccountId = 'acc_bank',
     this.defaultPayrollPaymentMode = 'Bank Transfer',
+    this.pinnedTabs = defaultPinnedTabs,
   });
 
   factory BusinessProfile.fromMap(Map<String, dynamic> map) {
     final rawCustom = (map['customFields'] as List<dynamic>? ?? []);
+    final hasPinned = map.containsKey('pinnedTabs') && map['pinnedTabs'] is List;
+    final parsedPinned = hasPinned
+        ? (map['pinnedTabs'] as List)
+            .map((e) => e.toString())
+            .where((e) => e.isNotEmpty)
+            .toList()
+        : List<String>.from(defaultPinnedTabs);
+
     return BusinessProfile(
       brandName: (map['brandName'] ?? 'OrderDesk') as String,
       legalName: (map['legalName'] ?? '') as String,
@@ -166,6 +184,7 @@ class BusinessProfile {
           (map['defaultPayrollAccountId'] ?? 'acc_bank') as String,
       defaultPayrollPaymentMode:
           (map['defaultPayrollPaymentMode'] ?? 'Bank Transfer') as String,
+      pinnedTabs: parsedPinned,
     );
   }
 
@@ -204,6 +223,7 @@ class BusinessProfile {
         'autoLinkPayrollToCashBank': autoLinkPayrollToCashBank,
         'defaultPayrollAccountId': defaultPayrollAccountId,
         'defaultPayrollPaymentMode': defaultPayrollPaymentMode,
+        'pinnedTabs': pinnedTabs,
       };
 
   BusinessProfile copyWith({
@@ -241,6 +261,7 @@ class BusinessProfile {
     bool? autoLinkPayrollToCashBank,
     String? defaultPayrollAccountId,
     String? defaultPayrollPaymentMode,
+    List<String>? pinnedTabs,
   }) {
     return BusinessProfile(
       brandName: brandName ?? this.brandName,
@@ -289,6 +310,7 @@ class BusinessProfile {
           defaultPayrollAccountId ?? this.defaultPayrollAccountId,
       defaultPayrollPaymentMode:
           defaultPayrollPaymentMode ?? this.defaultPayrollPaymentMode,
+      pinnedTabs: pinnedTabs ?? this.pinnedTabs,
     );
   }
 }

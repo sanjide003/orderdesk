@@ -30,6 +30,7 @@ class DashboardScreen extends StatefulWidget {
   final VoidCallback onOpenProduction;
   final VoidCallback onOpenStockLedger;
   final VoidCallback onOpenStaffPayroll;
+  final void Function(String keyId)? onTogglePin;
 
   const DashboardScreen({
     super.key,
@@ -53,6 +54,7 @@ class DashboardScreen extends StatefulWidget {
     required this.onOpenProduction,
     required this.onOpenStockLedger,
     required this.onOpenStaffPayroll,
+    this.onTogglePin,
   });
 
   @override
@@ -448,6 +450,187 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ],
         );
 
+        final salesModules = [
+          _DashboardModuleDef(
+            keyId: 'new_order',
+            icon: Icons.add_shopping_cart_rounded,
+            color: primary,
+            title: s.t('tile_new_order'),
+            onTap: () => widget.onNavigateTab(2),
+          ),
+          _DashboardModuleDef(
+            keyId: 'orders',
+            icon: Icons.receipt_long_rounded,
+            color: Colors.blue.shade700,
+            title: s.t('tile_orders'),
+            onTap: () => widget.onNavigateTab(3),
+          ),
+          _DashboardModuleDef(
+            keyId: 'bills',
+            icon: Icons.picture_as_pdf_rounded,
+            color: const Color(0xFFEA580C),
+            title: s.t('tile_bills_print'),
+            onTap: widget.onOpenBills,
+          ),
+          _DashboardModuleDef(
+            keyId: 'products',
+            icon: Icons.inventory_2_rounded,
+            color: Colors.amber.shade800,
+            title: s.t('tile_products'),
+            onTap: widget.onOpenProducts,
+          ),
+        ];
+
+        final purchaseMfgModules = [
+          _DashboardModuleDef(
+            keyId: 'raw_materials',
+            icon: Icons.grain_rounded,
+            color: Colors.brown.shade700,
+            title: s.t('tile_raw_materials'),
+            onTap: widget.onOpenRawMaterials,
+          ),
+          _DashboardModuleDef(
+            keyId: 'purchases',
+            icon: Icons.shopping_bag_rounded,
+            color: Colors.deepOrange.shade700,
+            title: s.t('tile_purchases'),
+            onTap: widget.onOpenPurchases,
+          ),
+          _DashboardModuleDef(
+            keyId: 'production',
+            icon: Icons.precision_manufacturing_rounded,
+            color: Colors.cyan.shade800,
+            title: s.t('tile_production_batch'),
+            onTap: widget.onOpenProduction,
+          ),
+          _DashboardModuleDef(
+            keyId: 'stock_ledger',
+            icon: Icons.warehouse_rounded,
+            color: Colors.teal.shade700,
+            title: s.t('tile_stock_ledger'),
+            onTap: widget.onOpenStockLedger,
+          ),
+        ];
+
+        final accountsGstModules = [
+          _DashboardModuleDef(
+            keyId: 'income_expense',
+            icon: Icons.account_balance_wallet_rounded,
+            color: const Color(0xFF047857),
+            title: s.t('tile_income_expense'),
+            onTap: widget.onOpenIncomeExpense,
+          ),
+          _DashboardModuleDef(
+            keyId: 'cash_bank',
+            icon: Icons.account_balance_rounded,
+            color: Colors.blue.shade800,
+            title: s.t('tile_cash_bank'),
+            onTap: widget.onOpenCashBank,
+          ),
+          _DashboardModuleDef(
+            keyId: 'staff_payroll',
+            icon: Icons.badge_rounded,
+            color: Colors.purple.shade700,
+            title: s.t('tile_staff_payroll'),
+            onTap: widget.onOpenStaffPayroll,
+          ),
+          _DashboardModuleDef(
+            keyId: 'gst_reports',
+            icon: Icons.assessment_rounded,
+            color: Colors.indigo.shade800,
+            title: s.t('tile_gst_reports'),
+            onTap: widget.onOpenGstReports,
+          ),
+        ];
+
+        final customersWaModules = [
+          _DashboardModuleDef(
+            keyId: 'customers',
+            icon: Icons.people_alt_rounded,
+            color: Colors.indigo.shade700,
+            title: s.t('tile_customers'),
+            onTap: widget.onOpenCustomers,
+          ),
+          _DashboardModuleDef(
+            keyId: 'templates',
+            icon: Icons.format_list_numbered_rounded,
+            color: const Color(0xFF16A34A),
+            title: s.t('tile_templates'),
+            onTap: () => widget.onNavigateTab(1),
+          ),
+          _DashboardModuleDef(
+            keyId: 'bulk_whatsapp',
+            icon: Icons.campaign_rounded,
+            color: const Color(0xFF0D9488),
+            title: s.t('tile_bulk_whatsapp'),
+            onTap: widget.onOpenBulkWhatsApp,
+          ),
+          _DashboardModuleDef(
+            keyId: 'message_logs',
+            icon: Icons.history_rounded,
+            color: Colors.deepPurple.shade600,
+            title: s.t('tile_message_logs'),
+            onTap: widget.onOpenMessageHistory,
+          ),
+        ];
+
+        final systemModules = [
+          _DashboardModuleDef(
+            keyId: 'erp_plan',
+            icon: Icons.fact_check_rounded,
+            color: primary,
+            title: s.t('tile_erp_plan'),
+            onTap: widget.onOpenErpPlan,
+          ),
+          _DashboardModuleDef(
+            keyId: 'settings',
+            icon: Icons.tune_rounded,
+            color: Colors.blueGrey.shade700,
+            title: s.t('tile_business_app'),
+            onTap: widget.onOpenSettings,
+          ),
+          _DashboardModuleDef(
+            keyId: 'bin',
+            icon: Icons.delete_sweep_rounded,
+            color: Colors.red.shade700,
+            title: s.t('tile_bin'),
+            onTap: widget.onOpenBin,
+          ),
+        ];
+
+        final allModulesMap = <String, _DashboardModuleDef>{
+          for (final m in [
+            ...salesModules,
+            ...purchaseMfgModules,
+            ...accountsGstModules,
+            ...customersWaModules,
+            ...systemModules,
+          ])
+            m.keyId: m,
+        };
+
+        final pinnedKeys = widget.profile.pinnedTabs;
+        final pinnedSet = pinnedKeys.toSet();
+        final pinnedModules = pinnedKeys
+            .map((k) => allModulesMap[k])
+            .whereType<_DashboardModuleDef>()
+            .toList();
+
+        Widget buildModuleTile(_DashboardModuleDef m) {
+          final isPinned = pinnedSet.contains(m.keyId);
+          return _ModuleTile(
+            icon: m.icon,
+            color: m.color,
+            title: m.title,
+            onTap: m.onTap,
+            isPinned: isPinned,
+            pinTooltip: isPinned ? s.t('unpin_item') : s.t('pin_item'),
+            onTogglePin: widget.onTogglePin == null
+                ? null
+                : () => widget.onTogglePin!(m.keyId),
+          );
+        }
+
         Widget workspaceSection(String subHeading, List<Widget> tiles) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -489,6 +672,73 @@ class _DashboardScreenState extends State<DashboardScreen> {
           );
         }
 
+        final desktopPinnedWorkspace = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.push_pin_rounded, size: 15, color: primary),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    s.t('pinned_workspace'),
+                    style: const TextStyle(
+                        fontSize: 14, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                if (pinnedModules.isNotEmpty)
+                  Text(
+                    '${pinnedModules.length}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.grey.shade600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (pinnedModules.isEmpty)
+              Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 18, vertical: 22),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.black12),
+                ),
+                child: Column(
+                  children: [
+                    Icon(Icons.push_pin_outlined,
+                        size: 24, color: Colors.grey.shade400),
+                    const SizedBox(height: 8),
+                    Text(
+                      s.t('pinned_empty_hint'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey.shade600,
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              GridView.count(
+                crossAxisCount: 3,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                crossAxisSpacing: 8,
+                mainAxisSpacing: 8,
+                childAspectRatio: 1.32,
+                children: pinnedModules.map(buildModuleTile).toList(),
+              ),
+          ],
+        );
+
         final modulesGrid = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -496,134 +746,37 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 style:
                     const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
             const SizedBox(height: 8),
-            workspaceSection(s.t('ws_sales_billing'), [
-              _ModuleTile(
-                icon: Icons.add_shopping_cart_rounded,
-                color: primary,
-                title: s.t('tile_new_order'),
-                onTap: () => widget.onNavigateTab(2),
+            if (pinnedModules.isNotEmpty) ...[
+              workspaceSection(
+                s.t('sidebar_pinned'),
+                pinnedModules.map(buildModuleTile).toList(),
               ),
-              _ModuleTile(
-                icon: Icons.receipt_long_rounded,
-                color: Colors.blue.shade700,
-                title: s.t('tile_orders'),
-                onTap: () => widget.onNavigateTab(3),
-              ),
-              _ModuleTile(
-                icon: Icons.picture_as_pdf_rounded,
-                color: const Color(0xFFEA580C),
-                title: s.t('tile_bills_print'),
-                onTap: widget.onOpenBills,
-              ),
-              _ModuleTile(
-                icon: Icons.inventory_2_rounded,
-                color: Colors.amber.shade800,
-                title: s.t('tile_products'),
-                onTap: widget.onOpenProducts,
-              ),
-            ]),
+              const SizedBox(height: 10),
+            ],
+            workspaceSection(
+              s.t('ws_sales_billing'),
+              salesModules.map(buildModuleTile).toList(),
+            ),
             const SizedBox(height: 10),
-            workspaceSection(s.t('ws_purchase_manufacturing'), [
-              _ModuleTile(
-                icon: Icons.grain_rounded,
-                color: Colors.brown.shade700,
-                title: s.t('tile_raw_materials'),
-                onTap: widget.onOpenRawMaterials,
-              ),
-              _ModuleTile(
-                icon: Icons.shopping_bag_rounded,
-                color: Colors.deepOrange.shade700,
-                title: s.t('tile_purchases'),
-                onTap: widget.onOpenPurchases,
-              ),
-              _ModuleTile(
-                icon: Icons.precision_manufacturing_rounded,
-                color: Colors.cyan.shade800,
-                title: s.t('tile_production_batch'),
-                onTap: widget.onOpenProduction,
-              ),
-              _ModuleTile(
-                icon: Icons.warehouse_rounded,
-                color: Colors.teal.shade700,
-                title: s.t('tile_stock_ledger'),
-                onTap: widget.onOpenStockLedger,
-              ),
-            ]),
+            workspaceSection(
+              s.t('ws_purchase_manufacturing'),
+              purchaseMfgModules.map(buildModuleTile).toList(),
+            ),
             const SizedBox(height: 10),
-            workspaceSection(s.t('ws_accounts_gst'), [
-              _ModuleTile(
-                icon: Icons.account_balance_wallet_rounded,
-                color: const Color(0xFF047857),
-                title: s.t('tile_income_expense'),
-                onTap: widget.onOpenIncomeExpense,
-              ),
-              _ModuleTile(
-                icon: Icons.account_balance_rounded,
-                color: Colors.blue.shade800,
-                title: s.t('tile_cash_bank'),
-                onTap: widget.onOpenCashBank,
-              ),
-              _ModuleTile(
-                icon: Icons.badge_rounded,
-                color: Colors.purple.shade700,
-                title: s.t('tile_staff_payroll'),
-                onTap: widget.onOpenStaffPayroll,
-              ),
-              _ModuleTile(
-                icon: Icons.assessment_rounded,
-                color: Colors.indigo.shade800,
-                title: s.t('tile_gst_reports'),
-                onTap: widget.onOpenGstReports,
-              ),
-            ]),
+            workspaceSection(
+              s.t('ws_accounts_gst'),
+              accountsGstModules.map(buildModuleTile).toList(),
+            ),
             const SizedBox(height: 10),
-            workspaceSection(s.t('ws_customers_whatsapp'), [
-              _ModuleTile(
-                icon: Icons.people_alt_rounded,
-                color: Colors.indigo.shade700,
-                title: s.t('tile_customers'),
-                onTap: widget.onOpenCustomers,
-              ),
-              _ModuleTile(
-                icon: Icons.format_list_numbered_rounded,
-                color: const Color(0xFF16A34A),
-                title: s.t('tile_templates'),
-                onTap: () => widget.onNavigateTab(1),
-              ),
-              _ModuleTile(
-                icon: Icons.campaign_rounded,
-                color: const Color(0xFF0D9488),
-                title: s.t('tile_bulk_whatsapp'),
-                onTap: widget.onOpenBulkWhatsApp,
-              ),
-              _ModuleTile(
-                icon: Icons.history_rounded,
-                color: Colors.deepPurple.shade600,
-                title: s.t('tile_message_logs'),
-                onTap: widget.onOpenMessageHistory,
-              ),
-            ]),
+            workspaceSection(
+              s.t('ws_customers_whatsapp'),
+              customersWaModules.map(buildModuleTile).toList(),
+            ),
             const SizedBox(height: 10),
-            workspaceSection(s.t('ws_system_settings'), [
-              _ModuleTile(
-                icon: Icons.fact_check_rounded,
-                color: primary,
-                title: s.t('tile_erp_plan'),
-                onTap: widget.onOpenErpPlan,
-              ),
-              _ModuleTile(
-                icon: Icons.tune_rounded,
-                color: Colors.blueGrey.shade700,
-                title: s.t('tile_business_app'),
-                onTap: widget.onOpenSettings,
-              ),
-              _ModuleTile(
-                icon: Icons.delete_sweep_rounded,
-                color: Colors.red.shade700,
-                title: s.t('tile_bin'),
-                onTap: widget.onOpenBin,
-              ),
-            ]),
+            workspaceSection(
+              s.t('ws_system_settings'),
+              systemModules.map(buildModuleTile).toList(),
+            ),
           ],
         );
 
@@ -807,7 +960,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     flex: 5,
                     child: Column(
                       children: [
-                        modulesGrid,
+                        desktopPinnedWorkspace,
                         const SizedBox(height: 14),
                         versionCard,
                       ],
@@ -901,17 +1054,39 @@ class _MiniBadge extends StatelessWidget {
   }
 }
 
+class _DashboardModuleDef {
+  final String keyId;
+  final IconData icon;
+  final Color color;
+  final String title;
+  final VoidCallback onTap;
+
+  const _DashboardModuleDef({
+    required this.keyId,
+    required this.icon,
+    required this.color,
+    required this.title,
+    required this.onTap,
+  });
+}
+
 class _ModuleTile extends StatelessWidget {
   final IconData icon;
   final Color color;
   final String title;
   final VoidCallback onTap;
+  final bool isPinned;
+  final VoidCallback? onTogglePin;
+  final String? pinTooltip;
 
   const _ModuleTile({
     required this.icon,
     required this.color,
     required this.title,
     required this.onTap,
+    this.isPinned = false,
+    this.onTogglePin,
+    this.pinTooltip,
   });
 
   @override
@@ -920,40 +1095,68 @@ class _ModuleTile extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: Colors.black12),
         ),
-        child: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
+        child: Stack(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+              child: Center(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: color.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(icon, size: 18, color: color),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      title,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 10.5,
+                        height: 1.15,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
                 ),
-                child: Icon(icon, size: 18, color: color),
               ),
-              const SizedBox(height: 6),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 10.5,
-                  height: 1.15,
+            ),
+            if (onTogglePin != null)
+              Positioned(
+                top: 2,
+                right: 2,
+                child: Tooltip(
+                  message: pinTooltip ?? '',
+                  child: InkWell(
+                    onTap: onTogglePin,
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(
+                        isPinned
+                            ? Icons.push_pin_rounded
+                            : Icons.push_pin_outlined,
+                        size: 13,
+                        color: isPinned ? color : Colors.grey.shade400,
+                      ),
+                    ),
+                  ),
                 ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
               ),
-            ],
-          ),
+          ],
         ),
       ),
     );

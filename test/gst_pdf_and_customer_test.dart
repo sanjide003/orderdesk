@@ -1540,5 +1540,28 @@ void main() {
       expect(reportPdfBytes.length, greaterThan(500));
       expect(ascii.decode(reportPdfBytes.take(5).toList()), '%PDF-');
     });
+
+    test('BusinessProfile.pinnedTabs defaults, serializes, and preserves empty pin list', () {
+      // Legacy doc missing pinnedTabs falls back to starter defaultPinnedTabs
+      final legacy = BusinessProfile.fromMap({
+        'brandName': 'Malabar Spices',
+      });
+      expect(legacy.pinnedTabs, BusinessProfile.defaultPinnedTabs);
+
+      // Custom pins roundtrip
+      final custom = testProfile.copyWith(
+        pinnedTabs: ['orders', 'production', 'gst_reports'],
+      );
+      final restoredCustom = BusinessProfile.fromMap(custom.toMap());
+      expect(
+        restoredCustom.pinnedTabs,
+        ['orders', 'production', 'gst_reports'],
+      );
+
+      // Explicit empty list preserved without reverting to defaults
+      final emptyPins = testProfile.copyWith(pinnedTabs: []);
+      final restoredEmpty = BusinessProfile.fromMap(emptyPins.toMap());
+      expect(restoredEmpty.pinnedTabs, isEmpty);
+    });
   });
 }

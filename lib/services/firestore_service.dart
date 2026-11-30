@@ -25,6 +25,8 @@ class FirestoreService {
   /// Instant optimistic state notifiers so UI updates immediately across all screens
   final ValueNotifier<String?> languageNotifier = ValueNotifier<String?>(null);
   final ValueNotifier<int?> colorNotifier = ValueNotifier<int?>(null);
+  final ValueNotifier<List<String>?> pinnedTabsNotifier =
+      ValueNotifier<List<String>?>(null);
 
   static String normalizePhoneKey(String rawPhone) {
     final digits = rawPhone.replaceAll(RegExp(r'[^0-9]'), '');
@@ -45,6 +47,7 @@ class FirestoreService {
         return profile.copyWith(
           appLanguage: languageNotifier.value ?? profile.appLanguage,
           primaryColorHex: colorNotifier.value ?? profile.primaryColorHex,
+          pinnedTabs: pinnedTabsNotifier.value ?? profile.pinnedTabs,
         );
       },
     );
@@ -53,6 +56,7 @@ class FirestoreService {
   Future<void> saveBusinessProfile(BusinessProfile profile) async {
     colorNotifier.value = profile.primaryColorHex;
     languageNotifier.value = profile.appLanguage;
+    pinnedTabsNotifier.value = List<String>.from(profile.pinnedTabs);
     await _db
         .collection('settings')
         .doc('business_profile')
@@ -65,6 +69,15 @@ class FirestoreService {
         .collection('settings')
         .doc('business_profile')
         .set({'appLanguage': lang}, SetOptions(merge: true));
+  }
+
+  Future<void> updatePinnedTabs(List<String> tabs) async {
+    final cleaned = List<String>.from(tabs);
+    pinnedTabsNotifier.value = cleaned;
+    await _db
+        .collection('settings')
+        .doc('business_profile')
+        .set({'pinnedTabs': cleaned}, SetOptions(merge: true));
   }
 
   Stream<DeliveryRules> watchDeliveryRules() {

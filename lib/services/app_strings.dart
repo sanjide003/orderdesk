@@ -655,6 +655,11 @@ class AppStrings {
     'auto_link_payroll_cash_sub': 'Default setting when recording staff advances or marking salaries paid (can override per entry)',
     'default_payroll_account': 'Default Payroll Account',
     'default_payroll_mode': 'Default Payroll Mode',
+    'sidebar_pinned': 'Pinned',
+    'pinned_workspace': 'Pinned Workspace',
+    'pin_item': 'Pin to top',
+    'unpin_item': 'Unpin',
+    'pinned_empty_hint': 'Pin frequently used modules from the left sidebar to access them here.',
   };
 
   static const Map<String, String> _ml = {
@@ -1303,5 +1308,10 @@ class AppStrings {
     'auto_link_payroll_cash_sub': 'പുതിയ എൻട്രികളിൽ ഡിഫോൾട്ട് ആയി ഓൺ ആകും (ഓരോ എൻട്രിയിലും മാറ്റാനും സാധിക്കും)',
     'default_payroll_account': 'ഡിഫോൾട്ട് പേറോൾ അക്കൗണ്ട്',
     'default_payroll_mode': 'ഡിഫോൾട്ട് പേയ്മെന്റ് രീതി',
+    'sidebar_pinned': 'പിൻ ചെയ്തവ',
+    'pinned_workspace': 'പിൻ ചെയ്ത ഷോർട്ട്കട്ടുകൾ',
+    'pin_item': 'മുകളിലേക്ക് പിൻ ചെയ്യുക',
+    'unpin_item': 'പിൻ ഒഴിവാക്കുക',
+    'pinned_empty_hint': 'സ്ഥിരമായി ഉപയോഗിക്കുന്നവ ഇടതുവശത്തെ മെനുവിൽ നിന്ന് പിൻ ചെയ്താൽ ഇവിടെ കാണാം.',
   };
 }
