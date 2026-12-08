@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:js_interop';
+import 'dart:typed_data';
 
 @JS('orderDeskPwa.canInstall')
 external JSBoolean? _jsCanInstall();
@@ -17,6 +19,13 @@ external void _jsReloadWithFreshCache();
 
 @JS('orderDeskPwa.openExternalUrl')
 external JSBoolean? _jsOpenExternalUrl(JSString url);
+
+@JS('orderDeskPwa.downloadBase64File')
+external JSBoolean? _jsDownloadBase64File(
+  JSString base64Data,
+  JSString filename,
+  JSString mimeType,
+);
 
 class WebPwaBridge {
   static bool canInstallPwa() {
@@ -63,6 +72,24 @@ class WebPwaBridge {
   static bool openExternalUrl(String url) {
     try {
       return _jsOpenExternalUrl(url.toJS)?.toDart ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static bool downloadBytes({
+    required Uint8List bytes,
+    required String filename,
+    required String mimeType,
+  }) {
+    try {
+      final b64 = base64Encode(bytes);
+      return _jsDownloadBase64File(
+            b64.toJS,
+            filename.toJS,
+            mimeType.toJS,
+          )?.toDart ??
+          false;
     } catch (_) {
       return false;
     }

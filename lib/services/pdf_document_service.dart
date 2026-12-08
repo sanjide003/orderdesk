@@ -6,13 +6,36 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import '../models/accounting_models.dart';
 import '../models/business_profile.dart';
 import '../models/enterprise_models.dart';
+import '../models/manufacturing_models.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
+import '../models/purchase_models.dart';
 import '../models/staff_models.dart';
 import 'accounting_service.dart';
 import 'pincode_service.dart';
+
+class BarcodeLabelRequest {
+  final String productName;
+  final String packLabel;
+  final String skuCode;
+  final double price;
+  final String hsnCode;
+  final String subtitle;
+  final int copies;
+
+  const BarcodeLabelRequest({
+    required this.productName,
+    required this.packLabel,
+    required this.skuCode,
+    required this.price,
+    this.hsnCode = '',
+    this.subtitle = '',
+    this.copies = 1,
+  });
+}
 
 class _ResolvedOrderTaxLine {
   final OrderItem item;
@@ -2882,6 +2905,1131 @@ class PdfDocumentService {
                   ])),
             ],
           ),
+        ],
+      ),
+    );
+    return pdf.save();
+  }
+
+  // -------------------- Phase 10 Universal Module & Barcode PDFs --------------------
+
+  static pw.Widget _reportHeader({
+    required BusinessProfile profile,
+    required String reportTitle,
+    required String rightMeta,
+  }) {
+    final sellerTitle = profile.legalName.trim().isNotEmpty
+        ? profile.legalName.trim()
+        : profile.brandName;
+    final df = DateFormat('dd MMM yyyy');
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      children: [
+        pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(sellerTitle,
+                    style: pw.TextStyle(
+                        fontSize: 14,
+                        fontWeight: pw.FontWeight.bold,
+                        color: _black)),
+                if (profile.gstin.trim().isNotEmpty)
+                  pw.Text('GSTIN: ${profile.gstin.trim()}',
+                      style: const pw.TextStyle(fontSize: 8.5, color: _black)),
+              ],
+            ),
+            pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.end,
+              children: [
+                pw.Text(reportTitle,
+                    style: pw.TextStyle(
+                        fontSize: 12,
+                        fontWeight: pw.FontWeight.bold,
+                        color: _black)),
+                pw.Text('Generated: ${df.format(DateTime.now())}',
+                    style: const pw.TextStyle(fontSize: 8, color: _black)),
+                if (rightMeta.isNotEmpty)
+                  pw.Text(rightMeta,
+                      style: pw.TextStyle(
+                          fontSize: 8.5,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _black)),
+              ],
+            ),
+          ],
+        ),
+        pw.SizedBox(height: 8),
+        pw.Divider(color: _black, thickness: 0.9),
+        pw.SizedBox(height: 8),
+      ],
+    );
+  }
+
+  /// 1. Sales / Orders Register A4 PDF
+  static Future<Uint8List> buildSalesRegisterPdf({
+    required List<OrderModel> orders,
+    required BusinessProfile profile,
+    String periodLabel = 'All Filtered Orders',
+  }) async {
+    final fonts = await _loadFonts();
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(base: fonts.regular, bold: fonts.bold),
+    );
+    final df = DateFormat('dd MMM yy');
+    String m(double v) => _money(v, fonts.supportsRupee);
+
+    double sumTaxable = 0;
+    double sumTax = 0;
+    double sumTotal = 0;
+    double sumDue = 0;
+    for (final o in orders) {
+      if (!o.isPromotional && !o.isRto) {
+        sumTaxable += o.taxableSubtotal;
+        sumTax += o.totalTax;
+        sumTotal += o.totalAmount;
+        sumDue += o.balanceDue;
+      }
+    }
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(22),
+        build: (_) => [
+          _reportHeader(
+            profile: profile,
+            reportTitle: 'SALES & ORDERS REGISTER',
+            rightMeta: '$periodLabel · ${orders.length} orders',
+          ),
+          pw.Table(
+            border: pw.TableBorder.all(color: _black, width: 0.6),
+            children: [
+              pw.TableRow(children: [
+                _th('Date', align: pw.TextAlign.left),
+                _th('Invoice', align: pw.TextAlign.left),
+                _th('Customer', align: pw.TextAlign.left),
+                _th('Status', align: pw.TextAlign.left),
+                _th('Taxable', align: pw.TextAlign.right),
+                _th('Tax', align: pw.TextAlign.right),
+                _th('Total', align: pw.TextAlign.right),
+                _th('Due', align: pw.TextAlign.right),
+              ]),
+              ...orders.map((o) => pw.TableRow(children: [
+                    _td(df.format(o.createdAt)),
+                    _td(o.displayInvoiceNumber),
+                    _td('${o.customerName}${o.isPromotional ? " [PROMO]" : ""}'),
+                    _td('${o.status} / ${o.paymentStatus}'),
+                    _td(m(o.taxableSubtotal), align: pw.TextAlign.right),
+                    _td(m(o.totalTax), align: pw.TextAlign.right),
+                    _td(m(o.totalAmount), align: pw.TextAlign.right, bold: true),
+                    _td(m(o.balanceDue), align: pw.TextAlign.right),
+                  ])),
+              pw.TableRow(children: [
+                _td('TOTAL', bold: true),
+                _td('${orders.length}', bold: true),
+                _td(''),
+                _td(''),
+                _td(m(sumTaxable), align: pw.TextAlign.right, bold: true),
+                _td(m(sumTax), align: pw.TextAlign.right, bold: true),
+                _td(m(sumTotal), align: pw.TextAlign.right, bold: true),
+                _td(m(sumDue), align: pw.TextAlign.right, bold: true),
+              ]),
+            ],
+          ),
+        ],
+      ),
+    );
+    return pdf.save();
+  }
+
+  /// 2. Product Catalog & B2B Tier Price List A4 PDF
+  static Future<Uint8List> buildProductCatalogPdf({
+    required List<ProductModel> products,
+    required BusinessProfile profile,
+  }) async {
+    final fonts = await _loadFonts();
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(base: fonts.regular, bold: fonts.bold),
+    );
+    String m(double v) => _money(v, fonts.supportsRupee);
+
+    final rows = <pw.TableRow>[
+      pw.TableRow(children: [
+        _th('Product', align: pw.TextAlign.left),
+        _th('Pack', align: pw.TextAlign.left),
+        _th('HSN / GST', align: pw.TextAlign.left),
+        _th('Retail', align: pw.TextAlign.right),
+        _th('Wholesale', align: pw.TextAlign.right),
+        _th('Distributor', align: pw.TextAlign.right),
+        _th('Stock', align: pw.TextAlign.right),
+      ]),
+    ];
+
+    for (final p in products) {
+      for (final pk in p.packs) {
+        rows.add(pw.TableRow(children: [
+          _td('${p.name}${p.active ? "" : " (Inactive)"}', bold: true),
+          _td(pk.label),
+          _td('${p.hsnCode.isEmpty ? "-" : p.hsnCode} (${p.gstPercent.toStringAsFixed(0)}%)'),
+          _td(m(pk.price), align: pw.TextAlign.right, bold: true),
+          _td(pk.wholesalePrice > 0 ? '${m(pk.wholesalePrice)} (${pk.wholesaleMinQty}+)' : '-', align: pw.TextAlign.right),
+          _td(pk.distributorPrice > 0 ? m(pk.distributorPrice) : '-', align: pw.TextAlign.right),
+          _td(pk.finishedStock.toStringAsFixed(0), align: pw.TextAlign.right),
+        ]));
+      }
+    }
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(22),
+        build: (_) => [
+          _reportHeader(
+            profile: profile,
+            reportTitle: 'PRODUCT & TIER PRICE CATALOG',
+            rightMeta: '${products.length} products',
+          ),
+          pw.Table(
+            border: pw.TableBorder.all(color: _black, width: 0.6),
+            children: rows,
+          ),
+        ],
+      ),
+    );
+    return pdf.save();
+  }
+
+  /// 3. Product Code128 Barcode & Price Tag Sticker Grid PDF (A4 3x8 = 24-up or 2x6 = 12-up)
+  static Future<Uint8List> buildProductBarcodeLabelsPdf({
+    required List<BarcodeLabelRequest> labels,
+    required BusinessProfile profile,
+    int columns = 3,
+  }) async {
+    final fonts = await _loadFonts();
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(base: fonts.regular, bold: fonts.bold),
+    );
+    final brand = profile.brandName.trim().isNotEmpty
+        ? profile.brandName.trim()
+        : profile.legalName.trim();
+    String m(double v) => _money(v, fonts.supportsRupee);
+
+    final expanded = <BarcodeLabelRequest>[];
+    for (final req in labels) {
+      final count = req.copies.clamp(1, 96);
+      for (int i = 0; i < count; i++) {
+        expanded.add(req);
+      }
+    }
+    if (expanded.isEmpty) {
+      expanded.add(const BarcodeLabelRequest(
+        productName: 'Sample SKU',
+        packLabel: '500g',
+        skuCode: 'OD-SAMPLE-500',
+        price: 100,
+      ));
+    }
+
+    final safeCols = columns.clamp(2, 3);
+    final perPage = safeCols == 3 ? 24 : 12;
+
+    for (int offset = 0; offset < expanded.length; offset += perPage) {
+      final slice = expanded.skip(offset).take(perPage).toList();
+      final gridRows = <pw.TableRow>[];
+      for (int i = 0; i < slice.length; i += safeCols) {
+        final cells = <pw.Widget>[];
+        for (int c = 0; c < safeCols; c++) {
+          if (i + c < slice.length) {
+            final item = slice[i + c];
+            final safeCode = item.skuCode.trim().isEmpty
+                ? 'OD-SKU'
+                : item.skuCode.trim().replaceAll(RegExp(r'[^A-Za-z0-9\-_]'), '-');
+            cells.add(
+              pw.Container(
+                height: safeCols == 3 ? 90 : 120,
+                padding: const pw.EdgeInsets.all(6),
+                decoration: pw.BoxDecoration(
+                  border: pw.Border.all(color: _black, width: 0.5),
+                ),
+                child: pw.Column(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: pw.CrossAxisAlignment.center,
+                  children: [
+                    pw.Text(
+                      brand,
+                      maxLines: 1,
+                      style: pw.TextStyle(
+                          fontSize: 6.5,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _black),
+                    ),
+                    pw.Text(
+                      '${item.productName} (${item.packLabel})',
+                      maxLines: 2,
+                      textAlign: pw.TextAlign.center,
+                      style: pw.TextStyle(
+                          fontSize: safeCols == 3 ? 7.5 : 9,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _black),
+                    ),
+                    pw.BarcodeWidget(
+                      barcode: pw.Barcode.code128(),
+                      data: safeCode,
+                      width: safeCols == 3 ? 130 : 180,
+                      height: safeCols == 3 ? 26 : 34,
+                      drawText: true,
+                      textStyle: const pw.TextStyle(fontSize: 6.5, color: _black),
+                    ),
+                    pw.Row(
+                      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                      children: [
+                        pw.Text(
+                          'MRP ${m(item.price)}',
+                          style: pw.TextStyle(
+                              fontSize: safeCols == 3 ? 8.5 : 10,
+                              fontWeight: pw.FontWeight.bold,
+                              color: _black),
+                        ),
+                        pw.Text(
+                          item.subtitle.isNotEmpty
+                              ? item.subtitle
+                              : (item.hsnCode.isNotEmpty ? 'HSN ${item.hsnCode}' : ''),
+                          style: const pw.TextStyle(fontSize: 6.5, color: _black),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          } else {
+            cells.add(pw.SizedBox());
+          }
+        }
+        gridRows.add(pw.TableRow(children: cells));
+      }
+
+      pdf.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(16),
+          build: (_) => pw.Table(
+            defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+            children: gridRows,
+          ),
+        ),
+      );
+    }
+    return pdf.save();
+  }
+
+  /// 4. Receivables & Payables Aging Summary A4 PDF
+  static Future<Uint8List> buildAgingSummaryPdf({
+    required List<CustomerCreditAgingRow> customerAging,
+    required List<SupplierPayableAgingRow> supplierAging,
+    required BusinessProfile profile,
+  }) async {
+    final fonts = await _loadFonts();
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(base: fonts.regular, bold: fonts.bold),
+    );
+    String m(double v) => _money(v, fonts.supportsRupee);
+    final activeRec = customerAging.where((r) => r.totalDue > 0).toList();
+    final activePay = supplierAging.where((r) => r.totalDue > 0).toList();
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(22),
+        build: (_) => [
+          _reportHeader(
+            profile: profile,
+            reportTitle: 'RECEIVABLES & PAYABLES AGING',
+            rightMeta: '${activeRec.length} Customers · ${activePay.length} Suppliers',
+          ),
+          pw.Text('Customer Receivables Aging',
+              style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: _black)),
+          pw.SizedBox(height: 4),
+          pw.Table(
+            border: pw.TableBorder.all(color: _black, width: 0.6),
+            children: [
+              pw.TableRow(children: [
+                _th('Customer', align: pw.TextAlign.left),
+                _th('0-30d', align: pw.TextAlign.right),
+                _th('31-60d', align: pw.TextAlign.right),
+                _th('61+d', align: pw.TextAlign.right),
+                _th('Total Due', align: pw.TextAlign.right),
+                _th('Limit', align: pw.TextAlign.right),
+              ]),
+              ...activeRec.map((r) => pw.TableRow(children: [
+                    _td('${r.customer.name}${r.overLimit ? " [OVER]" : ""}'),
+                    _td(m(r.bucket0To30), align: pw.TextAlign.right),
+                    _td(m(r.bucket31To60), align: pw.TextAlign.right),
+                    _td(m(r.bucket61Plus), align: pw.TextAlign.right),
+                    _td(m(r.totalDue), align: pw.TextAlign.right, bold: true),
+                    _td(r.customer.creditLimit > 0 ? m(r.customer.creditLimit) : '-', align: pw.TextAlign.right),
+                  ])),
+            ],
+          ),
+          pw.SizedBox(height: 14),
+          pw.Text('Supplier Payables Aging',
+              style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: _black)),
+          pw.SizedBox(height: 4),
+          pw.Table(
+            border: pw.TableBorder.all(color: _black, width: 0.6),
+            children: [
+              pw.TableRow(children: [
+                _th('Supplier', align: pw.TextAlign.left),
+                _th('0-30d', align: pw.TextAlign.right),
+                _th('31-60d', align: pw.TextAlign.right),
+                _th('61+d', align: pw.TextAlign.right),
+                _th('Total Payable', align: pw.TextAlign.right),
+              ]),
+              ...activePay.map((r) => pw.TableRow(children: [
+                    _td(r.supplier.name),
+                    _td(m(r.bucket0To30), align: pw.TextAlign.right),
+                    _td(m(r.bucket31To60), align: pw.TextAlign.right),
+                    _td(m(r.bucket61Plus), align: pw.TextAlign.right),
+                    _td(m(r.totalDue), align: pw.TextAlign.right, bold: true),
+                  ])),
+            ],
+          ),
+        ],
+      ),
+    );
+    return pdf.save();
+  }
+
+  /// 5. Quotations, Returns & RTO Summary A4 PDF
+  static Future<Uint8List> buildReturnsAndRtoSummaryPdf({
+    required List<QuotationModel> quotations,
+    required List<CreditDebitNoteModel> notes,
+    required List<OrderModel> rtoOrders,
+    required BusinessProfile profile,
+  }) async {
+    final fonts = await _loadFonts();
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(base: fonts.regular, bold: fonts.bold),
+    );
+    final df = DateFormat('dd MMM yy');
+    String m(double v) => _money(v, fonts.supportsRupee);
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(22),
+        build: (_) => [
+          _reportHeader(
+            profile: profile,
+            reportTitle: 'QUOTATIONS, RETURNS & RTO REPORT',
+            rightMeta: '${quotations.length} Quotes · ${notes.length} Notes · ${rtoOrders.length} RTO',
+          ),
+          pw.Text('Quotations (${quotations.length})',
+              style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: _black)),
+          pw.SizedBox(height: 4),
+          pw.Table(
+            border: pw.TableBorder.all(color: _black, width: 0.6),
+            children: [
+              pw.TableRow(children: [
+                _th('Quote No', align: pw.TextAlign.left),
+                _th('Date', align: pw.TextAlign.left),
+                _th('Customer', align: pw.TextAlign.left),
+                _th('Status', align: pw.TextAlign.left),
+                _th('Amount', align: pw.TextAlign.right),
+              ]),
+              ...quotations.map((q) => pw.TableRow(children: [
+                    _td(q.displayQuoteNumber),
+                    _td(df.format(q.createdAt)),
+                    _td(q.customerName),
+                    _td(q.status),
+                    _td(m(q.totalAmount), align: pw.TextAlign.right, bold: true),
+                  ])),
+            ],
+          ),
+          pw.SizedBox(height: 12),
+          pw.Text('Credit / Debit Notes (${notes.length})',
+              style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: _black)),
+          pw.SizedBox(height: 4),
+          pw.Table(
+            border: pw.TableBorder.all(color: _black, width: 0.6),
+            children: [
+              pw.TableRow(children: [
+                _th('Note No', align: pw.TextAlign.left),
+                _th('Type', align: pw.TextAlign.left),
+                _th('Party', align: pw.TextAlign.left),
+                _th('Reason', align: pw.TextAlign.left),
+                _th('Total', align: pw.TextAlign.right),
+              ]),
+              ...notes.map((n) => pw.TableRow(children: [
+                    _td(n.noteNumber),
+                    _td(n.isCreditNote ? 'Credit Note' : 'Debit Note'),
+                    _td(n.partyName),
+                    _td(n.reason),
+                    _td(m(n.totalAmount), align: pw.TextAlign.right, bold: true),
+                  ])),
+            ],
+          ),
+          pw.SizedBox(height: 12),
+          pw.Text('RTO Orders (${rtoOrders.length})',
+              style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: _black)),
+          pw.SizedBox(height: 4),
+          pw.Table(
+            border: pw.TableBorder.all(color: _black, width: 0.6),
+            children: [
+              pw.TableRow(children: [
+                _th('Invoice', align: pw.TextAlign.left),
+                _th('Customer', align: pw.TextAlign.left),
+                _th('Tracking', align: pw.TextAlign.left),
+                _th('Freight Loss', align: pw.TextAlign.right),
+              ]),
+              ...rtoOrders.map((o) => pw.TableRow(children: [
+                    _td(o.displayInvoiceNumber),
+                    _td(o.customerName),
+                    _td(o.trackingId),
+                    _td(m(o.rtoLossCharge), align: pw.TextAlign.right, bold: true),
+                  ])),
+            ],
+          ),
+        ],
+      ),
+    );
+    return pdf.save();
+  }
+
+  /// 6A. Single Purchase Bill Voucher A4 PDF
+  static Future<Uint8List> buildPurchaseBillPdf({
+    required PurchaseModel purchase,
+    required BusinessProfile profile,
+  }) async {
+    final fonts = await _loadFonts();
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(base: fonts.regular, bold: fonts.bold),
+    );
+    final df = DateFormat('dd MMM yyyy');
+    String m(double v) => _money(v, fonts.supportsRupee);
+
+    pdf.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(24),
+        build: (_) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            _reportHeader(
+              profile: profile,
+              reportTitle: 'PURCHASE BILL VOUCHER',
+              rightMeta: 'Bill: ${purchase.billNumber} · ${df.format(purchase.billDate)}',
+            ),
+            _kvLine('Supplier:', purchase.supplierName),
+            if (purchase.supplierGstin.isNotEmpty)
+              _kvLine('Supplier GSTIN:', purchase.supplierGstin),
+            _kvLine('GST Mode:', '${purchase.gstMode} · POS: ${purchase.placeOfSupply}'),
+            pw.SizedBox(height: 8),
+            pw.Table(
+              border: pw.TableBorder.all(color: _black, width: 0.7),
+              children: [
+                pw.TableRow(children: [
+                  _th('Item', align: pw.TextAlign.left),
+                  _th('HSN', align: pw.TextAlign.center),
+                  _th('Qty', align: pw.TextAlign.right),
+                  _th('Rate', align: pw.TextAlign.right),
+                  _th('Taxable', align: pw.TextAlign.right),
+                  _th('GST', align: pw.TextAlign.right),
+                  _th('Total', align: pw.TextAlign.right),
+                ]),
+                ...purchase.items.map((it) => pw.TableRow(children: [
+                      _td(it.itemName),
+                      _td(it.hsnCode, align: pw.TextAlign.center),
+                      _td('${it.qty} ${it.unit}', align: pw.TextAlign.right),
+                      _td(m(it.rate), align: pw.TextAlign.right),
+                      _td(m(it.taxableAmount), align: pw.TextAlign.right),
+                      _td(m(it.taxAmount), align: pw.TextAlign.right),
+                      _td(m(it.lineTotal), align: pw.TextAlign.right, bold: true),
+                    ])),
+              ],
+            ),
+            pw.SizedBox(height: 12),
+            pw.Align(
+              alignment: pw.Alignment.centerRight,
+              child: pw.SizedBox(
+                width: 240,
+                child: pw.Column(
+                  children: [
+                    _totalRow('Subtotal Taxable', m(purchase.subtotalTaxable)),
+                    if (purchase.isInterState)
+                      _totalRow('IGST ITC', m(purchase.igstTotal))
+                    else ...[
+                      _totalRow('CGST ITC', m(purchase.cgstTotal)),
+                      _totalRow('SGST ITC', m(purchase.sgstTotal)),
+                    ],
+                    if (purchase.otherCharges > 0)
+                      _totalRow('Other Charges', m(purchase.otherCharges)),
+                    pw.Divider(color: _black, thickness: 1),
+                    _totalRow('Grand Total', m(purchase.grandTotal), bold: true, fontSize: 11),
+                    _totalRow('Paid Amount', m(purchase.paidAmount)),
+                    _totalRow('Balance Due', m(purchase.balanceDue), bold: true),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    return pdf.save();
+  }
+
+  /// 6B. Purchase Register & ITC Summary A4 PDF
+  static Future<Uint8List> buildPurchaseRegisterPdf({
+    required List<PurchaseModel> purchases,
+    required BusinessProfile profile,
+  }) async {
+    final fonts = await _loadFonts();
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(base: fonts.regular, bold: fonts.bold),
+    );
+    final df = DateFormat('dd MMM yy');
+    String m(double v) => _money(v, fonts.supportsRupee);
+    final totItc = purchases.fold<double>(0, (s, p) => s + p.totalTax);
+    final totGrand = purchases.fold<double>(0, (s, p) => s + p.grandTotal);
+    final totDue = purchases.fold<double>(0, (s, p) => s + p.balanceDue);
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(22),
+        build: (_) => [
+          _reportHeader(
+            profile: profile,
+            reportTitle: 'PURCHASE & GST ITC REGISTER',
+            rightMeta: '${purchases.length} bills',
+          ),
+          pw.Table(
+            border: pw.TableBorder.all(color: _black, width: 0.6),
+            children: [
+              pw.TableRow(children: [
+                _th('Date', align: pw.TextAlign.left),
+                _th('Bill No', align: pw.TextAlign.left),
+                _th('Supplier', align: pw.TextAlign.left),
+                _th('GSTIN', align: pw.TextAlign.left),
+                _th('Taxable', align: pw.TextAlign.right),
+                _th('ITC Tax', align: pw.TextAlign.right),
+                _th('Total', align: pw.TextAlign.right),
+                _th('Due', align: pw.TextAlign.right),
+              ]),
+              ...purchases.map((p) => pw.TableRow(children: [
+                    _td(df.format(p.billDate)),
+                    _td(p.billNumber),
+                    _td(p.supplierName),
+                    _td(p.supplierGstin),
+                    _td(m(p.subtotalTaxable), align: pw.TextAlign.right),
+                    _td(m(p.totalTax), align: pw.TextAlign.right),
+                    _td(m(p.grandTotal), align: pw.TextAlign.right, bold: true),
+                    _td(m(p.balanceDue), align: pw.TextAlign.right),
+                  ])),
+              pw.TableRow(children: [
+                _td('TOTAL', bold: true),
+                _td('${purchases.length}', bold: true),
+                _td(''),
+                _td(''),
+                _td(''),
+                _td(m(totItc), align: pw.TextAlign.right, bold: true),
+                _td(m(totGrand), align: pw.TextAlign.right, bold: true),
+                _td(m(totDue), align: pw.TextAlign.right, bold: true),
+              ]),
+            ],
+          ),
+        ],
+      ),
+    );
+    return pdf.save();
+  }
+
+  /// 7. Raw Materials, BOM & Production Batches A4 PDF
+  static Future<Uint8List> buildRawMaterialsAndBomPdf({
+    required List<RawMaterialModel> rawMaterials,
+    required List<ProductBomModel> boms,
+    required List<ProductionBatchModel> batches,
+    required BusinessProfile profile,
+  }) async {
+    final fonts = await _loadFonts();
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(base: fonts.regular, bold: fonts.bold),
+    );
+    final df = DateFormat('dd MMM yy');
+    String m(double v) => _money(v, fonts.supportsRupee);
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(22),
+        build: (_) => [
+          _reportHeader(
+            profile: profile,
+            reportTitle: 'RAW MATERIALS, BOM & PRODUCTION REPORT',
+            rightMeta: '${rawMaterials.length} Raw · ${boms.length} BOMs · ${batches.length} Batches',
+          ),
+          pw.Text('Raw Materials Inventory Valuation',
+              style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: _black)),
+          pw.SizedBox(height: 4),
+          pw.Table(
+            border: pw.TableBorder.all(color: _black, width: 0.6),
+            children: [
+              pw.TableRow(children: [
+                _th('Material', align: pw.TextAlign.left),
+                _th('SKU', align: pw.TextAlign.left),
+                _th('Stock', align: pw.TextAlign.right),
+                _th('Avg Cost', align: pw.TextAlign.right),
+                _th('Stock Value', align: pw.TextAlign.right),
+              ]),
+              ...rawMaterials.map((r) => pw.TableRow(children: [
+                    _td('${r.name}${r.isLowStock ? " [LOW]" : ""}'),
+                    _td(r.sku),
+                    _td('${r.currentStock.toStringAsFixed(2)} ${r.unit}', align: pw.TextAlign.right),
+                    _td(m(r.weightedAvgCost), align: pw.TextAlign.right),
+                    _td(m(r.stockValue), align: pw.TextAlign.right, bold: true),
+                  ])),
+            ],
+          ),
+          if (boms.isNotEmpty) ...[
+            pw.SizedBox(height: 12),
+            pw.Text('BOM Recipes (${boms.length})',
+                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: _black)),
+            pw.SizedBox(height: 4),
+            pw.Table(
+              border: pw.TableBorder.all(color: _black, width: 0.6),
+              children: [
+                pw.TableRow(children: [
+                  _th('Product / Pack', align: pw.TextAlign.left),
+                  _th('Yield', align: pw.TextAlign.right),
+                  _th('Overhead', align: pw.TextAlign.right),
+                  _th('Ingredients', align: pw.TextAlign.left),
+                ]),
+                ...boms.map((b) => pw.TableRow(children: [
+                      _td('${b.productName} (${b.packLabel})'),
+                      _td(b.yieldQty.toStringAsFixed(0), align: pw.TextAlign.right),
+                      _td(m(b.overheadCostPerPack), align: pw.TextAlign.right),
+                      _td(b.ingredients.map((i) => '${i.rawMaterialName}: ${i.qtyRequired} ${i.unit}').join(', ')),
+                    ])),
+              ],
+            ),
+          ],
+          if (batches.isNotEmpty) ...[
+            pw.SizedBox(height: 12),
+            pw.Text('Production Batches (${batches.length})',
+                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: _black)),
+            pw.SizedBox(height: 4),
+            pw.Table(
+              border: pw.TableBorder.all(color: _black, width: 0.6),
+              children: [
+                pw.TableRow(children: [
+                  _th('Date', align: pw.TextAlign.left),
+                  _th('Batch No', align: pw.TextAlign.left),
+                  _th('Product', align: pw.TextAlign.left),
+                  _th('Produced', align: pw.TextAlign.right),
+                  _th('Unit COGS', align: pw.TextAlign.right),
+                  _th('Total Cost', align: pw.TextAlign.right),
+                ]),
+                ...batches.map((bt) => pw.TableRow(children: [
+                      _td(df.format(bt.productionDate)),
+                      _td(bt.batchNumber),
+                      _td('${bt.productName} (${bt.packLabel})'),
+                      _td(bt.producedQty.toStringAsFixed(0), align: pw.TextAlign.right),
+                      _td(m(bt.unitCogs), align: pw.TextAlign.right),
+                      _td(m(bt.totalBatchCost), align: pw.TextAlign.right, bold: true),
+                    ])),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+    return pdf.save();
+  }
+
+  /// 8. Stock Valuation & Movement Ledger A4 PDF
+  static Future<Uint8List> buildStockValuationAndLedgerPdf({
+    required List<RawMaterialModel> rawMaterials,
+    required List<ProductModel> products,
+    required List<StockMovementModel> movements,
+    required BusinessProfile profile,
+  }) async {
+    final fonts = await _loadFonts();
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(base: fonts.regular, bold: fonts.bold),
+    );
+    final df = DateFormat('dd MMM yy');
+    String m(double v) => _money(v, fonts.supportsRupee);
+    final rawVal = rawMaterials.fold<double>(0, (s, r) => s + r.stockValue);
+    double finVal = 0;
+    for (final p in products) {
+      for (final pk in p.packs) {
+        finVal += pk.finishedStock * pk.unitCogs;
+      }
+    }
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(22),
+        build: (_) => [
+          _reportHeader(
+            profile: profile,
+            reportTitle: 'STOCK VALUATION & MOVEMENT LEDGER',
+            rightMeta: 'Closing Value: ${m(rawVal + finVal)}',
+          ),
+          _kvLine('Raw Material Valuation:', m(rawVal)),
+          _kvLine('Finished Goods Valuation:', m(finVal)),
+          pw.SizedBox(height: 8),
+          pw.Table(
+            border: pw.TableBorder.all(color: _black, width: 0.6),
+            children: [
+              pw.TableRow(children: [
+                _th('Date', align: pw.TextAlign.left),
+                _th('Type', align: pw.TextAlign.left),
+                _th('Item', align: pw.TextAlign.left),
+                _th('Dir', align: pw.TextAlign.center),
+                _th('Qty', align: pw.TextAlign.right),
+                _th('Value', align: pw.TextAlign.right),
+                _th('Source', align: pw.TextAlign.left),
+              ]),
+              ...movements.take(250).map((mv) => pw.TableRow(children: [
+                    _td(df.format(mv.date)),
+                    _td(mv.itemType),
+                    _td('${mv.itemName}${mv.packLabel.isNotEmpty ? " (${mv.packLabel})" : ""}'),
+                    _td(mv.direction, align: pw.TextAlign.center, bold: true),
+                    _td('${mv.qty} ${mv.unit}', align: pw.TextAlign.right),
+                    _td(m(mv.totalValue), align: pw.TextAlign.right),
+                    _td(mv.sourceType),
+                  ])),
+            ],
+          ),
+        ],
+      ),
+    );
+    return pdf.save();
+  }
+
+  /// 9. Cash & Bank Passbook Statement A4 PDF
+  static Future<Uint8List> buildCashBankPassbookPdf({
+    required List<AccountBalanceSummary> summaries,
+    required String accountName,
+    required List<PassbookRow> passbookRows,
+    required BusinessProfile profile,
+  }) async {
+    final fonts = await _loadFonts();
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(base: fonts.regular, bold: fonts.bold),
+    );
+    final df = DateFormat('dd MMM yy');
+    String m(double v) => _money(v, fonts.supportsRupee);
+    final totalFunds = summaries.fold<double>(0, (s, a) => s + a.currentBalance);
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(22),
+        build: (_) => [
+          _reportHeader(
+            profile: profile,
+            reportTitle: 'CASH & BANK PASSBOOK STATEMENT',
+            rightMeta: 'Total Liquid Funds: ${m(totalFunds)}',
+          ),
+          pw.Table(
+            border: pw.TableBorder.all(color: _black, width: 0.6),
+            children: [
+              pw.TableRow(children: [
+                _th('Account', align: pw.TextAlign.left),
+                _th('Opening', align: pw.TextAlign.right),
+                _th('Inflows', align: pw.TextAlign.right),
+                _th('Outflows', align: pw.TextAlign.right),
+                _th('Current Balance', align: pw.TextAlign.right),
+              ]),
+              ...summaries.map((s) => pw.TableRow(children: [
+                    _td(s.account.name, bold: true),
+                    _td(m(s.account.openingBalance), align: pw.TextAlign.right),
+                    _td(m(s.orderReceipts + s.otherIncome + s.contraIn), align: pw.TextAlign.right),
+                    _td(m(s.expenses + s.purchasePayments + s.payrollOutflows + s.contraOut), align: pw.TextAlign.right),
+                    _td(m(s.currentBalance), align: pw.TextAlign.right, bold: true),
+                  ])),
+            ],
+          ),
+          pw.SizedBox(height: 12),
+          pw.Text('Passbook Movements: $accountName',
+              style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: _black)),
+          pw.SizedBox(height: 4),
+          pw.Table(
+            border: pw.TableBorder.all(color: _black, width: 0.6),
+            children: [
+              pw.TableRow(children: [
+                _th('Date', align: pw.TextAlign.left),
+                _th('Particulars', align: pw.TextAlign.left),
+                _th('Credit (+)', align: pw.TextAlign.right),
+                _th('Debit (-)', align: pw.TextAlign.right),
+                _th('Balance', align: pw.TextAlign.right),
+              ]),
+              ...passbookRows.take(250).map((r) => pw.TableRow(children: [
+                    _td(df.format(r.date)),
+                    _td('${r.title}\n${r.subtitle}'),
+                    _td(r.delta > 0 ? m(r.delta) : '-', align: pw.TextAlign.right),
+                    _td(r.delta < 0 ? m(r.delta.abs()) : '-', align: pw.TextAlign.right),
+                    _td(m(r.runningBalance), align: pw.TextAlign.right, bold: true),
+                  ])),
+            ],
+          ),
+        ],
+      ),
+    );
+    return pdf.save();
+  }
+
+  /// 10. Income & Expense Statement A4 PDF
+  static Future<Uint8List> buildIncomeExpenseStatementPdf({
+    required List<LedgerEntry> entries,
+    required List<CashAccount> accounts,
+    List<RecurringExpenseModel> recurring = const [],
+    required BusinessProfile profile,
+  }) async {
+    final fonts = await _loadFonts();
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(base: fonts.regular, bold: fonts.bold),
+    );
+    final df = DateFormat('dd MMM yy');
+    String m(double v) => _money(v, fonts.supportsRupee);
+    final accMap = {for (final a in accounts) a.id: a.name};
+    final totInc = entries.where((e) => e.isIncome).fold<double>(0, (s, e) => s + e.amount);
+    final totExp = entries.where((e) => e.isExpense).fold<double>(0, (s, e) => s + e.amount);
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(22),
+        build: (_) => [
+          _reportHeader(
+            profile: profile,
+            reportTitle: 'INCOME & EXPENSE VOUCHER STATEMENT',
+            rightMeta: 'In: ${m(totInc)} · Out: ${m(totExp)}',
+          ),
+          pw.Table(
+            border: pw.TableBorder.all(color: _black, width: 0.6),
+            children: [
+              pw.TableRow(children: [
+                _th('Date', align: pw.TextAlign.left),
+                _th('Type', align: pw.TextAlign.left),
+                _th('Category / Title', align: pw.TextAlign.left),
+                _th('Account', align: pw.TextAlign.left),
+                _th('Amount', align: pw.TextAlign.right),
+              ]),
+              ...entries.map((e) => pw.TableRow(children: [
+                    _td(df.format(e.date)),
+                    _td(e.type.toUpperCase()),
+                    _td('${e.category} — ${e.title}'),
+                    _td('${accMap[e.accountId] ?? e.accountId} (${e.paymentMode})'),
+                    _td(m(e.amount), align: pw.TextAlign.right, bold: true),
+                  ])),
+            ],
+          ),
+          if (recurring.isNotEmpty) ...[
+            pw.SizedBox(height: 12),
+            pw.Text('Recurring Expense Schedule (${recurring.length})',
+                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: _black)),
+            pw.SizedBox(height: 4),
+            pw.Table(
+              border: pw.TableBorder.all(color: _black, width: 0.6),
+              children: [
+                pw.TableRow(children: [
+                  _th('Title', align: pw.TextAlign.left),
+                  _th('Frequency', align: pw.TextAlign.left),
+                  _th('Next Due', align: pw.TextAlign.left),
+                  _th('Amount', align: pw.TextAlign.right),
+                ]),
+                ...recurring.map((r) => pw.TableRow(children: [
+                      _td('${r.title} (${r.category})'),
+                      _td(r.frequency.toUpperCase()),
+                      _td(df.format(r.nextDueDate)),
+                      _td(m(r.amount), align: pw.TextAlign.right, bold: true),
+                    ])),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+    return pdf.save();
+  }
+
+  /// 11. Monthly Payroll Register & Advances Summary A4 PDF
+  static Future<Uint8List> buildPayrollRegisterPdf({
+    required String monthKey,
+    required List<StaffSummary> staffSummaries,
+    required List<PayrollRunModel> runs,
+    required BusinessProfile profile,
+  }) async {
+    final fonts = await _loadFonts();
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(base: fonts.regular, bold: fonts.bold),
+    );
+    String m(double v) => _money(v, fonts.supportsRupee);
+    final totNet = runs.fold<double>(0, (s, r) => s + r.netPayable);
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(22),
+        build: (_) => [
+          _reportHeader(
+            profile: profile,
+            reportTitle: 'MONTHLY PAYROLL REGISTER ($monthKey)',
+            rightMeta: '${runs.length} Staff · Net ${m(totNet)}',
+          ),
+          pw.Table(
+            border: pw.TableBorder.all(color: _black, width: 0.6),
+            children: [
+              pw.TableRow(children: [
+                _th('Staff', align: pw.TextAlign.left),
+                _th('Base', align: pw.TextAlign.right),
+                _th('OT/Bonus', align: pw.TextAlign.right),
+                _th('Deductions', align: pw.TextAlign.right),
+                _th('Adv Cut', align: pw.TextAlign.right),
+                _th('Net Payable', align: pw.TextAlign.right),
+                _th('Status', align: pw.TextAlign.center),
+              ]),
+              ...runs.map((r) => pw.TableRow(children: [
+                    _td('${r.staffName} (${r.staffRole})'),
+                    _td(m(r.baseSalary), align: pw.TextAlign.right),
+                    _td(m(r.overtimeBonus), align: pw.TextAlign.right),
+                    _td(m(r.deductions), align: pw.TextAlign.right),
+                    _td(m(r.advanceDeducted), align: pw.TextAlign.right),
+                    _td(m(r.netPayable), align: pw.TextAlign.right, bold: true),
+                    _td(r.status.toUpperCase(), align: pw.TextAlign.center),
+                  ])),
+            ],
+          ),
+          pw.SizedBox(height: 12),
+          pw.Text('Staff Advance Balances',
+              style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: _black)),
+          pw.SizedBox(height: 4),
+          pw.Table(
+            border: pw.TableBorder.all(color: _black, width: 0.6),
+            children: [
+              pw.TableRow(children: [
+                _th('Staff', align: pw.TextAlign.left),
+                _th('Advances Given', align: pw.TextAlign.right),
+                _th('Recovered + Payroll', align: pw.TextAlign.right),
+                _th('Pending Balance', align: pw.TextAlign.right),
+              ]),
+              ...staffSummaries.map((st) => pw.TableRow(children: [
+                    _td(st.staff.name),
+                    _td(m(st.advancesGiven), align: pw.TextAlign.right),
+                    _td(m(st.advancesRecovered + st.payrollAdvanceDeducted), align: pw.TextAlign.right),
+                    _td(m(st.pendingAdvanceBalance), align: pw.TextAlign.right, bold: true),
+                  ])),
+            ],
+          ),
+        ],
+      ),
+    );
+    return pdf.save();
+  }
+
+  /// 12. Analytics, Expiry Alerts & Audit Trail A4 PDF
+  static Future<Uint8List> buildAnalyticsAndAuditPdf({
+    required List<SkuProfitabilityRow> skuRows,
+    required List<PaymentChannelSplitRow> paymentSplit,
+    required List<BatchExpiryAlert> expiryAlerts,
+    required List<ReorderSuggestion> reorderSuggestions,
+    required List<AuditLogEntry> auditLogs,
+    required BusinessProfile profile,
+  }) async {
+    final fonts = await _loadFonts();
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(base: fonts.regular, bold: fonts.bold),
+    );
+    final dtFmt = DateFormat('dd MMM yy HH:mm');
+    String m(double v) => _money(v, fonts.supportsRupee);
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(22),
+        build: (_) => [
+          _reportHeader(
+            profile: profile,
+            reportTitle: 'SKU ANALYTICS, ALERTS & AUDIT TRAIL',
+            rightMeta: '${skuRows.length} SKUs · ${auditLogs.length} Audit Logs',
+          ),
+          pw.Text('SKU Profitability',
+              style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: _black)),
+          pw.SizedBox(height: 4),
+          pw.Table(
+            border: pw.TableBorder.all(color: _black, width: 0.6),
+            children: [
+              pw.TableRow(children: [
+                _th('Product / Pack', align: pw.TextAlign.left),
+                _th('Units', align: pw.TextAlign.right),
+                _th('Sales', align: pw.TextAlign.right),
+                _th('COGS', align: pw.TextAlign.right),
+                _th('Profit', align: pw.TextAlign.right),
+                _th('Margin', align: pw.TextAlign.right),
+              ]),
+              ...skuRows.map((r) => pw.TableRow(children: [
+                    _td('${r.productName} (${r.packLabel})'),
+                    _td('${r.unitsSold}', align: pw.TextAlign.right),
+                    _td(m(r.grossSales), align: pw.TextAlign.right),
+                    _td(m(r.totalCogs), align: pw.TextAlign.right),
+                    _td(m(r.grossProfit), align: pw.TextAlign.right, bold: true),
+                    _td('${r.marginPercent.toStringAsFixed(1)}%', align: pw.TextAlign.right),
+                  ])),
+            ],
+          ),
+          if (paymentSplit.isNotEmpty) ...[
+            pw.SizedBox(height: 10),
+            pw.Text('Payment Channel Split',
+                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: _black)),
+            pw.SizedBox(height: 4),
+            pw.Table(
+              border: pw.TableBorder.all(color: _black, width: 0.6),
+              children: [
+                pw.TableRow(children: [
+                  _th('Mode', align: pw.TextAlign.left),
+                  _th('Orders', align: pw.TextAlign.right),
+                  _th('Collected', align: pw.TextAlign.right),
+                ]),
+                ...paymentSplit.map((p) => pw.TableRow(children: [
+                      _td(p.mode),
+                      _td('${p.orderCount}', align: pw.TextAlign.right),
+                      _td(m(p.collectedAmount), align: pw.TextAlign.right, bold: true),
+                    ])),
+              ],
+            ),
+          ],
+          if (auditLogs.isNotEmpty) ...[
+            pw.SizedBox(height: 12),
+            pw.Text('Recent Audit Trail (${auditLogs.length})',
+                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: _black)),
+            pw.SizedBox(height: 4),
+            pw.Table(
+              border: pw.TableBorder.all(color: _black, width: 0.6),
+              children: [
+                pw.TableRow(children: [
+                  _th('Time', align: pw.TextAlign.left),
+                  _th('Actor (Role)', align: pw.TextAlign.left),
+                  _th('Action', align: pw.TextAlign.left),
+                  _th('Summary', align: pw.TextAlign.left),
+                ]),
+                ...auditLogs.take(150).map((a) => pw.TableRow(children: [
+                      _td(dtFmt.format(a.timestamp)),
+                      _td('${a.actorEmail} (${a.actorRole})'),
+                      _td(a.action, bold: true),
+                      _td(a.summary),
+                    ])),
+              ],
+            ),
+          ],
         ],
       ),
     );

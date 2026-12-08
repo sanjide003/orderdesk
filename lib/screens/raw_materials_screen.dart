@@ -2,8 +2,12 @@ import 'package:flutter/material.dart';
 import '../models/business_profile.dart';
 import '../models/manufacturing_models.dart';
 import '../services/app_strings.dart';
+import '../services/excel_export_service.dart';
+import '../services/excel_import_service.dart';
+import '../services/file_export_bridge.dart';
 import '../services/firestore_service.dart';
 import '../services/inventory_service.dart';
+import '../services/pdf_document_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
 
@@ -38,6 +42,197 @@ class _RawMaterialsScreenState extends State<RawMaterialsScreen> {
 
   String _fmtQty(double q) =>
       q.toStringAsFixed(q == q.roundToDouble() ? 0 : 2);
+
+  Future<void> _exportRawMaterials(
+    String choice,
+    List<RawMaterialModel> materials,
+  ) async {
+    final s = widget.s;
+    final boms = await widget.service.watchProductBoms().first;
+    final batches = await widget.service.watchProductionBatches().first;
+    if (!mounted) return;
+    if (choice == 'xlsx') {
+      final bytes = ExcelExportService.buildRawMaterialsAndProductionXlsx(
+        rawMaterials: materials,
+        boms: boms,
+        batches: batches,
+      );
+      await FileExportBridge.saveOrShareExport(
+        context,
+        bytes: bytes,
+        filename:
+            'raw_materials_stock_${DateTime.now().millisecondsSinceEpoch}.xlsx',
+        mimeType: FileExportBridge.xlsxMime,
+        title: '${s.t("raw_materials_title")} · ${s.t("export_excel")}',
+        s: s,
+      );
+    } else if (choice == 'pdf') {
+      final bytes = await PdfDocumentService.buildRawMaterialsAndBomPdf(
+        rawMaterials: materials,
+        boms: boms,
+        batches: batches,
+        profile: widget.profile,
+      );
+      if (!mounted) return;
+      await FileExportBridge.presentPdfActions(
+        context,
+        bytes: bytes,
+        filename:
+            'raw_materials_report_${DateTime.now().millisecondsSinceEpoch}.pdf',
+        title: '${s.t("raw_materials_title")} · ${s.t("export_pdf")}',
+        s: s,
+      );
+    }
+  }
+
+  Future<void> _openRawExcelImportDialog(
+    List<RawMaterialModel> existingMaterials,
+  ) async {
+    final s = widget.s;
+    RawMaterialExcelImportResult? parsed;
+    bool busy = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: Text(
+            s.t('import_raw_excel'),
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+          ),
+          content: SizedBox(
+            width: 460,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: busy
+                          ? null
+                          : () async {
+                              final bytes = ExcelImportService
+                                  .generateRawMaterialTemplateBytes();
+                              await FileExportBridge.saveOrShareExport(
+                                ctx,
+                                bytes: bytes,
+                                filename:
+                                    'orderdesk_raw_materials_template.xlsx',
+                                mimeType: FileExportBridge.xlsxMime,
+                                title: s.t('download_sample_excel'),
+                                s: s,
+                              );
+                            },
+                      icon: const Icon(Icons.download_rounded, size: 17),
+                      label: Text(s.t('download_sample_excel')),
+                    ),
+                    FilledButton.tonalIcon(
+                      onPressed: busy
+                          ? null
+                          : () async {
+                              final res = await ExcelImportService
+                                  .pickAndParseRawMaterialFile();
+                              if (res != null && ctx.mounted) {
+                                setD(() => parsed = res);
+                              }
+                            },
+                      icon: const Icon(Icons.upload_file_rounded, size: 17),
+                      label: Text(s.t('upload_excel')),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                if (parsed == null)
+                  Text(
+                    'Columns: Material Name, SKU, Unit, Current Stock, Min Stock Alert, Weighted Avg Cost, HSN, GST%',
+                    style:
+                        TextStyle(fontSize: 11.5, color: Colors.grey.shade700),
+                  )
+                else if (parsed!.rows.isEmpty)
+                  Text(
+                    s.t('excel_no_rows'),
+                    style: const TextStyle(color: Colors.red, fontSize: 12),
+                  )
+                else ...[
+                  Text(
+                    '${parsed!.fileName} · ${parsed!.rows.length} ${s.t("rows_detected")}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: Colors.teal.shade800,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 200),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount:
+                          parsed!.rows.length > 8 ? 8 : parsed!.rows.length,
+                      separatorBuilder: (_, __) => const Divider(height: 6),
+                      itemBuilder: (_, i) {
+                        final r = parsed!.rows[i];
+                        return Text(
+                          '${r.name} · ${_fmtQty(r.currentStock)} ${r.unit} · ₹${r.weightedAvgCost.toStringAsFixed(0)}/${r.unit}',
+                          style: const TextStyle(fontSize: 11.5),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => Navigator.pop(ctx),
+              child: Text(s.t('cancel')),
+            ),
+            FilledButton.icon(
+              onPressed: busy || parsed == null || parsed!.rows.isEmpty
+                  ? null
+                  : () async {
+                      setD(() => busy = true);
+                      try {
+                        final count =
+                            await widget.service.importRawMaterialExcelRows(
+                          parsed!.rows,
+                          existingMaterials: existingMaterials,
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          UiHelpers.showFeedback(
+                            context,
+                            '${s.t("import_success")} ($count)',
+                          );
+                        }
+                      } catch (_) {
+                        setD(() => busy = false);
+                        if (mounted) {
+                          UiHelpers.showFeedback(
+                              context, s.t('action_failed'),
+                              isError: true);
+                        }
+                      }
+                    },
+              icon: busy
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Icon(Icons.check, size: 17),
+              label: Text(s.t('import_now')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Future<void> _openMaterialSheet({RawMaterialModel? existing}) async {
     final s = widget.s;
@@ -517,9 +712,13 @@ class _RawMaterialsScreenState extends State<RawMaterialsScreen> {
                         ],
                       ),
                       const SizedBox(height: 10),
-                      Row(
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Expanded(
+                          SizedBox(
+                            width: 240,
                             child: TextField(
                               controller: _searchCtrl,
                               onChanged: (v) => setState(() => _search = v),
@@ -534,7 +733,6 @@ class _RawMaterialsScreenState extends State<RawMaterialsScreen> {
                               ),
                             ),
                           ),
-                          const SizedBox(width: 8),
                           FilterChip(
                             label: Text(
                               '${s.t('low_stock_badge')} (${summary.lowStockRawCount})',
@@ -545,7 +743,30 @@ class _RawMaterialsScreenState extends State<RawMaterialsScreen> {
                             onSelected: (v) =>
                                 setState(() => _lowStockOnly = v),
                           ),
-                          const SizedBox(width: 6),
+                          OutlinedButton.icon(
+                            onPressed: () => _openRawExcelImportDialog(all),
+                            icon: const Icon(Icons.upload_file_rounded, size: 16),
+                            label: Text(
+                              s.t('import_raw_excel'),
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                          ),
+                          PopupMenuButton<String>(
+                            tooltip: s.t('export_excel'),
+                            icon: const Icon(Icons.download_rounded, size: 20),
+                            onSelected: (choice) =>
+                                _exportRawMaterials(choice, all),
+                            itemBuilder: (_) => [
+                              PopupMenuItem(
+                                value: 'xlsx',
+                                child: Text(s.t('export_excel')),
+                              ),
+                              PopupMenuItem(
+                                value: 'pdf',
+                                child: Text(s.t('export_pdf')),
+                              ),
+                            ],
+                          ),
                           FilledButton.icon(
                             style: FilledButton.styleFrom(
                                 backgroundColor: primary),

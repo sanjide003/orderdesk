@@ -1,8 +1,173 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /{document=**} {
-      allow read, write: if request.auth != null;
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasEmail() {
+      return isSignedIn() && request.auth.token.email != null;
+    }
+
+    function roleDocPath() {
+      return /databases/$(database)/documents/staff_roles/$(request.auth.token.email.lower());
+    }
+
+    function hasRoleDoc() {
+      return hasEmail() && exists(roleDocPath());
+    }
+
+    function roleData() {
+      return get(roleDocPath()).data;
+    }
+
+    // Bootstrap safety: before staff_roles doc is created for a signed-in admin,
+    // treat caller as 'owner'; once assigned, enforce active == true and exact role.
+    function isActiveUser() {
+      return isSignedIn() && (!hasRoleDoc() || roleData().active == true);
+    }
+
+    function userRole() {
+      return hasRoleDoc() ? roleData().role : 'owner';
+    }
+
+    function isOwner() {
+      return isActiveUser() && userRole() == 'owner';
+    }
+
+    function hasAnyRole(allowed) {
+      return isActiveUser() && (userRole() in allowed);
+    }
+
+    // Team RBAC & Business Settings
+    match /staff_roles/{roleId} {
+      allow read: if isActiveUser();
+      allow write: if isOwner();
+    }
+
+    match /settings/{docId} {
+      allow read: if isActiveUser();
+      allow create, delete: if isOwner();
+      allow update: if isOwner() || (
+        isActiveUser() &&
+        docId == 'business_profile' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['appLanguage', 'pinnedTabs'])
+      );
+    }
+
+    // Immutable Action Audit Logs (Append-only)
+    match /audit_logs/{logId} {
+      allow read: if hasAnyRole(['owner', 'accountant']);
+      allow create: if isActiveUser();
+      allow update, delete: if false;
+    }
+
+    // Catalog, WhatsApp Templates & Logs
+    match /products/{productId} {
+      allow read: if isActiveUser();
+      allow create, update: if hasAnyRole(['owner', 'accountant', 'warehouse', 'sales']);
+      allow delete: if isOwner();
+    }
+
+    match /templates/{templateId} {
+      allow read: if isActiveUser();
+      allow create, update: if hasAnyRole(['owner', 'sales']);
+      allow delete: if isOwner();
+    }
+
+    match /message_logs/{logId} {
+      allow read, create: if hasAnyRole(['owner', 'sales']);
+      allow update, delete: if isOwner();
+    }
+
+    // Sales CRM, Quotations, Orders & Credit/Debit Notes
+    match /customers/{customerId} {
+      allow read: if isActiveUser();
+      allow create, update: if hasAnyRole(['owner', 'accountant', 'sales']);
+      allow delete: if isOwner();
+    }
+
+    match /orders/{orderId} {
+      allow read: if isActiveUser();
+      allow create, update: if hasAnyRole(['owner', 'accountant', 'sales', 'warehouse']);
+      allow delete: if isOwner();
+    }
+
+    match /quotations/{quotationId} {
+      allow read, create, update: if hasAnyRole(['owner', 'accountant', 'sales', 'warehouse']);
+      allow delete: if isOwner();
+    }
+
+    match /credit_debit_notes/{noteId} {
+      allow read, create, update: if hasAnyRole(['owner', 'accountant', 'sales', 'warehouse']);
+      allow delete: if isOwner();
+    }
+
+    // Raw Materials, BOM Recipes, Manufacturing & Stock Movements
+    match /raw_materials/{materialId} {
+      allow read: if isActiveUser();
+      allow create, update: if hasAnyRole(['owner', 'accountant', 'warehouse']);
+      allow delete: if isOwner();
+    }
+
+    match /product_boms/{bomId} {
+      allow read: if isActiveUser();
+      allow create, update: if hasAnyRole(['owner', 'accountant', 'warehouse']);
+      allow delete: if isOwner();
+    }
+
+    match /production_batches/{batchId} {
+      allow read: if hasAnyRole(['owner', 'accountant', 'warehouse']);
+      allow create, update: if hasAnyRole(['owner', 'warehouse']);
+      allow delete: if isOwner();
+    }
+
+    match /stock_movements/{movementId} {
+      allow read: if hasAnyRole(['owner', 'accountant', 'warehouse']);
+      allow create, update: if hasAnyRole(['owner', 'accountant', 'sales', 'warehouse']);
+      allow delete: if isOwner();
+    }
+
+    // Suppliers, Purchases, Cash & Bank, Vouchers & Recurring Expenses
+    match /suppliers/{supplierId} {
+      allow read, create, update: if hasAnyRole(['owner', 'accountant']);
+      allow delete: if isOwner();
+    }
+
+    match /purchases/{purchaseId} {
+      allow read, create, update: if hasAnyRole(['owner', 'accountant']);
+      allow delete: if isOwner();
+    }
+
+    match /cash_accounts/{accountId} {
+      allow read, create, update: if hasAnyRole(['owner', 'accountant']);
+      allow delete: if isOwner();
+    }
+
+    match /ledger_entries/{entryId} {
+      allow read, create, update: if hasAnyRole(['owner', 'accountant']);
+      allow delete: if isOwner();
+    }
+
+    match /recurring_expenses/{expenseId} {
+      allow read, create, update: if hasAnyRole(['owner', 'accountant']);
+      allow delete: if isOwner();
+    }
+
+    // Staff Profiles, Advances & Monthly Payroll
+    match /staff/{staffId} {
+      allow read, create, update: if hasAnyRole(['owner', 'accountant']);
+      allow delete: if isOwner();
+    }
+
+    match /staff_advances/{advanceId} {
+      allow read, create, update: if hasAnyRole(['owner', 'accountant']);
+      allow delete: if isOwner();
+    }
+
+    match /payroll_runs/{runId} {
+      allow read, create, update: if hasAnyRole(['owner', 'accountant']);
+      allow delete: if isOwner();
     }
   }
 }

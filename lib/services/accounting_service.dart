@@ -2372,6 +2372,146 @@ class AccountingService {
     return const JsonEncoder.withIndent('  ').convert(payload);
   }
 
+  static List<CodReconciliationRow> reconcileCodCsvRows({
+    required List<List<String>> table,
+    required List<OrderModel> orders,
+  }) {
+    if (table.isEmpty) return [];
+
+    String normCol(String s) =>
+        s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+    int findCol(List<String> headers, List<String> candidates) {
+      for (int i = 0; i < headers.length; i++) {
+        final h = normCol(headers[i]);
+        if (h.isEmpty) continue;
+        for (final c in candidates) {
+          if (h == c || h.contains(c)) return i;
+        }
+      }
+      return -1;
+    }
+
+    final firstRow = table.first;
+    final awbCol = findCol(
+        firstRow, ['awb', 'tracking', 'waybill', 'docket', 'trackingid']);
+    final refCol = findCol(
+        firstRow, ['invoiceno', 'invoice', 'orderid', 'orderno', 'orderref', 'ref']);
+    final phoneCol = findCol(
+        firstRow, ['phone', 'mobile', 'whatsapp', 'contact']);
+    final amtCol = findCol(firstRow, [
+      'codamount',
+      'remittedamount',
+      'collectedamount',
+      'amount',
+      'cod',
+      'netamount',
+      'total',
+    ]);
+    final statusCol = findCol(
+        firstRow, ['status', 'remittance', 'codstatus', 'state']);
+
+    final hasHeader =
+        awbCol != -1 || refCol != -1 || amtCol != -1 || phoneCol != -1;
+    final startIdx = hasHeader ? 1 : 0;
+
+    final activeCodOrders = orders
+        .where((o) =>
+            !o.isDeleted &&
+            !o.isPromotional &&
+            !o.isRto &&
+            o.isCodOrder)
+        .toList();
+
+    String normPhone(String s) {
+      final d = s.replaceAll(RegExp(r'[^0-9]'), '');
+      return d.length >= 10 ? d.substring(d.length - 10) : d;
+    }
+
+    final rows = <CodReconciliationRow>[];
+    for (int r = startIdx; r < table.length; r++) {
+      final row = table[r];
+      String at(int idx) =>
+          (idx >= 0 && idx < row.length) ? row[idx].trim() : '';
+
+      final tracking = hasHeader ? at(awbCol) : at(0);
+      final orderRef = hasHeader ? at(refCol) : at(1);
+      final phoneRaw = hasHeader ? at(phoneCol) : '';
+      final amtStr = hasHeader ? at(amtCol) : at(2);
+      final statusStr = hasHeader ? at(statusCol) : at(3);
+
+      if (tracking.isEmpty && orderRef.isEmpty && phoneRaw.isEmpty && amtStr.isEmpty) {
+        continue;
+      }
+
+      final csvAmount =
+          double.tryParse(amtStr.replaceAll(RegExp(r'[^0-9.-]'), '')) ?? 0.0;
+
+      OrderModel? matched;
+      final cleanTrack = tracking.trim().toLowerCase();
+      final cleanRef = orderRef.trim().toLowerCase();
+      final cleanPhone = normPhone(phoneRaw);
+
+      if (cleanTrack.isNotEmpty) {
+        for (final o in activeCodOrders) {
+          if (o.trackingId.trim().toLowerCase() == cleanTrack &&
+              cleanTrack.isNotEmpty) {
+            matched = o;
+            break;
+          }
+        }
+      }
+      if (matched == null && cleanRef.isNotEmpty) {
+        for (final o in activeCodOrders) {
+          if (o.displayInvoiceNumber.trim().toLowerCase() == cleanRef ||
+              o.id.trim().toLowerCase() == cleanRef) {
+            matched = o;
+            break;
+          }
+        }
+      }
+      if (matched == null && cleanPhone.isNotEmpty) {
+        final phoneMatches = activeCodOrders
+            .where((o) => normPhone(o.phone) == cleanPhone)
+            .toList();
+        if (phoneMatches.length == 1) {
+          matched = phoneMatches.first;
+        } else if (phoneMatches.length > 1 && csvAmount > 0) {
+          matched = phoneMatches.firstWhere(
+            (o) => (o.totalAmount - csvAmount).abs() <= 2.0,
+            orElse: () => phoneMatches.first,
+          );
+        }
+      }
+
+      String matchStatus;
+      if (matched == null) {
+        matchStatus = 'unmatched';
+      } else if (matched.codRemitted ||
+          (matched.paymentStatus == 'Paid' &&
+              matched.balanceDue <= 0.01)) {
+        matchStatus = 'already_settled';
+      } else if (csvAmount > 0 &&
+          (matched.totalAmount - csvAmount).abs() > 2.0) {
+        matchStatus = 'amount_mismatch';
+      } else {
+        matchStatus = 'matched';
+      }
+
+      rows.add(CodReconciliationRow(
+        rawTrackingId: tracking,
+        rawOrderRef: orderRef,
+        rawPhone: phoneRaw,
+        csvAmount: csvAmount,
+        csvStatus: statusStr,
+        matchedOrder: matched,
+        matchStatus: matchStatus,
+      ));
+    }
+
+    return rows;
+  }
+
   static YearEndClosingSummary buildYearEndClosingSummary({
     required PnlSummary pnl,
     required BalanceSheetSummary balanceSheet,

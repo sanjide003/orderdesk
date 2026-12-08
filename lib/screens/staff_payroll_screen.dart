@@ -6,6 +6,8 @@ import '../models/order_model.dart';
 import '../models/staff_models.dart';
 import '../services/accounting_service.dart';
 import '../services/app_strings.dart';
+import '../services/excel_export_service.dart';
+import '../services/file_export_bridge.dart';
 import '../services/firestore_service.dart';
 import '../services/pdf_document_service.dart';
 import '../services/template_engine.dart';
@@ -1147,8 +1149,15 @@ class _StaffPayrollScreenState extends State<StaffPayrollScreen>
       final safeName =
           run.staffName.replaceAll(RegExp(r'[^a-zA-Z0-9]+'), '_');
       final file = 'payslip_${safeName}_${run.monthKey}.pdf';
+      if (!mounted) return;
       if (directDownload) {
-        await PdfDocumentService.downloadOrSharePdf(bytes, file);
+        await FileExportBridge.presentPdfActions(
+          context,
+          bytes: bytes,
+          filename: file,
+          title: '${widget.s.t("download_payslip_pdf")} — ${run.staffName}',
+          s: widget.s,
+        );
       } else {
         await PdfDocumentService.printOrPreviewA4(bytes, file);
       }
@@ -1273,17 +1282,90 @@ class _StaffPayrollScreenState extends State<StaffPayrollScreen>
                                 ],
                               ),
                               const SizedBox(height: 6),
-                              TabBar(
-                                controller: _tabCtrl,
-                                labelColor: primary,
-                                unselectedLabelColor: Colors.grey.shade700,
-                                indicatorColor: primary,
-                                labelStyle: const TextStyle(
-                                    fontSize: 12, fontWeight: FontWeight.w800),
-                                tabs: [
-                                  Tab(text: s.t('tab_staff')),
-                                  Tab(text: s.t('tab_advances')),
-                                  Tab(text: s.t('tab_payroll_runs')),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TabBar(
+                                      controller: _tabCtrl,
+                                      labelColor: primary,
+                                      unselectedLabelColor:
+                                          Colors.grey.shade700,
+                                      indicatorColor: primary,
+                                      labelStyle: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800),
+                                      tabs: [
+                                        Tab(text: s.t('tab_staff')),
+                                        Tab(text: s.t('tab_advances')),
+                                        Tab(text: s.t('tab_payroll_runs')),
+                                      ],
+                                    ),
+                                  ),
+                                  PopupMenuButton<String>(
+                                    tooltip: s.t('export_pdf'),
+                                    icon: Icon(Icons.download_rounded,
+                                        color: primary),
+                                    onSelected: (choice) async {
+                                      if (choice == 'xlsx') {
+                                        final bytes = ExcelExportService
+                                            .buildPayrollRegisterXlsx(
+                                          monthKey: _monthKey,
+                                          staffSummaries: summaries,
+                                          runs: monthRuns,
+                                          advances: advances,
+                                        );
+                                        if (!context.mounted) return;
+                                        await FileExportBridge.saveOrShareExport(
+                                          context,
+                                          bytes: bytes,
+                                          filename:
+                                              'orderdesk_payroll_$_monthKey.xlsx',
+                                          mimeType: FileExportBridge.xlsxMime,
+                                          title:
+                                              '${s.t("staff_payroll_title")} ($_monthKey)',
+                                          s: s,
+                                        );
+                                      } else if (choice == 'pdf') {
+                                        final bytes = await PdfDocumentService
+                                            .buildPayrollRegisterPdf(
+                                          monthKey: _monthKey,
+                                          staffSummaries: summaries,
+                                          runs: monthRuns,
+                                          profile: widget.profile,
+                                        );
+                                        if (!context.mounted) return;
+                                        await FileExportBridge.presentPdfActions(
+                                          context,
+                                          bytes: bytes,
+                                          filename:
+                                              'orderdesk_payroll_$_monthKey.pdf',
+                                          title:
+                                              '${s.t("staff_payroll_title")} ($_monthKey)',
+                                          s: s,
+                                        );
+                                      }
+                                    },
+                                    itemBuilder: (_) => [
+                                      PopupMenuItem(
+                                        value: 'xlsx',
+                                        child: ListTile(
+                                          dense: true,
+                                          leading: const Icon(
+                                              Icons.table_view_outlined),
+                                          title: Text(s.t('export_excel')),
+                                        ),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 'pdf',
+                                        child: ListTile(
+                                          dense: true,
+                                          leading: const Icon(
+                                              Icons.picture_as_pdf_outlined),
+                                          title: Text(s.t('export_pdf')),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ],
                               ),
                             ],

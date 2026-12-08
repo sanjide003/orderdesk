@@ -12,6 +12,9 @@ import 'package:orderdesk/models/purchase_models.dart';
 import 'package:orderdesk/models/staff_models.dart';
 import 'package:orderdesk/services/accounting_service.dart';
 import 'package:orderdesk/services/delivery_calculator.dart';
+import 'package:orderdesk/services/excel_export_service.dart';
+import 'package:orderdesk/services/excel_import_service.dart';
+import 'package:orderdesk/services/firestore_service.dart';
 import 'package:orderdesk/services/inventory_service.dart';
 import 'package:orderdesk/services/lakfa_seed_data.dart';
 import 'package:orderdesk/services/pdf_document_service.dart';
@@ -2081,6 +2084,485 @@ void main() {
       );
       expect(closing.fiscalLabel, 'FY 2026-27');
       expect(closing.gstNetPosition, 1200.0);
+    });
+  });
+
+  group('Phase 10 Universal Exports, Barcodes, COD Matching, Recurring & Restore', () {
+    test('generates valid .xlsx workbooks across all ERP modules', () {
+      final accounts = CashAccount.defaultAccounts();
+      final order = OrderModel(
+        id: 'ord_x1',
+        invoiceNumber: 'INV-261201-01',
+        customerName: 'Fathima Traders',
+        phone: '9847012345',
+        address: 'Calicut',
+        placeOfSupply: 'Kerala',
+        paymentStatus: 'Paid',
+        paymentMode: 'UPI',
+        paidAmount: 1050,
+        items: const [
+          OrderItem(
+            productId: 'p_incl',
+            productName: 'ട്യൂണ അച്ചാർ',
+            packLabel: '500g',
+            unitPrice: 525,
+            packDeliveryCharge: 0,
+            quantity: 2,
+            hsnCode: '2103',
+            gstPercent: 5,
+            gstInclusive: true,
+            taxableAmount: 1000,
+            taxAmount: 50,
+          ),
+        ],
+        subtotal: 1050,
+        taxableSubtotal: 1000,
+        totalTax: 50,
+        deliveryCharge: 0,
+        totalAmount: 1050,
+        createdAt: DateTime(2026, 12, 1),
+      );
+      final rawMats = [
+        RawMaterialModel(
+          id: 'rm_1',
+          name: 'Dry Tuna',
+          sku: 'RM-TUNA',
+          unit: 'kg',
+          currentStock: 10,
+          minStockAlert: 3,
+          weightedAvgCost: 400,
+          createdAt: DateTime(2026, 12, 1),
+          updatedAt: DateTime(2026, 12, 1),
+        ),
+      ];
+      final movements = [
+        StockMovementModel(
+          id: 'mv_1',
+          itemType: 'raw',
+          itemId: 'rm_1',
+          itemName: 'Dry Tuna',
+          direction: 'IN',
+          qty: 10,
+          unit: 'kg',
+          unitCost: 400,
+          totalValue: 4000,
+          sourceType: 'purchase',
+          sourceId: 'pur_1',
+          date: DateTime(2026, 12, 1),
+        ),
+      ];
+      final recurring = [
+        RecurringExpenseModel(
+          id: 'rec_rent',
+          title: 'Godown Rent',
+          category: 'Rent & Utilities',
+          amount: 12000,
+          frequency: 'monthly',
+          dueDay: 5,
+          nextDueDate: DateTime(2026, 12, 5),
+          createdAt: DateTime(2026, 11, 1),
+        ),
+      ];
+      final entries = [
+        LedgerEntry(
+          id: 'le_1',
+          type: 'expense',
+          category: 'Rent & Utilities',
+          title: 'Godown Rent',
+          amount: 12000,
+          accountId: 'acc_bank',
+          paymentMode: 'Bank Transfer',
+          date: DateTime(2026, 11, 5),
+          createdAt: DateTime(2026, 11, 5),
+        ),
+      ];
+      final staff = [
+        StaffModel(
+          id: 'st_1',
+          name: 'Kiran Kumar',
+          role: 'Production Staff',
+          baseSalary: 15000,
+          joiningDate: DateTime(2026, 1, 1),
+          createdAt: DateTime(2026, 1, 1),
+        ),
+      ];
+      final runs = [
+        PayrollRunModel(
+          id: '2026-12_st_1',
+          monthKey: '2026-12',
+          staffId: 'st_1',
+          staffName: 'Kiran Kumar',
+          staffRole: 'Production Staff',
+          baseSalary: 15000,
+          overtimeBonus: 500,
+          deductions: 0,
+          advanceDeducted: 0,
+          netPayable: 15500,
+          status: 'paid',
+          paidAt: DateTime(2026, 12, 2),
+          createdAt: DateTime(2026, 12, 2),
+        ),
+      ];
+
+      final accSums = AccountingService.buildAccountSummaries(
+        accounts: accounts,
+        orders: [order],
+        entries: entries,
+      );
+      final passbook = AccountingService.buildPassbookMovements(
+        account: accounts.first,
+        allAccounts: accounts,
+        orders: [order],
+        entries: entries,
+      );
+      final pnl = AccountingService.buildPnlSummary(
+        orders: [order],
+        entries: entries,
+      );
+      final gstr1 = AccountingService.buildGstr1Summary(
+        orders: [order],
+        products: testProducts,
+        profile: testProfile,
+      );
+      final itc = AccountingService.buildPurchaseItcSummary(purchases: const []);
+      final gstr3b = AccountingService.buildGstr3bSummary(
+        gstr1: gstr1,
+        pnl: pnl,
+        itc: itc,
+      );
+      final bs = AccountingService.buildBalanceSheetSummary(
+        accounts: accounts,
+        orders: [order],
+        entries: entries,
+        suppliers: const [],
+        purchases: const [],
+        products: testProducts,
+        rawMaterials: rawMats,
+        stockMovements: movements,
+        staff: staff,
+        staffAdvances: const [],
+        payrollRuns: runs,
+        profile: testProfile,
+        gstr3b: gstr3b,
+      );
+      final staffSums = AccountingService.buildStaffSummaries(
+        staff: staff,
+        advances: const [],
+        payrollRuns: runs,
+      );
+
+      final workbooks = [
+        ExcelExportService.buildOrdersRegisterXlsx([order]),
+        ExcelExportService.buildProductsCatalogXlsx(testProducts),
+        ExcelExportService.buildStockLedgerXlsx(
+          rawMaterials: rawMats,
+          products: testProducts,
+          movements: movements,
+        ),
+        ExcelExportService.buildCashBankPassbookXlsx(
+          summaries: accSums,
+          selectedAccountName: accounts.first.name,
+          passbookRows: passbook,
+        ),
+        ExcelExportService.buildIncomeExpenseXlsx(
+          entries: entries,
+          accounts: accounts,
+          recurring: recurring,
+        ),
+        ExcelExportService.buildPayrollRegisterXlsx(
+          monthKey: '2026-12',
+          staffSummaries: staffSums,
+          runs: runs,
+          advances: const [],
+        ),
+        ExcelExportService.buildCaMonthlyAuditWorkbookXlsx(
+          profile: testProfile,
+          periodLabel: 'Dec 2026',
+          pnl: pnl,
+          balanceSheet: bs,
+          gstr1: gstr1,
+          purchaseItc: itc,
+          gstr3b: gstr3b,
+        ),
+        ExcelExportService.buildAnalyticsAndAuditXlsx(
+          skuRows: AccountingService.buildSkuProfitability(
+            orders: [order],
+            products: testProducts,
+          ),
+          paymentSplit: AccountingService.buildPaymentModeSplit(orders: [order]),
+          expiryAlerts: const [],
+          reorderSuggestions: const [],
+          auditLogs: [
+            AuditLogEntry(
+              id: 'aud_1',
+              actorEmail: 'owner@test.com',
+              actorRole: 'owner',
+              action: 'SAVE_ORDER',
+              entityType: 'order',
+              summary: 'Saved INV-261201-01',
+              timestamp: DateTime(2026, 12, 1),
+            ),
+          ],
+        ),
+      ];
+
+      for (final bytes in workbooks) {
+        expect(bytes.length, greaterThan(500));
+        // Valid .xlsx ZIP magic header 'PK'
+        expect(bytes[0], 0x50);
+        expect(bytes[1], 0x4B);
+      }
+    });
+
+    test('round-trips Product and Raw Material Excel import templates cleanly', () {
+      final prodBytes = ExcelImportService.generateProductTemplateBytes();
+      expect(prodBytes[0], 0x50);
+      expect(prodBytes[1], 0x4B);
+      final prodTable = ExcelImportService.decodeXlsxBytes(prodBytes);
+      final parsedProds = ExcelImportService.parseProductTable(prodTable);
+      expect(parsedProds.length, 2);
+      expect(parsedProds.first.productName, 'Tuna Pickle');
+      expect(parsedProds.first.packLabel, '350g');
+      expect(parsedProds.first.wholesalePrice, 290.0);
+
+      final rawBytes = ExcelImportService.generateRawMaterialTemplateBytes();
+      expect(rawBytes[0], 0x50);
+      expect(rawBytes[1], 0x4B);
+      final rawTable = ExcelImportService.decodeXlsxBytes(rawBytes);
+      final parsedRaws = ExcelImportService.parseRawMaterialTable(rawTable);
+      expect(parsedRaws.length, 1);
+      expect(parsedRaws.first.name, 'Gingelly Oil');
+      expect(parsedRaws.first.unit, 'litre');
+      expect(parsedRaws.first.weightedAvgCost, 240.0);
+    });
+
+    test('generates Code128 Barcode Sticker PDFs (24-up & 12-up) and Phase 10 report PDFs', () async {
+      final barcode24 = await PdfDocumentService.buildProductBarcodeLabelsPdf(
+        labels: const [
+          BarcodeLabelRequest(
+            productName: 'Tuna Pickle',
+            packLabel: '500g',
+            skuCode: 'TP-500G',
+            price: 525,
+            hsnCode: '2103',
+            copies: 3,
+          ),
+        ],
+        profile: testProfile,
+        columns: 3,
+      );
+      final barcode12 = await PdfDocumentService.buildProductBarcodeLabelsPdf(
+        labels: const [
+          BarcodeLabelRequest(
+            productName: 'Gift Box',
+            packLabel: '1kg',
+            skuCode: 'GB-1KG',
+            price: 1000,
+            subtitle: 'Batch B-201',
+            copies: 2,
+          ),
+        ],
+        profile: testProfile,
+        columns: 2,
+      );
+      expect(ascii.decode(barcode24.take(5).toList()), '%PDF-');
+      expect(ascii.decode(barcode12.take(5).toList()), '%PDF-');
+
+      final pur = PurchaseModel.calculateAndBuild(
+        id: 'pur_pdf',
+        supplierId: 'sup_1',
+        supplierName: 'Kochi Spice Traders',
+        billNumber: 'PB-201',
+        billDate: DateTime(2026, 12, 1),
+        gstMode: 'item_wise',
+        paymentStatus: 'Paid',
+        accountId: 'acc_bank',
+        paymentMode: 'Bank Transfer',
+        items: const [
+          PurchaseItem(
+            itemName: 'Pepper',
+            hsnCode: '0904',
+            qty: 5,
+            unit: 'kg',
+            rate: 300,
+            gstPercent: 5,
+            gstInclusive: false,
+          ),
+        ],
+      );
+      final purPdf = await PdfDocumentService.buildPurchaseBillPdf(
+        purchase: pur,
+        profile: testProfile,
+      );
+      final stockPdf = await PdfDocumentService.buildStockValuationAndLedgerPdf(
+        rawMaterials: const [],
+        products: testProducts,
+        movements: const [],
+        profile: testProfile,
+      );
+      final accounts = CashAccount.defaultAccounts();
+      final cbPdf = await PdfDocumentService.buildCashBankPassbookPdf(
+        summaries: AccountingService.buildAccountSummaries(
+          accounts: accounts,
+          orders: const [],
+          entries: const [],
+        ),
+        accountName: accounts.first.name,
+        passbookRows: const [],
+        profile: testProfile,
+      );
+      final iePdf = await PdfDocumentService.buildIncomeExpenseStatementPdf(
+        entries: const [],
+        accounts: accounts,
+        recurring: [
+          RecurringExpenseModel(
+            id: 'r1',
+            title: 'Office Rent',
+            amount: 8000,
+            nextDueDate: DateTime(2026, 12, 5),
+            createdAt: DateTime(2026, 11, 1),
+          ),
+        ],
+        profile: testProfile,
+      );
+      final payPdf = await PdfDocumentService.buildPayrollRegisterPdf(
+        monthKey: '2026-12',
+        staffSummaries: const [],
+        runs: const [],
+        profile: testProfile,
+      );
+      final anaPdf = await PdfDocumentService.buildAnalyticsAndAuditPdf(
+        skuRows: const [],
+        paymentSplit: const [],
+        expiryAlerts: const [],
+        reorderSuggestions: const [],
+        auditLogs: const [],
+        profile: testProfile,
+      );
+
+      for (final p in [purPdf, stockPdf, cbPdf, iePdf, payPdf, anaPdf]) {
+        expect(p.length, greaterThan(500));
+        expect(ascii.decode(p.take(5).toList()), '%PDF-');
+      }
+    });
+
+    test('reconciles Courier COD settlement CSV rows accurately', () {
+      final orders = [
+        OrderModel(
+          id: 'ord_cod_1',
+          invoiceNumber: 'INV-1001',
+          customerName: 'Raju',
+          phone: '9847000001',
+          address: 'Kochi',
+          trackingId: 'AWB1001',
+          paymentMode: 'COD',
+          paymentStatus: 'Pending',
+          items: const [],
+          subtotal: 750,
+          deliveryCharge: 0,
+          totalAmount: 750,
+          createdAt: DateTime(2026, 12, 1),
+        ),
+        OrderModel(
+          id: 'ord_cod_2',
+          invoiceNumber: 'INV-1002',
+          customerName: 'Nisha',
+          phone: '9847000002',
+          address: 'Thrissur',
+          trackingId: 'AWB1002',
+          paymentMode: 'COD',
+          paymentStatus: 'Pending',
+          items: const [],
+          subtotal: 900,
+          deliveryCharge: 0,
+          totalAmount: 900,
+          createdAt: DateTime(2026, 12, 1),
+        ),
+        OrderModel(
+          id: 'ord_cod_3',
+          invoiceNumber: 'INV-1003',
+          customerName: 'Arun',
+          phone: '9847000003',
+          address: 'Kollam',
+          trackingId: 'AWB1003',
+          paymentMode: 'COD',
+          paymentStatus: 'Paid',
+          paidAmount: 500,
+          codRemitted: true,
+          items: const [],
+          subtotal: 500,
+          deliveryCharge: 0,
+          totalAmount: 500,
+          createdAt: DateTime(2026, 12, 1),
+        ),
+      ];
+
+      final rows = AccountingService.reconcileCodCsvRows(
+        table: const [
+          ['AWB', 'Invoice No', 'Phone', 'COD Amount', 'Status'],
+          ['AWB1001', '', '', '750', 'Delivered'],
+          ['', 'INV-1002', '', '850', 'Delivered'], // ₹50 short mismatch
+          ['AWB1003', '', '', '500', 'Remitted'], // already settled
+          ['AWB9999', '', '9999999999', '400', 'Delivered'], // unmatched
+        ],
+        orders: orders,
+      );
+
+      expect(rows.length, 4);
+      expect(rows[0].matchStatus, 'matched');
+      expect(rows[0].matchedOrder?.id, 'ord_cod_1');
+      expect(rows[1].matchStatus, 'amount_mismatch');
+      expect(rows[1].matchedOrder?.id, 'ord_cod_2');
+      expect(rows[2].matchStatus, 'already_settled');
+      expect(rows[3].matchStatus, 'unmatched');
+    });
+
+    test('computes RecurringExpenseModel due windows, cycle dates, and backup restore preview', () {
+      final dueSoon = RecurringExpenseModel(
+        id: 'r_emi',
+        title: 'Packaging Machine EMI',
+        category: 'EMI & Loan',
+        amount: 6500,
+        frequency: 'monthly',
+        dueDay: 10,
+        nextDueDate: DateTime(2026, 12, 10),
+        remindDaysBefore: 3,
+        createdAt: DateTime(2026, 11, 1),
+      );
+      expect(dueSoon.isDueOrUpcoming(DateTime(2026, 12, 8)), isTrue);
+      expect(dueSoon.isOverdue(DateTime(2026, 12, 8)), isFalse);
+      expect(dueSoon.isOverdue(DateTime(2026, 12, 12)), isTrue);
+      expect(dueSoon.computeNextCycleDate(), DateTime(2027, 1, 10));
+
+      final quarterly = dueSoon.copyWith(frequency: 'quarterly');
+      expect(quarterly.computeNextCycleDate(), DateTime(2027, 3, 10));
+
+      final restored = RecurringExpenseModel.fromMap('r_emi', dueSoon.toMap());
+      expect(restored.title, 'Packaging Machine EMI');
+      expect(restored.amount, 6500.0);
+
+      final backupJson = jsonEncode({
+        'exportedAt': '2026-12-08T10:00:00Z',
+        'schemaVersion': 10,
+        'collections': {
+          'products': [
+            {'id': 'p1', 'name': 'Pickle'},
+            {'id': 'p2', 'name': 'Oil'},
+          ],
+          'orders': [
+            {'id': 'o1', 'totalAmount': 500},
+          ],
+          'audit_logs': [
+            {'id': 'ignored', 'action': 'TEST'},
+          ],
+        },
+      });
+      final preview = FirestoreService.parseBackupRestorePreview(backupJson);
+      expect(preview.schemaVersion, 10);
+      expect(preview.totalDocs, 3); // audit_logs is immutable and excluded from restore
+      expect(preview.collectionCounts['products'], 2);
+      expect(preview.collectionCounts['orders'], 1);
+      expect(preview.collectionCounts.containsKey('audit_logs'), isFalse);
     });
   });
 }

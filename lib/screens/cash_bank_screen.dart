@@ -7,7 +7,10 @@ import '../models/purchase_models.dart';
 import '../models/staff_models.dart';
 import '../services/accounting_service.dart';
 import '../services/app_strings.dart';
+import '../services/excel_export_service.dart';
+import '../services/file_export_bridge.dart';
 import '../services/firestore_service.dart';
+import '../services/pdf_document_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
 
@@ -502,11 +505,97 @@ class _CashBankScreenState extends State<CashBankScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          s.t('cash_bank_title'),
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w800, fontSize: 14),
+                        Expanded(
+                          child: Text(
+                            s.t('cash_bank_title'),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w800, fontSize: 14),
+                          ),
                         ),
+                        PopupMenuButton<String>(
+                          tooltip: s.t('export_pdf'),
+                          onSelected: (choice) async {
+                            if (choice == 'xlsx') {
+                              final bytes =
+                                  ExcelExportService.buildCashBankPassbookXlsx(
+                                summaries: summaries,
+                                selectedAccountName: activeAcc.name,
+                                passbookRows: passbook,
+                              );
+                              if (!context.mounted) return;
+                              await FileExportBridge.saveOrShareExport(
+                                context,
+                                bytes: bytes,
+                                filename: 'orderdesk_cash_bank_passbook.xlsx',
+                                mimeType: FileExportBridge.xlsxMime,
+                                title:
+                                    '${s.t("cash_bank_title")} — ${activeAcc.name}',
+                                s: s,
+                              );
+                            } else if (choice == 'pdf') {
+                              final bytes = await PdfDocumentService
+                                  .buildCashBankPassbookPdf(
+                                summaries: summaries,
+                                accountName: activeAcc.name,
+                                passbookRows: passbook,
+                                profile: widget.profile,
+                              );
+                              if (!context.mounted) return;
+                              await FileExportBridge.presentPdfActions(
+                                context,
+                                bytes: bytes,
+                                filename: 'orderdesk_cash_bank_passbook.pdf',
+                                title:
+                                    '${s.t("cash_bank_title")} — ${activeAcc.name}',
+                                s: s,
+                              );
+                            }
+                          },
+                          itemBuilder: (_) => [
+                            PopupMenuItem(
+                              value: 'xlsx',
+                              child: ListTile(
+                                dense: true,
+                                leading: const Icon(Icons.table_view_outlined),
+                                title: Text(s.t('export_excel')),
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: 'pdf',
+                              child: ListTile(
+                                dense: true,
+                                leading:
+                                    const Icon(Icons.picture_as_pdf_outlined),
+                                title: Text(s.t('export_pdf')),
+                              ),
+                            ),
+                          ],
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: Colors.black26),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.download_rounded,
+                                    size: 15, color: primary),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'PDF / XLSX',
+                                  style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: primary),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
                         OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
                               visualDensity: VisualDensity.compact),

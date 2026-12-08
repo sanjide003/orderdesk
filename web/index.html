@@ -153,6 +153,28 @@
             window.location.href = url;
             return true;
           }
+        },
+        downloadBase64File: function (base64Data, filename, mimeType) {
+          try {
+            var binary = atob(base64Data);
+            var len = binary.length;
+            var bytes = new Uint8Array(len);
+            for (var i = 0; i < len; i++) {
+              bytes[i] = binary.charCodeAt(i);
+            }
+            var blob = new Blob([bytes], { type: mimeType || 'application/octet-stream' });
+            var blobUrl = URL.createObjectURL(blob);
+            var link = document.createElement('a');
+            link.href = blobUrl;
+            link.download = filename || 'export.bin';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            setTimeout(function () { URL.revokeObjectURL(blobUrl); }, 2500);
+            return true;
+          } catch (_) {
+            return false;
+          }
         }
       };
 

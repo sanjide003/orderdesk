@@ -4,8 +4,11 @@ import '../models/business_profile.dart';
 import '../models/manufacturing_models.dart';
 import '../models/product_model.dart';
 import '../services/app_strings.dart';
+import '../services/excel_export_service.dart';
+import '../services/file_export_bridge.dart';
 import '../services/firestore_service.dart';
 import '../services/inventory_service.dart';
+import '../services/pdf_document_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
 
@@ -1040,13 +1043,72 @@ class _ProductionScreenState extends State<ProductionScreen>
                       children: [
                         Container(
                           color: Colors.white,
-                          child: TabBar(
-                            controller: _tabCtrl,
-                            labelColor: primary,
-                            indicatorColor: primary,
-                            tabs: [
-                              Tab(text: s.t('tab_batches')),
-                              Tab(text: s.t('tab_bom_recipes')),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: TabBar(
+                                  controller: _tabCtrl,
+                                  labelColor: primary,
+                                  indicatorColor: primary,
+                                  tabs: [
+                                    Tab(text: s.t('tab_batches')),
+                                    Tab(text: s.t('tab_bom_recipes')),
+                                  ],
+                                ),
+                              ),
+                              PopupMenuButton<String>(
+                                tooltip: s.t('export_excel'),
+                                icon:
+                                    const Icon(Icons.download_rounded, size: 20),
+                                onSelected: (choice) async {
+                                  if (choice == 'xlsx') {
+                                    final bytes = ExcelExportService
+                                        .buildRawMaterialsAndProductionXlsx(
+                                      rawMaterials: rawMaterials,
+                                      boms: boms,
+                                      batches: batches,
+                                    );
+                                    await FileExportBridge.saveOrShareExport(
+                                      context,
+                                      bytes: bytes,
+                                      filename:
+                                          'production_bom_${DateTime.now().millisecondsSinceEpoch}.xlsx',
+                                      mimeType: FileExportBridge.xlsxMime,
+                                      title:
+                                          '${s.t("production_title")} · ${s.t("export_excel")}',
+                                      s: s,
+                                    );
+                                  } else if (choice == 'pdf') {
+                                    final bytes = await PdfDocumentService
+                                        .buildRawMaterialsAndBomPdf(
+                                      rawMaterials: rawMaterials,
+                                      boms: boms,
+                                      batches: batches,
+                                      profile: widget.profile,
+                                    );
+                                    if (!context.mounted) return;
+                                    await FileExportBridge.presentPdfActions(
+                                      context,
+                                      bytes: bytes,
+                                      filename:
+                                          'production_bom_${DateTime.now().millisecondsSinceEpoch}.pdf',
+                                      title:
+                                          '${s.t("production_title")} · ${s.t("export_pdf")}',
+                                      s: s,
+                                    );
+                                  }
+                                },
+                                itemBuilder: (_) => [
+                                  PopupMenuItem(
+                                    value: 'xlsx',
+                                    child: Text(s.t('export_excel')),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'pdf',
+                                    child: Text(s.t('export_pdf')),
+                                  ),
+                                ],
+                              ),
                             ],
                           ),
                         ),
@@ -1186,6 +1248,75 @@ class _ProductionScreenState extends State<ProductionScreen>
                                                                 FontWeight.w800,
                                                             color: primary,
                                                           ),
+                                                        ),
+                                                        IconButton(
+                                                          tooltip: s.t(
+                                                              'batch_barcode_pdf'),
+                                                          icon: const Icon(
+                                                            Icons
+                                                                .qr_code_2_rounded,
+                                                            size: 19,
+                                                          ),
+                                                          onPressed: () async {
+                                                            final prod = widget
+                                                                .products
+                                                                .where((p) =>
+                                                                    p.id ==
+                                                                    b.productId)
+                                                                .firstOrNull;
+                                                            final pack = prod
+                                                                ?.packs
+                                                                .where((pk) =>
+                                                                    pk.label ==
+                                                                    b.packLabel)
+                                                                .firstOrNull;
+                                                            final copies = b
+                                                                .producedQty
+                                                                .round()
+                                                                .clamp(1, 24);
+                                                            final expStr = b
+                                                                        .expiryDate !=
+                                                                    null
+                                                                ? 'Exp ${DateFormat("MM/yy").format(b.expiryDate!)}'
+                                                                : '';
+                                                            final bytes =
+                                                                await PdfDocumentService
+                                                                    .buildProductBarcodeLabelsPdf(
+                                                              labels: [
+                                                                BarcodeLabelRequest(
+                                                                  productName: b
+                                                                      .productName,
+                                                                  packLabel:
+                                                                      b.packLabel,
+                                                                  skuCode: b
+                                                                      .batchNumber,
+                                                                  price: pack
+                                                                          ?.price ??
+                                                                      0,
+                                                                  copies:
+                                                                      copies,
+                                                                  subtitle:
+                                                                      'Batch ${b.batchNumber}${expStr.isNotEmpty ? " · $expStr" : ""}',
+                                                                ),
+                                                              ],
+                                                              profile: widget
+                                                                  .profile,
+                                                            );
+                                                            if (!context
+                                                                .mounted) {
+                                                              return;
+                                                            }
+                                                            await FileExportBridge
+                                                                .presentPdfActions(
+                                                              context,
+                                                              bytes: bytes,
+                                                              filename:
+                                                                  'batch_${b.batchNumber}_labels.pdf',
+                                                              title:
+                                                                  '${b.batchNumber} · ${s.t("batch_barcode_pdf")}',
+                                                              s: s,
+                                                            );
+                                                          },
                                                         ),
                                                         IconButton(
                                                           icon: const Icon(

@@ -1,5 +1,6 @@
+import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../models/accounting_models.dart';
 import '../models/business_profile.dart';
@@ -11,7 +12,10 @@ import '../models/purchase_models.dart';
 import '../models/staff_models.dart';
 import '../services/accounting_service.dart';
 import '../services/app_strings.dart';
+import '../services/excel_export_service.dart';
+import '../services/file_export_bridge.dart';
 import '../services/firestore_service.dart';
+import '../services/pdf_document_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
 
@@ -72,6 +76,145 @@ class _AnalyticsBackupScreenState extends State<AnalyticsBackupScreen>
     super.dispose();
   }
 
+  Future<void> _restoreBackupFromFile() async {
+    final s = widget.s;
+    try {
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+      );
+      if (files.isEmpty) return;
+      final picked = files.first;
+      final bytes = await picked.readAsBytes();
+      if (bytes.isEmpty) return;
+      final rawJson = utf8.decode(bytes);
+      final preview = FirestoreService.parseBackupRestorePreview(rawJson);
+      if (!mounted) return;
+
+      bool overwrite = false;
+      bool running = false;
+
+      await showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (dCtx) => StatefulBuilder(
+          builder: (dCtx, setDlg) => AlertDialog(
+            title: Text(s.t('restore_preview_title')),
+            content: SizedBox(
+              width: 440,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'File: ${picked.name}\nTotal Docs: ${preview.totalDocs} · Schema v${preview.schemaVersion}',
+                      style: const TextStyle(
+                          fontSize: 12.5, fontWeight: FontWeight.w700),
+                    ),
+                    if (preview.exportedAt.isNotEmpty)
+                      Text(
+                        'Exported: ${preview.exportedAt}',
+                        style: TextStyle(
+                            fontSize: 11, color: Colors.grey.shade700),
+                      ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: preview.collectionCounts.entries
+                          .where((e) => e.value > 0)
+                          .map((e) => Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF1F5F9),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: Colors.black12),
+                                ),
+                                child: Text(
+                                  '${e.key}: ${e.value}',
+                                  style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600),
+                                ),
+                              ))
+                          .toList(),
+                    ),
+                    const SizedBox(height: 12),
+                    SegmentedButton<bool>(
+                      segments: [
+                        ButtonSegment(
+                          value: false,
+                          label: Text(s.t('restore_mode_merge'),
+                              style: const TextStyle(fontSize: 11)),
+                        ),
+                        ButtonSegment(
+                          value: true,
+                          label: Text(s.t('restore_mode_overwrite'),
+                              style: const TextStyle(fontSize: 11)),
+                        ),
+                      ],
+                      selected: {overwrite},
+                      onSelectionChanged: running
+                          ? null
+                          : (set) => setDlg(() => overwrite = set.first),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: running ? null : () => Navigator.pop(dCtx),
+                child: Text(s.t('cancel')),
+              ),
+              FilledButton(
+                onPressed: running || preview.totalDocs == 0
+                    ? null
+                    : () async {
+                        setDlg(() => running = true);
+                        try {
+                          final count =
+                              await widget.service.executeBackupRestore(
+                            preview,
+                            overwriteExisting: overwrite,
+                          );
+                          if (dCtx.mounted) Navigator.pop(dCtx);
+                          if (mounted) {
+                            UiHelpers.showFeedback(
+                              context,
+                              '${s.t("restore_completed")} ($count docs)',
+                            );
+                          }
+                        } catch (e) {
+                          setDlg(() => running = false);
+                          if (mounted) {
+                            UiHelpers.showFeedback(
+                              context,
+                              '${s.t("action_failed")}: $e',
+                              isError: true,
+                            );
+                          }
+                        }
+                      },
+                child: Text(running ? '...' : s.t('confirm_restore_btn')),
+              ),
+            ],
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        UiHelpers.showFeedback(
+          context,
+          '${s.t("action_failed")}: $e',
+          isError: true,
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = widget.s;
@@ -89,14 +232,91 @@ class _AnalyticsBackupScreenState extends State<AnalyticsBackupScreen>
       children: [
         Container(
           color: Colors.white,
-          child: TabBar(
-            controller: _tabCtrl,
-            labelColor: primary,
-            indicatorColor: primary,
-            tabs: [
-              Tab(text: s.t('tab_sku_profitability')),
-              Tab(text: s.t('tab_expiry_reorder')),
-              Tab(text: s.t('tab_eway_backup')),
+          child: Row(
+            children: [
+              Expanded(
+                child: TabBar(
+                  controller: _tabCtrl,
+                  labelColor: primary,
+                  indicatorColor: primary,
+                  tabs: [
+                    Tab(text: s.t('tab_sku_profitability')),
+                    Tab(text: s.t('tab_expiry_reorder')),
+                    Tab(text: s.t('tab_eway_backup')),
+                  ],
+                ),
+              ),
+              PopupMenuButton<String>(
+                tooltip: s.t('export_pdf'),
+                icon: Icon(Icons.download_rounded, color: primary),
+                onSelected: (choice) async {
+                  final batches =
+                      await widget.service.watchProductionBatches().first;
+                  final mats = await widget.service.watchRawMaterials().first;
+                  final mvs = await widget.service.watchStockMovements().first;
+                  final auditLogs = await widget.service.watchAuditLogs().first;
+                  final alerts = AccountingService.buildExpiryAndReorderAlerts(
+                    batches: batches,
+                    rawMaterials: mats,
+                    stockMovements: mvs,
+                  );
+                  if (!context.mounted) return;
+                  if (choice == 'xlsx') {
+                    final bytes = ExcelExportService.buildAnalyticsAndAuditXlsx(
+                      skuRows: skuRows,
+                      paymentSplit: channelSplit,
+                      expiryAlerts: alerts.expiryAlerts,
+                      reorderSuggestions: alerts.reorderSuggestions,
+                      auditLogs: auditLogs,
+                    );
+                    await FileExportBridge.saveOrShareExport(
+                      context,
+                      bytes: bytes,
+                      filename: 'orderdesk_analytics_audit.xlsx',
+                      mimeType: FileExportBridge.xlsxMime,
+                      title: s.t('analytics_backup_title'),
+                      s: s,
+                    );
+                  } else if (choice == 'pdf') {
+                    final bytes = await PdfDocumentService
+                        .buildAnalyticsAndAuditPdf(
+                      skuRows: skuRows,
+                      paymentSplit: channelSplit,
+                      expiryAlerts: alerts.expiryAlerts,
+                      reorderSuggestions: alerts.reorderSuggestions,
+                      auditLogs: auditLogs,
+                      profile: widget.profile,
+                    );
+                    if (!context.mounted) return;
+                    await FileExportBridge.presentPdfActions(
+                      context,
+                      bytes: bytes,
+                      filename: 'orderdesk_analytics_audit.pdf',
+                      title: s.t('analytics_backup_title'),
+                      s: s,
+                    );
+                  }
+                },
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'xlsx',
+                    child: ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.table_view_outlined),
+                      title: Text(s.t('export_excel')),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'pdf',
+                    child: ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.picture_as_pdf_outlined),
+                      title: Text(s.t('export_pdf')),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(width: 4),
             ],
           ),
         ),
@@ -485,12 +705,16 @@ class _AnalyticsBackupScreenState extends State<AnalyticsBackupScreen>
                                                               );
                                                               setState(() =>
                                                                   _generatedEwayJson = jsonStr);
-                                                              await Clipboard.setData(
-                                                                  ClipboardData(text: jsonStr));
-                                                              if (mounted) {
-                                                                UiHelpers.showFeedback(
-                                                                    context, 'E-Way JSON copied');
-                                                              }
+                                                              if (!context.mounted) return;
+                                                              await FileExportBridge.saveOrShareTextFile(
+                                                                context,
+                                                                content: jsonStr,
+                                                                filename:
+                                                                    'eway_${_selectedOrder!.displayInvoiceNumber.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_')}.json',
+                                                                mimeType: FileExportBridge.jsonMime,
+                                                                title: s.t('eway_bill_title'),
+                                                                s: s,
+                                                              );
                                                             },
                                                       icon: const Icon(
                                                           Icons.local_shipping_outlined,
@@ -622,33 +846,50 @@ class _AnalyticsBackupScreenState extends State<AnalyticsBackupScreen>
                                                             fontSize: 12,
                                                             color: Colors.grey.shade700)),
                                                     const SizedBox(height: 10),
-                                                    FilledButton.icon(
-                                                      onPressed: _exportingBackup
-                                                          ? null
-                                                          : () async {
-                                                              setState(() => _exportingBackup = true);
-                                                              try {
-                                                                final json = await widget.service
-                                                                    .exportFullBackupJson();
-                                                                await Clipboard.setData(
-                                                                    ClipboardData(text: json));
-                                                                if (mounted) {
-                                                                  UiHelpers.showFeedback(
+                                                    Wrap(
+                                                      spacing: 8,
+                                                      runSpacing: 8,
+                                                      children: [
+                                                        FilledButton.icon(
+                                                          onPressed: _exportingBackup
+                                                              ? null
+                                                              : () async {
+                                                                  setState(() => _exportingBackup = true);
+                                                                  try {
+                                                                    final jsonStr = await widget.service
+                                                                        .exportFullBackupJson();
+                                                                    if (!context.mounted) return;
+                                                                    final stamp = DateFormat('yyyyMMdd_HHmm')
+                                                                        .format(DateTime.now());
+                                                                    await FileExportBridge.saveOrShareTextFile(
                                                                       context,
-                                                                      s.t('backup_exported'));
-                                                                }
-                                                              } finally {
-                                                                if (mounted) {
-                                                                  setState(
-                                                                      () => _exportingBackup = false);
-                                                                }
-                                                              }
-                                                            },
-                                                      icon: const Icon(Icons.backup_outlined,
-                                                          size: 18),
-                                                      label: Text(_exportingBackup
-                                                          ? '...'
-                                                          : s.t('export_full_backup')),
+                                                                      content: jsonStr,
+                                                                      filename: 'orderdesk_backup_$stamp.json',
+                                                                      mimeType: FileExportBridge.jsonMime,
+                                                                      title: s.t('full_backup_title'),
+                                                                      s: s,
+                                                                    );
+                                                                  } finally {
+                                                                    if (mounted) {
+                                                                      setState(
+                                                                          () => _exportingBackup = false);
+                                                                    }
+                                                                  }
+                                                                },
+                                                          icon: const Icon(Icons.backup_outlined,
+                                                              size: 18),
+                                                          label: Text(_exportingBackup
+                                                              ? '...'
+                                                              : s.t('export_full_backup')),
+                                                        ),
+                                                        OutlinedButton.icon(
+                                                          onPressed: _restoreBackupFromFile,
+                                                          icon: const Icon(
+                                                              Icons.restore_page_outlined,
+                                                              size: 18),
+                                                          label: Text(s.t('restore_backup_json')),
+                                                        ),
+                                                      ],
                                                     ),
                                                   ],
                                                 ),

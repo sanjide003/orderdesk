@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../models/business_profile.dart';
 import '../models/enterprise_models.dart';
 import '../services/app_strings.dart';
+import '../services/excel_export_service.dart';
+import '../services/file_export_bridge.dart';
 import '../services/firestore_service.dart';
+import '../services/pdf_document_service.dart';
 import '../services/ui_helpers.dart';
 
 class GovernanceSecurityScreen extends StatefulWidget {
@@ -75,6 +79,80 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
       default:
         return s.t('role_sales');
     }
+  }
+
+  Future<void> _openStaffInviteDialog([StaffRoleAccess? roleItem]) async {
+    final s = widget.s;
+    final appOrigin = Uri.base.scheme.startsWith('http')
+        ? Uri.base.origin
+        : 'https://order-desk-wapp.web.app';
+    final emailText = roleItem?.email ?? '<staff-email@company.com>';
+    final roleName =
+        roleItem != null ? _roleLabel(roleItem.role) : s.t('role_sales');
+    final inviteMessage = [
+      '${widget.profile.brandName} — OrderDesk ERP Staff Access',
+      'App Link: $appOrigin',
+      'Login Email: $emailText',
+      'Assigned Role: $roleName',
+      'Please sign in with the email & temporary password shared by the admin.',
+    ].join('\n');
+
+    await showDialog(
+      context: context,
+      builder: (dCtx) => AlertDialog(
+        title: Text(s.t('staff_invite_guide_title')),
+        content: SizedBox(
+          width: 440,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '1. Assign the staff email & role here in "Team Roles".\n'
+                  '2. Open Firebase Console -> Authentication -> Users -> Add user with the exact same email and set a password.\n'
+                  '3. Copy the invite message below and send it to the staff member.',
+                  style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.45,
+                      color: Colors.grey.shade800),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: Colors.black12),
+                  ),
+                  child: SelectableText(
+                    inviteMessage,
+                    style: const TextStyle(fontSize: 12, height: 1.35),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dCtx),
+            child: Text(s.t('close')),
+          ),
+          FilledButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: inviteMessage));
+              if (dCtx.mounted) Navigator.pop(dCtx);
+              if (mounted) {
+                UiHelpers.showFeedback(context, s.t('copy_invite_msg'));
+              }
+            },
+            icon: const Icon(Icons.copy_rounded, size: 17),
+            label: Text(s.t('copy_invite_msg')),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _openRoleDialog({StaffRoleAccess? existing}) async {
@@ -228,10 +306,23 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                               ),
                             ),
                             if (isOwner)
-                              FilledButton.icon(
-                                onPressed: () => _openRoleDialog(),
-                                icon: const Icon(Icons.person_add_outlined, size: 17),
-                                label: Text(s.t('add_staff_role')),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  OutlinedButton.icon(
+                                    onPressed: () => _openStaffInviteDialog(),
+                                    icon: const Icon(Icons.mail_outline_rounded,
+                                        size: 16),
+                                    label: Text(s.t('staff_invite_helper')),
+                                  ),
+                                  FilledButton.icon(
+                                    onPressed: () => _openRoleDialog(),
+                                    icon: const Icon(Icons.person_add_outlined,
+                                        size: 17),
+                                    label: Text(s.t('add_staff_role')),
+                                  ),
+                                ],
                               ),
                           ],
                         ),
@@ -268,14 +359,27 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           IconButton(
-                                            icon: const Icon(Icons.edit_outlined, size: 19),
-                                            onPressed: () => _openRoleDialog(existing: r),
+                                            tooltip: s.t('staff_invite_helper'),
+                                            icon: const Icon(
+                                                Icons.send_outlined,
+                                                size: 18),
+                                            onPressed: () =>
+                                                _openStaffInviteDialog(r),
                                           ),
                                           IconButton(
-                                            icon: const Icon(Icons.delete_outline,
-                                                color: Colors.red, size: 19),
+                                            icon: const Icon(
+                                                Icons.edit_outlined,
+                                                size: 19),
                                             onPressed: () =>
-                                                widget.service.deleteStaffRole(r.id),
+                                                _openRoleDialog(existing: r),
+                                          ),
+                                          IconButton(
+                                            icon: const Icon(
+                                                Icons.delete_outline,
+                                                color: Colors.red,
+                                                size: 19),
+                                            onPressed: () => widget.service
+                                                .deleteStaffRole(r.id),
                                           ),
                                         ],
                                       )
@@ -304,18 +408,98 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                     children: [
                       Padding(
                         padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
-                        child: TextField(
-                          controller: _auditSearchCtrl,
-                          onChanged: (_) => setState(() {}),
-                          decoration: InputDecoration(
-                            isDense: true,
-                            filled: true,
-                            fillColor: Colors.white,
-                            prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                            hintText: s.t('search'),
-                            border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10)),
-                          ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _auditSearchCtrl,
+                                onChanged: (_) => setState(() {}),
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  filled: true,
+                                  fillColor: Colors.white,
+                                  prefixIcon: const Icon(Icons.search_rounded,
+                                      size: 18),
+                                  hintText: s.t('search'),
+                                  border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(10)),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            PopupMenuButton<String>(
+                              tooltip: s.t('export_pdf'),
+                              onSelected: (choice) async {
+                                if (choice == 'xlsx') {
+                                  final bytes = ExcelExportService
+                                      .buildAnalyticsAndAuditXlsx(
+                                    skuRows: const [],
+                                    paymentSplit: const [],
+                                    expiryAlerts: const [],
+                                    reorderSuggestions: const [],
+                                    auditLogs: logs,
+                                  );
+                                  if (!context.mounted) return;
+                                  await FileExportBridge.saveOrShareExport(
+                                    context,
+                                    bytes: bytes,
+                                    filename: 'orderdesk_audit_log.xlsx',
+                                    mimeType: FileExportBridge.xlsxMime,
+                                    title: s.t('tab_audit_log'),
+                                    s: s,
+                                  );
+                                } else if (choice == 'pdf') {
+                                  final bytes = await PdfDocumentService
+                                      .buildAnalyticsAndAuditPdf(
+                                    skuRows: const [],
+                                    paymentSplit: const [],
+                                    expiryAlerts: const [],
+                                    reorderSuggestions: const [],
+                                    auditLogs: logs,
+                                    profile: widget.profile,
+                                  );
+                                  if (!context.mounted) return;
+                                  await FileExportBridge.presentPdfActions(
+                                    context,
+                                    bytes: bytes,
+                                    filename: 'orderdesk_audit_log.pdf',
+                                    title: s.t('tab_audit_log'),
+                                    s: s,
+                                  );
+                                }
+                              },
+                              itemBuilder: (_) => [
+                                PopupMenuItem(
+                                  value: 'xlsx',
+                                  child: ListTile(
+                                    dense: true,
+                                    leading:
+                                        const Icon(Icons.table_view_outlined),
+                                    title: Text(s.t('export_excel')),
+                                  ),
+                                ),
+                                PopupMenuItem(
+                                  value: 'pdf',
+                                  child: ListTile(
+                                    dense: true,
+                                    leading: const Icon(
+                                        Icons.picture_as_pdf_outlined),
+                                    title: Text(s.t('export_pdf')),
+                                  ),
+                                ),
+                              ],
+                              child: Container(
+                                padding: const EdgeInsets.all(9),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: Colors.black26),
+                                ),
+                                child: Icon(Icons.download_rounded,
+                                    size: 18, color: primary),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       Expanded(

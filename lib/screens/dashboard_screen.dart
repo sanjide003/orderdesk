@@ -6,11 +6,13 @@ import '../models/enterprise_models.dart';
 import '../models/order_model.dart';
 import '../services/app_strings.dart';
 import '../services/app_version_service.dart';
+import '../services/firestore_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
 import '../widgets/update_dialog.dart';
 
 class DashboardScreen extends StatefulWidget {
+  final FirestoreService? service;
   final BusinessProfile profile;
   final List<OrderModel> orders;
   final AppStrings s;
@@ -39,6 +41,7 @@ class DashboardScreen extends StatefulWidget {
 
   const DashboardScreen({
     super.key,
+    this.service,
     required this.profile,
     required this.orders,
     required this.s,
@@ -278,9 +281,94 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ],
         );
 
+        final recurringBanner = (widget.service != null &&
+                RolePermissionMatrix.canAccessTab(
+                    widget.currentRole, 'income_expense'))
+            ? StreamBuilder<List<RecurringExpenseModel>>(
+                stream: widget.service!.watchRecurringExpenses(),
+                builder: (context, recSnap) {
+                  final nowDt = DateTime.now();
+                  final dueItems = (recSnap.data ?? [])
+                      .where((r) => r.isDueOrUpcoming(nowDt))
+                      .toList();
+                  if (dueItems.isEmpty) return const SizedBox.shrink();
+                  final hasOverdue = dueItems.any((r) => r.isOverdue(nowDt));
+                  final first = dueItems.first;
+                  final totalDueAmt = dueItems.fold<double>(
+                      0, (sum, r) => sum + r.amount);
+                  final accent = hasOverdue
+                      ? Colors.red.shade700
+                      : Colors.orange.shade800;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: InkWell(
+                      onTap: widget.onOpenIncomeExpense,
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: hasOverdue
+                              ? const Color(0xFFFEF2F2)
+                              : const Color(0xFFFFFBEB),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                              color: accent.withValues(alpha: 0.4)),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: accent.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                Icons.notifications_active_outlined,
+                                color: accent,
+                                size: 20,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${s.t("recurring_due_banner")} (${dueItems.length})',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 12.5,
+                                      color: accent,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${first.title} · ${DateFormat("dd MMM").format(first.nextDueDate)} · ${TemplateEngine.formatMoney(totalDueAmt)}',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: Colors.grey.shade800,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Icon(Icons.chevron_right_rounded, color: accent),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              )
+            : const SizedBox.shrink();
+
         final recentOrdersSection = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            recurringBanner,
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [

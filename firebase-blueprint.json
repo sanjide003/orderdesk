@@ -1,0 +1,357 @@
+{
+  "entities": {
+    "BusinessProfile": {
+      "title": "BusinessProfile",
+      "description": "Company profile, GST registration, invoice numbering, ERP automation flags, and UI preferences",
+      "type": "object",
+      "properties": {
+        "brandName": { "type": "string" },
+        "legalName": { "type": "string" },
+        "gstin": { "type": "string" },
+        "gstRegime": { "type": "string" },
+        "lockedGstMonth": { "type": "string" },
+        "appLanguage": { "type": "string" },
+        "pinnedTabs": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "DeliveryRules": {
+      "title": "DeliveryRules",
+      "description": "Per-pack vs flat-tier delivery calculation settings",
+      "type": "object",
+      "properties": {
+        "mode": { "type": "string" }
+      }
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Finished catalog item with multi-tier pack pricing (retail/wholesale/distributor), MOQ, HSN/GST, stock & COGS",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "hsnCode": { "type": "string" },
+        "gstPercent": { "type": "number" },
+        "gstInclusive": { "type": "boolean" },
+        "packs": { "type": "array" },
+        "isDeleted": { "type": "boolean" }
+      }
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Customer profile with B2B tier, GSTIN, credit limit, and net payment terms",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "customerGstin": { "type": "string" },
+        "priceTier": { "type": "string" },
+        "creditLimit": { "type": "number" },
+        "paymentTermsDays": { "type": "integer" }
+      }
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Sales order / GST tax invoice with stock deduction flags, courier tracking, and RTO tracking",
+      "type": "object",
+      "properties": {
+        "invoiceNumber": { "type": "string" },
+        "customerName": { "type": "string" },
+        "phone": { "type": "string" },
+        "totalAmount": { "type": "number" },
+        "status": { "type": "string" },
+        "paymentStatus": { "type": "string" },
+        "paymentMode": { "type": "string" },
+        "isPromotional": { "type": "boolean" },
+        "isRto": { "type": "boolean" }
+      }
+    },
+    "Quotation": {
+      "title": "Quotation",
+      "description": "Customer estimate / proforma invoice convertible to Confirmed Order",
+      "type": "object",
+      "properties": {
+        "quoteNumber": { "type": "string" },
+        "customerName": { "type": "string" },
+        "totalAmount": { "type": "number" },
+        "status": { "type": "string" },
+        "validUntil": { "type": "string", "format": "date-time" }
+      }
+    },
+    "CreditDebitNote": {
+      "title": "CreditDebitNote",
+      "description": "GST Sales Return (Credit Note / CDNR) and Purchase Return (Debit Note / ITC reduction)",
+      "type": "object",
+      "properties": {
+        "noteNumber": { "type": "string" },
+        "noteType": { "type": "string", "enum": ["credit_note", "debit_note"] },
+        "partyName": { "type": "string" },
+        "totalAmount": { "type": "number" }
+      }
+    },
+    "Template": {
+      "title": "Template",
+      "description": "Bilingual WhatsApp message templates for order stages",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "stage": { "type": "string" },
+        "language": { "type": "string" }
+      }
+    },
+    "MessageLog": {
+      "title": "MessageLog",
+      "description": "WhatsApp communication history entries",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string" },
+        "phone": { "type": "string" },
+        "stage": { "type": "string" }
+      }
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Vendor/supplier record with GSTIN and opening payable balance",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "gstin": { "type": "string" },
+        "openingPayable": { "type": "number" }
+      }
+    },
+    "Purchase": {
+      "title": "Purchase",
+      "description": "Supplier purchase bill with GST ITC breakdown and partial payment tracking",
+      "type": "object",
+      "properties": {
+        "billNumber": { "type": "string" },
+        "supplierName": { "type": "string" },
+        "grandTotal": { "type": "number" },
+        "paymentStatus": { "type": "string" }
+      }
+    },
+    "RawMaterial": {
+      "title": "RawMaterial",
+      "description": "Raw material / packaging item with unit, stock, reorder threshold, and weighted avg cost",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "sku": { "type": "string" },
+        "unit": { "type": "string" },
+        "currentStock": { "type": "number" },
+        "weightedAvgCost": { "type": "number" }
+      }
+    },
+    "ProductBom": {
+      "title": "ProductBom",
+      "description": "Bill of Materials recipe mapping product pack to raw ingredients and overhead",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string" },
+        "packLabel": { "type": "string" },
+        "yieldQty": { "type": "number" }
+      }
+    },
+    "ProductionBatch": {
+      "title": "ProductionBatch",
+      "description": "Manufacturing batch run with FEFO expiry date, raw consumption, and unit COGS",
+      "type": "object",
+      "properties": {
+        "batchNumber": { "type": "string" },
+        "productName": { "type": "string" },
+        "producedQty": { "type": "number" },
+        "unitCogs": { "type": "number" }
+      }
+    },
+    "StockMovement": {
+      "title": "StockMovement",
+      "description": "Inventory IN/OUT audit trail across purchases, batches, orders, promo samples, and adjustments",
+      "type": "object",
+      "properties": {
+        "itemType": { "type": "string", "enum": ["raw", "finished"] },
+        "direction": { "type": "string", "enum": ["IN", "OUT"] },
+        "qty": { "type": "number" },
+        "sourceType": { "type": "string" }
+      }
+    },
+    "CashAccount": {
+      "title": "CashAccount",
+      "description": "Cash-in-Hand, Bank, or UPI merchant ledger account",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "accountType": { "type": "string", "enum": ["cash", "bank", "upi"] },
+        "openingBalance": { "type": "number" }
+      }
+    },
+    "LedgerEntry": {
+      "title": "LedgerEntry",
+      "description": "Operating income, expense, or contra account transfer voucher",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["income", "expense", "contra"] },
+        "category": { "type": "string" },
+        "title": { "type": "string" },
+        "amount": { "type": "number" }
+      }
+    },
+    "RecurringExpense": {
+      "title": "RecurringExpense",
+      "description": "Scheduled recurring Rent, EMI, Electricity, or Subscription reminder with 1-click payment posting",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "amount": { "type": "number" },
+        "frequency": { "type": "string", "enum": ["monthly", "quarterly", "yearly"] },
+        "dueDay": { "type": "integer" },
+        "nextDueDate": { "type": "string", "format": "date-time" },
+        "active": { "type": "boolean" }
+      }
+    },
+    "Staff": {
+      "title": "Staff",
+      "description": "Employee profile with monthly fixed base salary",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "role": { "type": "string" },
+        "baseSalary": { "type": "number" },
+        "active": { "type": "boolean" }
+      }
+    },
+    "StaffAdvance": {
+      "title": "StaffAdvance",
+      "description": "Salary advance given to or recovered from staff",
+      "type": "object",
+      "properties": {
+        "staffId": { "type": "string" },
+        "amount": { "type": "number" },
+        "type": { "type": "string", "enum": ["given", "recovered"] }
+      }
+    },
+    "PayrollRun": {
+      "title": "PayrollRun",
+      "description": "Monthly payroll run entry with overtime, deductions, and advance adjustment",
+      "type": "object",
+      "properties": {
+        "monthKey": { "type": "string" },
+        "staffId": { "type": "string" },
+        "netPayable": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "paid"] }
+      }
+    },
+    "StaffRoleAccess": {
+      "title": "StaffRoleAccess",
+      "description": "RBAC role assignment keyed by normalized lowercase email",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "name": { "type": "string" },
+        "role": { "type": "string", "enum": ["owner", "accountant", "sales", "warehouse"] },
+        "active": { "type": "boolean" }
+      }
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable ERP activity audit trail",
+      "type": "object",
+      "properties": {
+        "actorEmail": { "type": "string" },
+        "actorRole": { "type": "string" },
+        "action": { "type": "string" },
+        "entityType": { "type": "string" },
+        "summary": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      }
+    }
+  },
+  "firestore": {
+    "/settings/{docId}": {
+      "schema": { "$ref": "#/entities/BusinessProfile" },
+      "description": "Stores business_profile and delivery_rules singleton documents"
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Product catalog and finished pack inventory"
+    },
+    "/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "B2C and B2B customer accounts"
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Sales orders and GST tax invoices"
+    },
+    "/quotations/{quotationId}": {
+      "schema": { "$ref": "#/entities/Quotation" },
+      "description": "Sales quotations and estimates"
+    },
+    "/credit_debit_notes/{noteId}": {
+      "schema": { "$ref": "#/entities/CreditDebitNote" },
+      "description": "GST Credit Notes (sales returns) and Debit Notes (purchase returns)"
+    },
+    "/templates/{templateId}": {
+      "schema": { "$ref": "#/entities/Template" },
+      "description": "WhatsApp message templates"
+    },
+    "/message_logs/{logId}": {
+      "schema": { "$ref": "#/entities/MessageLog" },
+      "description": "Sent WhatsApp communication logs"
+    },
+    "/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "Supplier master directory"
+    },
+    "/purchases/{purchaseId}": {
+      "schema": { "$ref": "#/entities/Purchase" },
+      "description": "Purchase bills and GST ITC records"
+    },
+    "/raw_materials/{materialId}": {
+      "schema": { "$ref": "#/entities/RawMaterial" },
+      "description": "Raw materials stock and weighted average costs"
+    },
+    "/product_boms/{bomId}": {
+      "schema": { "$ref": "#/entities/ProductBom" },
+      "description": "Product Bill of Materials recipes"
+    },
+    "/production_batches/{batchId}": {
+      "schema": { "$ref": "#/entities/ProductionBatch" },
+      "description": "Manufacturing batch runs and COGS"
+    },
+    "/stock_movements/{movementId}": {
+      "schema": { "$ref": "#/entities/StockMovement" },
+      "description": "Raw and finished stock movement ledger"
+    },
+    "/cash_accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/CashAccount" },
+      "description": "Cash, Bank, and UPI accounts"
+    },
+    "/ledger_entries/{entryId}": {
+      "schema": { "$ref": "#/entities/LedgerEntry" },
+      "description": "Income, Expense, and Contra vouchers"
+    },
+    "/recurring_expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/RecurringExpense" },
+      "description": "Recurring expense reminder schedules (Rent, EMI, Subscriptions)"
+    },
+    "/staff/{staffId}": {
+      "schema": { "$ref": "#/entities/Staff" },
+      "description": "Staff profiles"
+    },
+    "/staff_advances/{advanceId}": {
+      "schema": { "$ref": "#/entities/StaffAdvance" },
+      "description": "Staff salary advances and recoveries"
+    },
+    "/payroll_runs/{runId}": {
+      "schema": { "$ref": "#/entities/PayrollRun" },
+      "description": "Monthly payroll calculations and payment status"
+    },
+    "/staff_roles/{roleId}": {
+      "schema": { "$ref": "#/entities/StaffRoleAccess" },
+      "description": "Role-based staff access control keyed by lowercase email"
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only system audit logs"
+    }
+  }
+}

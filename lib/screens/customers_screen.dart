@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import '../models/business_profile.dart';
 import '../models/customer_model.dart';
@@ -7,7 +6,9 @@ import '../models/order_model.dart';
 import '../models/purchase_models.dart';
 import '../services/accounting_service.dart';
 import '../services/app_strings.dart';
+import '../services/excel_export_service.dart';
 import '../services/excel_import_service.dart';
+import '../services/file_export_bridge.dart';
 import '../services/firestore_service.dart';
 import '../services/lakfa_seed_data.dart';
 import '../services/pdf_document_service.dart';
@@ -48,9 +49,77 @@ class _CustomersScreenState extends State<CustomersScreen> {
 
   Future<void> _downloadTemplate(BuildContext context, AppStrings s) async {
     try {
-      final ok = await ExcelImportService.downloadSampleTemplate();
-      if (context.mounted && (ok || kIsWeb)) {
-        UiHelpers.showFeedback(context, s.t('template_downloaded'));
+      final bytes = ExcelImportService.generateSampleWorkbookBytes();
+      await FileExportBridge.saveOrShareExport(
+        context,
+        bytes: bytes,
+        filename: 'orderdesk_customers_template.xlsx',
+        mimeType: FileExportBridge.xlsxMime,
+        title: s.t('download_sample_excel'),
+        s: s,
+      );
+    } catch (_) {
+      if (context.mounted) {
+        UiHelpers.showFeedback(context, s.t('action_failed'), isError: true);
+      }
+    }
+  }
+
+  Future<void> _exportCustomersAndAging(
+    BuildContext context, {
+    required String format,
+    required List<CustomerModel> customers,
+    required BusinessProfile profile,
+    required AppStrings s,
+  }) async {
+    try {
+      final orders = await widget.service.watchOrders().first;
+      final notes = await widget.service.watchCreditDebitNotes().first;
+      final suppliers = await widget.service.watchSuppliers().first;
+      final purchases = await widget.service.watchPurchases().first;
+      final receivables = AccountingService.buildCustomerReceivablesAging(
+        customers: customers,
+        orders: orders,
+        creditNotes: notes,
+      );
+      final payables = AccountingService.buildSupplierPayablesAging(
+        suppliers: suppliers,
+        purchases: purchases,
+        debitNotes: notes,
+      );
+      if (!context.mounted) return;
+      if (format == 'xlsx') {
+        final bytes =
+            ExcelExportService.buildCustomersAndSuppliersAgingXlsx(
+          customers: customers,
+          customerAging: receivables,
+          suppliers: suppliers,
+          supplierAging: payables,
+        );
+        await FileExportBridge.saveOrShareExport(
+          context,
+          bytes: bytes,
+          filename:
+              'customers_aging_${DateTime.now().millisecondsSinceEpoch}.xlsx',
+          mimeType: FileExportBridge.xlsxMime,
+          title: '${s.t("customers_title")} · ${s.t("export_excel")}',
+          s: s,
+        );
+      } else {
+        final bytes = await PdfDocumentService.buildAgingSummaryPdf(
+          customerAging: receivables,
+          supplierAging: payables,
+          profile: profile,
+        );
+        if (!context.mounted) return;
+        await FileExportBridge.presentPdfActions(
+          context,
+          bytes: bytes,
+          filename:
+              'receivables_payables_aging_${DateTime.now().millisecondsSinceEpoch}.pdf',
+          title: '${s.t("tab_receivables_aging")} · ${s.t("export_pdf")}',
+          s: s,
+        );
       }
     } catch (_) {
       if (context.mounted) {
@@ -995,36 +1064,90 @@ class _CustomersScreenState extends State<CustomersScreen> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  SizedBox(
-                                    width: double.infinity,
-                                    child: SegmentedButton<bool>(
-                                      style: const ButtonStyle(
-                                          visualDensity: VisualDensity.compact),
-                                      segments: [
-                                        ButtonSegment(
-                                          value: false,
-                                          icon: const Icon(
-                                              Icons.people_alt_outlined,
-                                              size: 16),
-                                          label: Text(s.t('tile_customers'),
-                                              style: const TextStyle(
-                                                  fontSize: 11.5)),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: SegmentedButton<bool>(
+                                          style: const ButtonStyle(
+                                              visualDensity:
+                                                  VisualDensity.compact),
+                                          segments: [
+                                            ButtonSegment(
+                                              value: false,
+                                              icon: const Icon(
+                                                  Icons.people_alt_outlined,
+                                                  size: 16),
+                                              label: Text(
+                                                  s.t('tile_customers'),
+                                                  style: const TextStyle(
+                                                      fontSize: 11.5)),
+                                            ),
+                                            ButtonSegment(
+                                              value: true,
+                                              icon: const Icon(
+                                                  Icons
+                                                      .hourglass_bottom_rounded,
+                                                  size: 16),
+                                              label: Text(
+                                                  s.t('tab_receivables_aging'),
+                                                  style: const TextStyle(
+                                                      fontSize: 11.5)),
+                                            ),
+                                          ],
+                                          selected: {_showAging},
+                                          onSelectionChanged: (set) => setState(
+                                              () => _showAging = set.first),
                                         ),
-                                        ButtonSegment(
-                                          value: true,
-                                          icon: const Icon(
-                                              Icons.hourglass_bottom_rounded,
-                                              size: 16),
-                                          label: Text(
-                                              s.t('tab_receivables_aging'),
-                                              style: const TextStyle(
-                                                  fontSize: 11.5)),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      PopupMenuButton<String>(
+                                        tooltip: s.t('export_excel'),
+                                        onSelected: (choice) =>
+                                            _exportCustomersAndAging(
+                                          context,
+                                          format: choice,
+                                          customers: customers,
+                                          profile: profile,
+                                          s: s,
                                         ),
-                                      ],
-                                      selected: {_showAging},
-                                      onSelectionChanged: (set) => setState(
-                                          () => _showAging = set.first),
-                                    ),
+                                        itemBuilder: (_) => [
+                                          PopupMenuItem(
+                                            value: 'xlsx',
+                                            child: Text(s.t('export_excel')),
+                                          ),
+                                          PopupMenuItem(
+                                            value: 'pdf',
+                                            child: Text(s.t('export_pdf')),
+                                          ),
+                                        ],
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 10, vertical: 8),
+                                          decoration: BoxDecoration(
+                                            border: Border.all(
+                                                color: Colors.black26),
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(
+                                                  Icons.download_rounded,
+                                                  size: 16),
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                s.t('export_excel'),
+                                                style: const TextStyle(
+                                                    fontSize: 11.5,
+                                                    fontWeight:
+                                                        FontWeight.w700),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                   if (!_showAging) ...[
                                     const SizedBox(height: 10),

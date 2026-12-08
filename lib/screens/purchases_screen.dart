@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
-import 'package:share_plus/share_plus.dart';
 import '../models/accounting_models.dart';
 import '../models/business_profile.dart';
 import '../models/manufacturing_models.dart';
@@ -9,7 +7,10 @@ import '../models/order_model.dart';
 import '../models/purchase_models.dart';
 import '../services/accounting_service.dart';
 import '../services/app_strings.dart';
+import '../services/excel_export_service.dart';
+import '../services/file_export_bridge.dart';
 import '../services/firestore_service.dart';
+import '../services/pdf_document_service.dart';
 import '../services/pincode_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
@@ -1467,6 +1468,54 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                                   ),
                                 ),
                               ),
+                              PopupMenuButton<String>(
+                                tooltip: s.t('export_excel'),
+                                icon:
+                                    const Icon(Icons.download_rounded, size: 20),
+                                onSelected: (choice) async {
+                                  if (choice == 'xlsx') {
+                                    final bytes = ExcelExportService
+                                        .buildPurchasesXlsx(filteredBills);
+                                    await FileExportBridge.saveOrShareExport(
+                                      context,
+                                      bytes: bytes,
+                                      filename:
+                                          'purchases_register_${DateTime.now().millisecondsSinceEpoch}.xlsx',
+                                      mimeType: FileExportBridge.xlsxMime,
+                                      title:
+                                          '${s.t("purchases_title")} · ${s.t("export_excel")}',
+                                      s: s,
+                                    );
+                                  } else if (choice == 'pdf') {
+                                    final bytes = await PdfDocumentService
+                                        .buildPurchaseRegisterPdf(
+                                      purchases: filteredBills,
+                                      profile: widget.profile,
+                                    );
+                                    if (!context.mounted) return;
+                                    await FileExportBridge.presentPdfActions(
+                                      context,
+                                      bytes: bytes,
+                                      filename:
+                                          'purchase_register_${DateTime.now().millisecondsSinceEpoch}.pdf',
+                                      title:
+                                          '${s.t("purchases_title")} · ${s.t("export_pdf")}',
+                                      s: s,
+                                    );
+                                  }
+                                },
+                                itemBuilder: (_) => [
+                                  PopupMenuItem(
+                                    value: 'xlsx',
+                                    child: Text(s.t('export_excel')),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'pdf',
+                                    child: Text(s.t('export_pdf')),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(width: 4),
                               FilledButton.icon(
                                 style: FilledButton.styleFrom(
                                   backgroundColor: primary,
@@ -1742,6 +1791,29 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                                   style: const TextStyle(fontSize: 11.5)),
                             ),
                           IconButton(
+                            tooltip: s.t('purchase_bill_pdf'),
+                            icon: const Icon(Icons.picture_as_pdf_outlined,
+                                size: 17),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () async {
+                              final bytes = await PdfDocumentService
+                                  .buildPurchaseBillPdf(
+                                purchase: p,
+                                profile: widget.profile,
+                              );
+                              if (!context.mounted) return;
+                              await FileExportBridge.presentPdfActions(
+                                context,
+                                bytes: bytes,
+                                filename:
+                                    'purchase_${p.billNumber.isEmpty ? p.id : p.billNumber}.pdf',
+                                title:
+                                    '${p.supplierName} · ${s.t("purchase_bill_pdf")}',
+                                s: s,
+                              );
+                            },
+                          ),
+                          IconButton(
                             icon: const Icon(Icons.edit_outlined, size: 17),
                             visualDensity: VisualDensity.compact,
                             onPressed: () => _openPurchaseSheet(
@@ -1995,14 +2067,13 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                         onPressed: () async {
                           final csv =
                               AccountingService.buildPurchaseItcCsv(summary);
-                          await Clipboard.setData(ClipboardData(text: csv));
-                          if (mounted) {
-                            UiHelpers.showFeedback(
-                                context, 'Purchase ITC CSV copied');
-                          }
-                          await SharePlus.instance.share(
-                            ShareParams(
-                                text: csv, title: 'orderdesk_purchase_itc.csv'),
+                          await FileExportBridge.saveOrShareTextFile(
+                            context,
+                            content: csv,
+                            filename: 'orderdesk_purchase_itc.csv',
+                            mimeType: FileExportBridge.csvMime,
+                            title: s.t('tab_itc_register'),
+                            s: s,
                           );
                         },
                         icon: const Icon(Icons.table_chart_outlined, size: 16),

@@ -591,13 +591,18 @@ class FirestoreService {
   }
 
   Future<void> ensureDefaultCashAccountsSeeded() async {
-    final snap = await _db.collection('cash_accounts').limit(1).get();
-    if (snap.docs.isNotEmpty) return;
-    final batch = _db.batch();
-    for (final acc in CashAccount.defaultAccounts()) {
-      batch.set(_db.collection('cash_accounts').doc(acc.id), acc.toMap());
+    try {
+      final snap = await _db.collection('cash_accounts').limit(1).get();
+      if (snap.docs.isNotEmpty) return;
+      final batch = _db.batch();
+      for (final acc in CashAccount.defaultAccounts()) {
+        batch.set(_db.collection('cash_accounts').doc(acc.id), acc.toMap());
+      }
+      await batch.commit();
+    } catch (_) {
+      // Non-financial roles (e.g., sales returning stock without cash refund)
+      // may not have read/write permission on cash_accounts under RBAC rules.
     }
-    await batch.commit();
   }
 
   Future<void> softDeleteCashAccount(String id) {
@@ -1938,6 +1943,7 @@ class FirestoreService {
       'stock_movements',
       'cash_accounts',
       'ledger_entries',
+      'recurring_expenses',
       'staff',
       'staff_advances',
       'payroll_runs',
@@ -1947,7 +1953,7 @@ class FirestoreService {
     final exportMap = <String, dynamic>{
       'exportedAt': DateTime.now().toIso8601String(),
       'app': 'OrderDesk ERP',
-      'schemaVersion': 9,
+      'schemaVersion': 10,
       'collections': <String, dynamic>{},
     };
 
@@ -1970,4 +1976,462 @@ class FirestoreService {
 
     return const JsonEncoder.withIndent('  ').convert(exportMap);
   }
+
+  // -------------------- Phase 10: Recurring Expenses, Bulk Excel Imports & Backup Restore --------------------
+
+  Stream<List<RecurringExpenseModel>> watchRecurringExpenses() {
+    return _db
+        .collection('recurring_expenses')
+        .orderBy('nextDueDate')
+        .snapshots()
+        .map((snap) => snap.docs
+            .map((d) => RecurringExpenseModel.fromMap(d.id, d.data()))
+            .where((e) => !e.isDeleted)
+            .toList());
+  }
+
+  Future<String> saveRecurringExpense(RecurringExpenseModel expense) async {
+    final doc = expense.id.isEmpty
+        ? _db.collection('recurring_expenses').doc()
+        : _db.collection('recurring_expenses').doc(expense.id);
+    final saved = expense.copyWith(id: doc.id);
+    await doc.set(saved.toMap(), SetOptions(merge: true));
+    await logAudit(
+      action: expense.id.isEmpty ? 'ADD_RECURRING_EXPENSE' : 'EDIT_RECURRING_EXPENSE',
+      entityType: 'recurring_expense',
+      entityId: doc.id,
+      summary: '${saved.title} · ₹${saved.amount.toStringAsFixed(0)} (${saved.frequency})',
+    );
+    return doc.id;
+  }
+
+  Future<void> softDeleteRecurringExpense(String id) async {
+    await _db.collection('recurring_expenses').doc(id).set(
+      {
+        'isDeleted': true,
+        'deletedAt': Timestamp.fromDate(DateTime.now()),
+      },
+      SetOptions(merge: true),
+    );
+    await logAudit(
+      action: 'DELETE_RECURRING_EXPENSE',
+      entityType: 'recurring_expense',
+      entityId: id,
+      summary: 'Deleted recurring expense schedule $id',
+    );
+  }
+
+  Future<void> payAndAdvanceRecurringExpense({
+    required RecurringExpenseModel expense,
+    DateTime? paymentDate,
+    String? accountId,
+    String? paymentMode,
+  }) async {
+    await ensureDefaultCashAccountsSeeded();
+    final when = paymentDate ?? DateTime.now();
+    final nextCycle = expense.computeNextCycleDate();
+    final batch = _db.batch();
+
+    final entryRef = _db.collection('ledger_entries').doc();
+    final entry = LedgerEntry(
+      id: entryRef.id,
+      type: 'expense',
+      category: expense.category,
+      title: expense.title,
+      amount: expense.amount,
+      gstAmount: expense.gstAmount,
+      gstRate: expense.gstRate,
+      partyName: expense.partyName,
+      accountId: (accountId != null && accountId.isNotEmpty)
+          ? accountId
+          : expense.accountId,
+      paymentMode: (paymentMode != null && paymentMode.isNotEmpty)
+          ? paymentMode
+          : expense.paymentMode,
+      date: when,
+      notes: expense.notes.isNotEmpty
+          ? '${expense.notes} (Recurring ${expense.frequency})'
+          : 'Recurring ${expense.frequency} payment',
+      createdAt: DateTime.now(),
+    );
+    batch.set(entryRef, entry.toMap());
+
+    batch.set(
+      _db.collection('recurring_expenses').doc(expense.id),
+      {
+        'lastPaidAt': Timestamp.fromDate(when),
+        'nextDueDate': Timestamp.fromDate(nextCycle),
+      },
+      SetOptions(merge: true),
+    );
+
+    await batch.commit();
+    await logAudit(
+      action: 'PAY_RECURRING_EXPENSE',
+      entityType: 'recurring_expense',
+      entityId: expense.id,
+      summary:
+          'Paid ${expense.title} ₹${expense.amount.toStringAsFixed(0)} · Next due ${nextCycle.toIso8601String().substring(0, 10)}',
+    );
+  }
+
+  Future<({int created, int updated})> importProductExcelRows(
+    List<ProductExcelImportRow> rows, {
+    List<ProductModel> existingProducts = const [],
+  }) async {
+    if (rows.isEmpty) return (created: 0, updated: 0);
+
+    final existingByName = {
+      for (final p in existingProducts.where((e) => !e.isDeleted))
+        p.name.trim().toLowerCase(): p,
+    };
+
+    final grouped = <String, List<ProductExcelImportRow>>{};
+    for (final r in rows) {
+      final key = r.productName.trim().toLowerCase();
+      if (key.isEmpty) continue;
+      grouped.putIfAbsent(key, () => []).add(r);
+    }
+
+    var batch = _db.batch();
+    int ops = 0;
+    int created = 0;
+    int updated = 0;
+
+    Future<void> flushIfNeeded() async {
+      if (ops >= 350) {
+        await batch.commit();
+        batch = _db.batch();
+        ops = 0;
+      }
+    }
+
+    for (final entry in grouped.entries) {
+      final list = entry.value;
+      final head = list.first;
+      final existing = existingByName[entry.key];
+
+      final packMap = <String, ProductPack>{
+        if (existing != null)
+          for (final pk in existing.packs)
+            pk.label.trim().toLowerCase(): pk,
+      };
+
+      for (final row in list) {
+        final pkKey = row.packLabel.trim().toLowerCase();
+        final prev = packMap[pkKey];
+        packMap[pkKey] = ProductPack(
+          label: row.packLabel,
+          price: row.retailPrice > 0 ? row.retailPrice : (prev?.price ?? 0),
+          wholesalePrice: row.wholesalePrice > 0
+              ? row.wholesalePrice
+              : (prev?.wholesalePrice ?? 0),
+          distributorPrice: row.distributorPrice > 0
+              ? row.distributorPrice
+              : (prev?.distributorPrice ?? 0),
+          wholesaleMinQty: row.wholesaleMinQty > 1
+              ? row.wholesaleMinQty
+              : (prev?.wholesaleMinQty ?? 1),
+          taxNote: prev?.taxNote ?? '',
+          deliveryCharge: row.deliveryCharge > 0
+              ? row.deliveryCharge
+              : (prev?.deliveryCharge ?? 0),
+          finishedStock: row.finishedStock > 0
+              ? row.finishedStock
+              : (prev?.finishedStock ?? 0),
+          unitCogs: row.unitCogs > 0 ? row.unitCogs : (prev?.unitCogs ?? 0),
+        );
+      }
+
+      if (existing != null) {
+        final next = existing.copyWith(
+          origin: head.origin.isNotEmpty ? head.origin : existing.origin,
+          hsnCode: head.hsnCode.isNotEmpty ? head.hsnCode : existing.hsnCode,
+          gstPercent: head.gstPercent > 0 ? head.gstPercent : existing.gstPercent,
+          gstInclusive: head.gstInclusive,
+          packs: packMap.values.toList(),
+        );
+        batch.set(
+          _db.collection('products').doc(existing.id),
+          next.toMap(),
+          SetOptions(merge: true),
+        );
+        updated++;
+      } else {
+        final docRef = _db.collection('products').doc();
+        final model = ProductModel(
+          id: docRef.id,
+          name: head.productName.trim(),
+          origin: head.origin,
+          hsnCode: head.hsnCode,
+          gstPercent: head.gstPercent,
+          gstInclusive: head.gstInclusive,
+          packs: packMap.values.toList(),
+        );
+        batch.set(docRef, model.toMap());
+        created++;
+      }
+      ops++;
+      await flushIfNeeded();
+    }
+
+    if (ops > 0) await batch.commit();
+    await logAudit(
+      action: 'IMPORT_PRODUCTS',
+      entityType: 'product',
+      summary: 'Imported products from Excel ($created created, $updated updated)',
+    );
+    return (created: created, updated: updated);
+  }
+
+  Future<({int created, int updated})> importRawMaterialExcelRows(
+    List<RawMaterialExcelImportRow> rows, {
+    List<RawMaterialModel> existingMaterials = const [],
+  }) async {
+    if (rows.isEmpty) return (created: 0, updated: 0);
+
+    final bySku = {
+      for (final m in existingMaterials.where((e) => !e.isDeleted && e.sku.trim().isNotEmpty))
+        m.sku.trim().toLowerCase(): m,
+    };
+    final byName = {
+      for (final m in existingMaterials.where((e) => !e.isDeleted))
+        m.name.trim().toLowerCase(): m,
+    };
+
+    var batch = _db.batch();
+    int ops = 0;
+    int created = 0;
+    int updated = 0;
+    final now = DateTime.now();
+
+    Future<void> flushIfNeeded() async {
+      if (ops >= 350) {
+        await batch.commit();
+        batch = _db.batch();
+        ops = 0;
+      }
+    }
+
+    for (final row in rows) {
+      final cleanName = row.name.trim();
+      if (cleanName.isEmpty) continue;
+      final skuKey = row.sku.trim().toLowerCase();
+      final existing = (skuKey.isNotEmpty ? bySku[skuKey] : null) ??
+          byName[cleanName.toLowerCase()];
+
+      if (existing != null) {
+        final next = existing.copyWith(
+          sku: row.sku.isNotEmpty ? row.sku : existing.sku,
+          unit: row.unit.isNotEmpty ? row.unit : existing.unit,
+          currentStock: row.currentStock > 0
+              ? row.currentStock
+              : existing.currentStock,
+          minStockAlert: row.minStockAlert > 0
+              ? row.minStockAlert
+              : existing.minStockAlert,
+          weightedAvgCost: row.weightedAvgCost > 0
+              ? row.weightedAvgCost
+              : existing.weightedAvgCost,
+          hsnCode: row.hsnCode.isNotEmpty ? row.hsnCode : existing.hsnCode,
+          gstPercent: row.gstPercent > 0 ? row.gstPercent : existing.gstPercent,
+          updatedAt: now,
+        );
+        batch.set(
+          _db.collection('raw_materials').doc(existing.id),
+          next.toMap(),
+          SetOptions(merge: true),
+        );
+        updated++;
+      } else {
+        final docRef = _db.collection('raw_materials').doc();
+        final model = RawMaterialModel(
+          id: docRef.id,
+          name: cleanName,
+          sku: row.sku.trim(),
+          unit: row.unit.trim().isEmpty ? 'kg' : row.unit.trim().toLowerCase(),
+          currentStock: row.currentStock,
+          minStockAlert: row.minStockAlert,
+          weightedAvgCost: row.weightedAvgCost,
+          hsnCode: row.hsnCode.trim(),
+          gstPercent: row.gstPercent,
+          createdAt: now,
+          updatedAt: now,
+        );
+        batch.set(docRef, model.toMap());
+        created++;
+      }
+      ops++;
+      await flushIfNeeded();
+    }
+
+    if (ops > 0) await batch.commit();
+    await logAudit(
+      action: 'IMPORT_RAW_MATERIALS',
+      entityType: 'raw_material',
+      summary: 'Imported raw materials ($created created, $updated updated)',
+    );
+    return (created: created, updated: updated);
+  }
+
+  static const Set<String> _validBackupCollections = {
+    'settings',
+    'products',
+    'customers',
+    'orders',
+    'quotations',
+    'credit_debit_notes',
+    'templates',
+    'suppliers',
+    'purchases',
+    'raw_materials',
+    'product_boms',
+    'production_batches',
+    'stock_movements',
+    'cash_accounts',
+    'ledger_entries',
+    'recurring_expenses',
+    'staff',
+    'staff_advances',
+    'payroll_runs',
+    'staff_roles',
+  };
+
+  static const Set<String> _timestampFields = {
+    'createdAt',
+    'updatedAt',
+    'deletedAt',
+    'paidAt',
+    'dispatchedAt',
+    'billDate',
+    'date',
+    'validUntil',
+    'productionDate',
+    'expiryDate',
+    'joiningDate',
+    'nextDueDate',
+    'lastPaidAt',
+    'timestamp',
+    'sentAt',
+  };
+
+  static dynamic _restoreJsonValue(String? key, dynamic val) {
+    if (val == null) return null;
+    if (key != null && _timestampFields.contains(key) && val is String) {
+      final parsed = DateTime.tryParse(val);
+      if (parsed != null) return Timestamp.fromDate(parsed);
+    }
+    if (val is Map) {
+      return val.map(
+        (k, v) => MapEntry('$k', _restoreJsonValue('$k', v)),
+      );
+    }
+    if (val is List) {
+      return val.map((item) => _restoreJsonValue(null, item)).toList();
+    }
+    return val;
+  }
+
+  static BackupRestorePreview parseBackupRestorePreview(String rawJson) {
+    final decoded = jsonDecode(rawJson);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Invalid JSON root object');
+    }
+    final rawCols = decoded['collections'];
+    if (rawCols is! Map) {
+      throw const FormatException('Missing "collections" section in backup file');
+    }
+
+    final counts = <String, int>{};
+    final parsedCollections = <String, List<Map<String, dynamic>>>{};
+    int total = 0;
+
+    for (final entry in rawCols.entries) {
+      final colName = '${entry.key}';
+      if (!_validBackupCollections.contains(colName)) continue;
+      if (entry.value is! List) continue;
+      final list = <Map<String, dynamic>>[];
+      for (final rawDoc in entry.value as List) {
+        if (rawDoc is Map) {
+          list.add(Map<String, dynamic>.from(rawDoc));
+        }
+      }
+      counts[colName] = list.length;
+      parsedCollections[colName] = list;
+      total += list.length;
+    }
+
+    return BackupRestorePreview(
+      exportedAt: '${decoded['exportedAt'] ?? ''}',
+      schemaVersion: (decoded['schemaVersion'] as num?)?.toInt() ?? 9,
+      collectionCounts: counts,
+      parsedCollections: parsedCollections,
+      totalDocs: total,
+    );
+  }
+
+  Future<int> executeBackupRestore(
+    BackupRestorePreview preview, {
+    bool overwriteExisting = false,
+  }) async {
+    var batch = _db.batch();
+    int opCount = 0;
+    int totalRestored = 0;
+
+    Future<void> flushIfNeeded() async {
+      if (opCount >= 400) {
+        await batch.commit();
+        batch = _db.batch();
+        opCount = 0;
+      }
+    }
+
+    for (final entry in preview.parsedCollections.entries) {
+      final colName = entry.key;
+      for (final rawDoc in entry.value) {
+        final docId = '${rawDoc['id'] ?? ''}'.trim();
+        if (docId.isEmpty) continue;
+        final copy = Map<String, dynamic>.from(rawDoc)..remove('id');
+        final restoredData = Map<String, dynamic>.from(
+          _restoreJsonValue(null, copy) as Map,
+        );
+        batch.set(
+          _db.collection(colName).doc(docId),
+          restoredData,
+          SetOptions(merge: !overwriteExisting),
+        );
+        opCount++;
+        totalRestored++;
+        await flushIfNeeded();
+      }
+    }
+
+    if (opCount > 0) {
+      await batch.commit();
+    }
+
+    await logAudit(
+      action: 'RESTORE_BACKUP',
+      entityType: 'system',
+      summary:
+          'Restored $totalRestored documents across ${preview.parsedCollections.length} collections (${overwriteExisting ? "overwrite" : "smart merge"})',
+    );
+    return totalRestored;
+  }
+}
+
+class BackupRestorePreview {
+  final String exportedAt;
+  final int schemaVersion;
+  final Map<String, int> collectionCounts;
+  final Map<String, List<Map<String, dynamic>>> parsedCollections;
+  final int totalDocs;
+
+  const BackupRestorePreview({
+    required this.exportedAt,
+    required this.schemaVersion,
+    required this.collectionCounts,
+    required this.parsedCollections,
+    required this.totalDocs,
+  });
 }

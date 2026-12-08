@@ -126,6 +126,9 @@ class ExcelImportService {
     return ExcelImportResult(fileName: name, rows: rows);
   }
 
+  static List<List<String>> decodeXlsxBytes(Uint8List bytes) =>
+      _parseXlsxBytes(bytes);
+
   static List<List<String>> _parseXlsxBytes(Uint8List bytes) {
     final workbook = xl.Excel.decodeBytes(bytes);
     if (workbook.tables.isEmpty) return [];
@@ -278,4 +281,320 @@ class ExcelImportService {
     }
     return rows;
   }
+
+  // -------------------- Product & Raw Material Bulk Import --------------------
+
+  static Uint8List generateProductTemplateBytes() {
+    final workbook = xl.Excel.createExcel();
+    const sheetName = 'Products_Import';
+    if (workbook.sheets.containsKey('Sheet1')) {
+      workbook.rename('Sheet1', sheetName);
+    }
+    final sheet = workbook[sheetName];
+    sheet.appendRow([
+      xl.TextCellValue('Product Name'),
+      xl.TextCellValue('Origin / Category'),
+      xl.TextCellValue('HSN Code'),
+      xl.TextCellValue('GST %'),
+      xl.TextCellValue('Tax Inclusive (Yes/No)'),
+      xl.TextCellValue('Pack Label'),
+      xl.TextCellValue('Retail Price'),
+      xl.TextCellValue('Wholesale Price'),
+      xl.TextCellValue('Distributor Price'),
+      xl.TextCellValue('Wholesale Min Qty'),
+      xl.TextCellValue('Delivery Charge'),
+      xl.TextCellValue('Unit COGS'),
+      xl.TextCellValue('Finished Stock'),
+    ]);
+    sheet.appendRow([
+      xl.TextCellValue('Tuna Pickle'),
+      xl.TextCellValue('Lakshadweep'),
+      xl.TextCellValue('1604'),
+      xl.DoubleCellValue(12),
+      xl.TextCellValue('Yes'),
+      xl.TextCellValue('350g'),
+      xl.DoubleCellValue(350),
+      xl.DoubleCellValue(290),
+      xl.DoubleCellValue(260),
+      xl.IntCellValue(10),
+      xl.DoubleCellValue(0),
+      xl.DoubleCellValue(190),
+      xl.DoubleCellValue(25),
+    ]);
+    sheet.appendRow([
+      xl.TextCellValue('Tuna Pickle'),
+      xl.TextCellValue('Lakshadweep'),
+      xl.TextCellValue('1604'),
+      xl.DoubleCellValue(12),
+      xl.TextCellValue('Yes'),
+      xl.TextCellValue('500g'),
+      xl.DoubleCellValue(480),
+      xl.DoubleCellValue(400),
+      xl.DoubleCellValue(360),
+      xl.IntCellValue(5),
+      xl.DoubleCellValue(0),
+      xl.DoubleCellValue(260),
+      xl.DoubleCellValue(18),
+    ]);
+    final encoded = workbook.encode() ?? <int>[];
+    return Uint8List.fromList(encoded);
+  }
+
+  static Future<bool> downloadProductTemplate() async {
+    final bytes = generateProductTemplateBytes();
+    if (bytes.isEmpty) return false;
+    final uri = await FilePicker.saveFile(
+      dialogTitle: 'Save Product Excel Template',
+      fileName: 'orderdesk_products_template.xlsx',
+      bytes: bytes,
+      mimeType:
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    return uri != null;
+  }
+
+  static Future<ProductExcelImportResult?> pickAndParseProductFile() async {
+    final files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['xlsx', 'csv'],
+    );
+    if (files.isEmpty) return null;
+    final file = files.first;
+    final bytes = await file.readAsBytes();
+    if (bytes.isEmpty) return null;
+    final table = file.name.toLowerCase().endsWith('.csv')
+        ? _parseCsvBytes(bytes)
+        : _parseXlsxBytes(bytes);
+    final rows = parseProductTable(table);
+    return ProductExcelImportResult(fileName: file.name, rows: rows);
+  }
+
+  static List<ProductExcelImportRow> parseProductTable(List<List<String>> table) {
+    if (table.isEmpty) return [];
+    final h = table.first;
+    final nameCol = _findCol(h, ['productname', 'product', 'itemname', 'name']);
+    final originCol = _findCol(h, ['origin', 'category', 'brand']);
+    final hsnCol = _findCol(h, ['hsncode', 'hsn']);
+    final gstCol = _findCol(h, ['gstpercent', 'gst', 'taxrate']);
+    final inclCol = _findCol(h, ['taxinclusive', 'gstinclusive', 'inclusive']);
+    final packCol = _findCol(h, ['packlabel', 'pack', 'variant', 'size']);
+    final retailCol = _findCol(h, ['retailprice', 'price', 'mrp', 'rate']);
+    final wholeCol = _findCol(h, ['wholesaleprice', 'wholesale']);
+    final distCol = _findCol(h, ['distributorprice', 'distributor']);
+    final moqCol = _findCol(h, ['wholesaleminqty', 'minqty', 'moq']);
+    final delCol = _findCol(h, ['deliverycharge', 'delivery', 'shipping']);
+    final cogsCol = _findCol(h, ['unitcogs', 'cogs', 'cost']);
+    final stockCol = _findCol(h, ['finishedstock', 'stock', 'qty']);
+
+    final startIdx = (nameCol != -1 || retailCol != -1) ? 1 : 0;
+    final rows = <ProductExcelImportRow>[];
+
+    double parseNum(String s, [double def = 0]) =>
+        double.tryParse(s.replaceAll(RegExp(r'[^0-9.]'), '')) ?? def;
+
+    for (int r = startIdx; r < table.length; r++) {
+      final row = table[r];
+      String at(int idx) => (idx >= 0 && idx < row.length) ? row[idx].trim() : '';
+      final name = nameCol != -1 ? at(nameCol) : at(0);
+      if (name.isEmpty) continue;
+
+      final inclRaw = at(inclCol).toLowerCase();
+      final gstIncl = inclRaw.isEmpty ||
+          inclRaw.startsWith('y') ||
+          inclRaw == 'true' ||
+          inclRaw == '1';
+
+      rows.add(ProductExcelImportRow(
+        productName: name,
+        origin: at(originCol),
+        hsnCode: at(hsnCol),
+        gstPercent: parseNum(at(gstCol)),
+        gstInclusive: gstIncl,
+        packLabel: at(packCol).isEmpty ? 'Standard' : at(packCol),
+        retailPrice: parseNum(at(retailCol)),
+        wholesalePrice: parseNum(at(wholeCol)),
+        distributorPrice: parseNum(at(distCol)),
+        wholesaleMinQty: parseNum(at(moqCol), 1).round().clamp(1, 99999),
+        deliveryCharge: parseNum(at(delCol)),
+        unitCogs: parseNum(at(cogsCol)),
+        finishedStock: parseNum(at(stockCol)),
+      ));
+    }
+    return rows;
+  }
+
+  static Uint8List generateRawMaterialTemplateBytes() {
+    final workbook = xl.Excel.createExcel();
+    const sheetName = 'Raw_Materials_Import';
+    if (workbook.sheets.containsKey('Sheet1')) {
+      workbook.rename('Sheet1', sheetName);
+    }
+    final sheet = workbook[sheetName];
+    sheet.appendRow([
+      xl.TextCellValue('Material Name'),
+      xl.TextCellValue('SKU'),
+      xl.TextCellValue('Unit (kg/g/litre/ml/pcs)'),
+      xl.TextCellValue('Current Stock'),
+      xl.TextCellValue('Min Stock Alert'),
+      xl.TextCellValue('Avg Cost Per Unit'),
+      xl.TextCellValue('HSN Code'),
+      xl.TextCellValue('GST %'),
+    ]);
+    sheet.appendRow([
+      xl.TextCellValue('Gingelly Oil'),
+      xl.TextCellValue('RM-OIL-01'),
+      xl.TextCellValue('litre'),
+      xl.DoubleCellValue(25),
+      xl.DoubleCellValue(8),
+      xl.DoubleCellValue(240),
+      xl.TextCellValue('1515'),
+      xl.DoubleCellValue(5),
+    ]);
+    final encoded = workbook.encode() ?? <int>[];
+    return Uint8List.fromList(encoded);
+  }
+
+  static Future<RawMaterialExcelImportResult?> pickAndParseRawMaterialFile() async {
+    final files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['xlsx', 'csv'],
+    );
+    if (files.isEmpty) return null;
+    final file = files.first;
+    final bytes = await file.readAsBytes();
+    if (bytes.isEmpty) return null;
+    final table = file.name.toLowerCase().endsWith('.csv')
+        ? _parseCsvBytes(bytes)
+        : _parseXlsxBytes(bytes);
+    final rows = parseRawMaterialTable(table);
+    return RawMaterialExcelImportResult(fileName: file.name, rows: rows);
+  }
+
+  static List<RawMaterialExcelImportRow> parseRawMaterialTable(
+      List<List<String>> table) {
+    if (table.isEmpty) return [];
+    final h = table.first;
+    final nameCol = _findCol(h, ['materialname', 'rawmaterial', 'name', 'item']);
+    final skuCol = _findCol(h, ['sku', 'code']);
+    final unitCol = _findCol(h, ['unit', 'uom']);
+    final stockCol = _findCol(h, ['currentstock', 'stock', 'qty']);
+    final alertCol = _findCol(h, ['minstockalert', 'minalert', 'reorderlevel']);
+    final costCol = _findCol(h, ['avgcost', 'weightedavgcost', 'cost', 'rate']);
+    final hsnCol = _findCol(h, ['hsncode', 'hsn']);
+    final gstCol = _findCol(h, ['gstpercent', 'gst']);
+
+    final startIdx = (nameCol != -1 || unitCol != -1) ? 1 : 0;
+    final rows = <RawMaterialExcelImportRow>[];
+
+    double parseNum(String s, [double def = 0]) =>
+        double.tryParse(s.replaceAll(RegExp(r'[^0-9.]'), '')) ?? def;
+
+    for (int r = startIdx; r < table.length; r++) {
+      final row = table[r];
+      String at(int idx) => (idx >= 0 && idx < row.length) ? row[idx].trim() : '';
+      final name = nameCol != -1 ? at(nameCol) : at(0);
+      if (name.isEmpty) continue;
+      rows.add(RawMaterialExcelImportRow(
+        name: name,
+        sku: at(skuCol),
+        unit: at(unitCol).isEmpty ? 'kg' : at(unitCol).toLowerCase(),
+        currentStock: parseNum(at(stockCol)),
+        minStockAlert: parseNum(at(alertCol)),
+        weightedAvgCost: parseNum(at(costCol)),
+        hsnCode: at(hsnCol),
+        gstPercent: parseNum(at(gstCol), 5),
+      ));
+    }
+    return rows;
+  }
+
+  static Future<({String fileName, List<List<String>> table})?>
+      pickAndParseGenericTable() async {
+    final files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['csv', 'xlsx'],
+    );
+    if (files.isEmpty) return null;
+    final file = files.first;
+    final bytes = await file.readAsBytes();
+    if (bytes.isEmpty) return null;
+    final table = file.name.toLowerCase().endsWith('.csv')
+        ? _parseCsvBytes(bytes)
+        : _parseXlsxBytes(bytes);
+    return (fileName: file.name, table: table);
+  }
+}
+
+class ProductExcelImportRow {
+  final String productName;
+  final String origin;
+  final String hsnCode;
+  final double gstPercent;
+  final bool gstInclusive;
+  final String packLabel;
+  final double retailPrice;
+  final double wholesalePrice;
+  final double distributorPrice;
+  final int wholesaleMinQty;
+  final double deliveryCharge;
+  final double unitCogs;
+  final double finishedStock;
+
+  const ProductExcelImportRow({
+    required this.productName,
+    this.origin = '',
+    this.hsnCode = '',
+    this.gstPercent = 0,
+    this.gstInclusive = true,
+    required this.packLabel,
+    required this.retailPrice,
+    this.wholesalePrice = 0,
+    this.distributorPrice = 0,
+    this.wholesaleMinQty = 1,
+    this.deliveryCharge = 0,
+    this.unitCogs = 0,
+    this.finishedStock = 0,
+  });
+}
+
+class ProductExcelImportResult {
+  final String fileName;
+  final List<ProductExcelImportRow> rows;
+
+  const ProductExcelImportResult({
+    required this.fileName,
+    required this.rows,
+  });
+}
+
+class RawMaterialExcelImportRow {
+  final String name;
+  final String sku;
+  final String unit;
+  final double currentStock;
+  final double minStockAlert;
+  final double weightedAvgCost;
+  final String hsnCode;
+  final double gstPercent;
+
+  const RawMaterialExcelImportRow({
+    required this.name,
+    this.sku = '',
+    this.unit = 'kg',
+    this.currentStock = 0,
+    this.minStockAlert = 0,
+    this.weightedAvgCost = 0,
+    this.hsnCode = '',
+    this.gstPercent = 5,
+  });
+}
+
+class RawMaterialExcelImportResult {
+  final String fileName;
+  final List<RawMaterialExcelImportRow> rows;
+
+  const RawMaterialExcelImportResult({
+    required this.fileName,
+    required this.rows,
+  });
 }

@@ -670,3 +670,202 @@ class AuditLogEntry {
         'timestamp': Timestamp.fromDate(timestamp),
       };
 }
+
+class RecurringExpenseModel {
+  final String id;
+  final String title;
+  final String category;
+  final double amount;
+  final double gstAmount;
+  final double gstRate;
+  final String partyName;
+  final String frequency; // 'monthly' | 'quarterly' | 'yearly'
+  final int dueDay; // 1..28
+  final DateTime nextDueDate;
+  final int remindDaysBefore;
+  final String accountId;
+  final String paymentMode;
+  final bool active;
+  final DateTime? lastPaidAt;
+  final String notes;
+  final bool isDeleted;
+  final DateTime? deletedAt;
+  final DateTime createdAt;
+
+  static const List<String> frequencies = ['monthly', 'quarterly', 'yearly'];
+
+  const RecurringExpenseModel({
+    required this.id,
+    required this.title,
+    this.category = 'Rent & Utilities',
+    required this.amount,
+    this.gstAmount = 0,
+    this.gstRate = 0,
+    this.partyName = '',
+    this.frequency = 'monthly',
+    this.dueDay = 5,
+    required this.nextDueDate,
+    this.remindDaysBefore = 3,
+    this.accountId = 'acc_bank',
+    this.paymentMode = 'Bank Transfer',
+    this.active = true,
+    this.lastPaidAt,
+    this.notes = '',
+    this.isDeleted = false,
+    this.deletedAt,
+    required this.createdAt,
+  });
+
+  bool isDueOrUpcoming(DateTime asOf) {
+    if (!active || isDeleted) return false;
+    final dayEnd = DateTime(asOf.year, asOf.month, asOf.day, 23, 59, 59);
+    final window = dayEnd.add(Duration(days: remindDaysBefore));
+    return !nextDueDate.isAfter(window);
+  }
+
+  bool isOverdue(DateTime asOf) {
+    if (!active || isDeleted) return false;
+    final todayStart = DateTime(asOf.year, asOf.month, asOf.day);
+    return nextDueDate.isBefore(todayStart);
+  }
+
+  DateTime computeNextCycleDate() {
+    final safeDay = dueDay.clamp(1, 28);
+    if (frequency == 'quarterly') {
+      return DateTime(nextDueDate.year, nextDueDate.month + 3, safeDay);
+    }
+    if (frequency == 'yearly') {
+      return DateTime(nextDueDate.year + 1, nextDueDate.month, safeDay);
+    }
+    return DateTime(nextDueDate.year, nextDueDate.month + 1, safeDay);
+  }
+
+  RecurringExpenseModel copyWith({
+    String? id,
+    String? title,
+    String? category,
+    double? amount,
+    double? gstAmount,
+    double? gstRate,
+    String? partyName,
+    String? frequency,
+    int? dueDay,
+    DateTime? nextDueDate,
+    int? remindDaysBefore,
+    String? accountId,
+    String? paymentMode,
+    bool? active,
+    DateTime? lastPaidAt,
+    String? notes,
+    bool? isDeleted,
+    DateTime? deletedAt,
+    DateTime? createdAt,
+  }) {
+    return RecurringExpenseModel(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      category: category ?? this.category,
+      amount: amount ?? this.amount,
+      gstAmount: gstAmount ?? this.gstAmount,
+      gstRate: gstRate ?? this.gstRate,
+      partyName: partyName ?? this.partyName,
+      frequency: frequency ?? this.frequency,
+      dueDay: dueDay ?? this.dueDay,
+      nextDueDate: nextDueDate ?? this.nextDueDate,
+      remindDaysBefore: remindDaysBefore ?? this.remindDaysBefore,
+      accountId: accountId ?? this.accountId,
+      paymentMode: paymentMode ?? this.paymentMode,
+      active: active ?? this.active,
+      lastPaidAt: lastPaidAt ?? this.lastPaidAt,
+      notes: notes ?? this.notes,
+      isDeleted: isDeleted ?? this.isDeleted,
+      deletedAt: deletedAt ?? this.deletedAt,
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
+
+  factory RecurringExpenseModel.fromMap(String id, Map<String, dynamic> map) {
+    DateTime parseDate(dynamic v) {
+      if (v is Timestamp) return v.toDate();
+      if (v is String) return DateTime.tryParse(v) ?? DateTime.now();
+      return DateTime.now();
+    }
+
+    DateTime? parseOptDate(dynamic v) {
+      if (v is Timestamp) return v.toDate();
+      if (v is String) return DateTime.tryParse(v);
+      return null;
+    }
+
+    final rawFreq = (map['frequency'] ?? 'monthly') as String;
+    return RecurringExpenseModel(
+      id: id,
+      title: (map['title'] ?? '') as String,
+      category: (map['category'] ?? 'Rent & Utilities') as String,
+      amount: ((map['amount'] ?? 0) as num).toDouble(),
+      gstAmount: ((map['gstAmount'] ?? 0) as num).toDouble(),
+      gstRate: ((map['gstRate'] ?? 0) as num).toDouble(),
+      partyName: (map['partyName'] ?? '') as String,
+      frequency: frequencies.contains(rawFreq) ? rawFreq : 'monthly',
+      dueDay: ((map['dueDay'] ?? 5) as num).toInt().clamp(1, 28),
+      nextDueDate: parseDate(map['nextDueDate']),
+      remindDaysBefore: ((map['remindDaysBefore'] ?? 3) as num).toInt(),
+      accountId: (map['accountId'] ?? 'acc_bank') as String,
+      paymentMode: (map['paymentMode'] ?? 'Bank Transfer') as String,
+      active: (map['active'] ?? true) as bool,
+      lastPaidAt: parseOptDate(map['lastPaidAt']),
+      notes: (map['notes'] ?? '') as String,
+      isDeleted: (map['isDeleted'] ?? false) as bool,
+      deletedAt: parseOptDate(map['deletedAt']),
+      createdAt: parseDate(map['createdAt']),
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'title': title,
+        'category': category,
+        'amount': amount,
+        'gstAmount': gstAmount,
+        'gstRate': gstRate,
+        'partyName': partyName,
+        'frequency': frequency,
+        'dueDay': dueDay,
+        'nextDueDate': Timestamp.fromDate(nextDueDate),
+        'remindDaysBefore': remindDaysBefore,
+        'accountId': accountId,
+        'paymentMode': paymentMode,
+        'active': active,
+        'lastPaidAt':
+            lastPaidAt != null ? Timestamp.fromDate(lastPaidAt!) : null,
+        'notes': notes,
+        'isDeleted': isDeleted,
+        'deletedAt': deletedAt != null ? Timestamp.fromDate(deletedAt!) : null,
+        'createdAt': Timestamp.fromDate(createdAt),
+      };
+}
+
+class CodReconciliationRow {
+  final String rawTrackingId;
+  final String rawOrderRef;
+  final String rawPhone;
+  final double csvAmount;
+  final String csvStatus;
+  final OrderModel? matchedOrder;
+  final String matchStatus; // 'matched' | 'amount_mismatch' | 'already_settled' | 'unmatched'
+
+  const CodReconciliationRow({
+    this.rawTrackingId = '',
+    this.rawOrderRef = '',
+    this.rawPhone = '',
+    required this.csvAmount,
+    this.csvStatus = '',
+    this.matchedOrder,
+    required this.matchStatus,
+  });
+
+  String get status => matchStatus;
+
+  String get trackingOrRef => rawTrackingId.isNotEmpty
+      ? rawTrackingId
+      : (rawOrderRef.isNotEmpty ? rawOrderRef : rawPhone);
+}

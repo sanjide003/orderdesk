@@ -2,8 +2,12 @@ import 'package:flutter/material.dart';
 import '../models/business_profile.dart';
 import '../models/product_model.dart';
 import '../services/app_strings.dart';
+import '../services/excel_export_service.dart';
+import '../services/excel_import_service.dart';
+import '../services/file_export_bridge.dart';
 import '../services/firestore_service.dart';
 import '../services/lakfa_seed_data.dart';
+import '../services/pdf_document_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
 import 'bin_screen.dart';
@@ -45,6 +49,406 @@ class ProductsScreen extends StatelessWidget {
         UiHelpers.showFeedback(context, s.t('action_failed'), isError: true);
       }
     }
+  }
+
+  Future<void> _exportCatalogExcel(
+    BuildContext context,
+    AppStrings s,
+    List<ProductModel> products,
+  ) async {
+    if (products.isEmpty) {
+      UiHelpers.showFeedback(context, s.t('no_products'));
+      return;
+    }
+    final bytes = ExcelExportService.buildProductsCatalogXlsx(products);
+    await FileExportBridge.saveOrShareExport(
+      context,
+      bytes: bytes,
+      filename:
+          'products_catalog_${DateTime.now().millisecondsSinceEpoch}.xlsx',
+      mimeType: FileExportBridge.xlsxMime,
+      title: '${s.t("products_title")} · ${s.t("export_excel")}',
+      s: s,
+    );
+  }
+
+  Future<void> _exportCatalogPdf(
+    BuildContext context,
+    AppStrings s,
+    List<ProductModel> products,
+    BusinessProfile profile,
+  ) async {
+    if (products.isEmpty) {
+      UiHelpers.showFeedback(context, s.t('no_products'));
+      return;
+    }
+    final bytes = await PdfDocumentService.buildProductCatalogPdf(
+      products: products,
+      profile: profile,
+    );
+    if (!context.mounted) return;
+    await FileExportBridge.presentPdfActions(
+      context,
+      bytes: bytes,
+      filename: 'price_list_${DateTime.now().millisecondsSinceEpoch}.pdf',
+      title: '${s.t("products_title")} · ${s.t("export_pdf")}',
+      s: s,
+    );
+  }
+
+  Future<void> _openBarcodeLabelsDialog(
+    BuildContext context,
+    AppStrings s,
+    List<ProductModel> products,
+    BusinessProfile profile,
+  ) async {
+    if (products.isEmpty) {
+      UiHelpers.showFeedback(context, s.t('no_products'));
+      return;
+    }
+    final entries = <({ProductModel prod, ProductPack pack, String key})>[];
+    final counts = <String, int>{};
+    for (final p in products) {
+      for (final pk in p.packs) {
+        final key = '${p.id}::${pk.label}';
+        entries.add((prod: p, pack: pk, key: key));
+        counts[key] = p.active ? 1 : 0;
+      }
+    }
+    if (entries.isEmpty) return;
+
+    int columns = 3; // 3x8 = 24-up; 2x6 = 12-up
+    String filter = '';
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final visible = entries.where((e) {
+            if (filter.isEmpty) return true;
+            final q = filter.toLowerCase();
+            return e.prod.name.toLowerCase().contains(q) ||
+                e.pack.label.toLowerCase().contains(q);
+          }).toList();
+          final totalLabels =
+              counts.values.fold<int>(0, (sum, c) => sum + c);
+          return AlertDialog(
+            title: Text(
+              s.t('barcode_stickers_pdf'),
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+            ),
+            content: SizedBox(
+              width: 520,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SegmentedButton<int>(
+                    style:
+                        const ButtonStyle(visualDensity: VisualDensity.compact),
+                    segments: [
+                      ButtonSegment(
+                        value: 3,
+                        label: Text(s.t('layout_24_up'),
+                            style: const TextStyle(fontSize: 11)),
+                      ),
+                      ButtonSegment(
+                        value: 2,
+                        label: Text(s.t('layout_12_up'),
+                            style: const TextStyle(fontSize: 11)),
+                      ),
+                    ],
+                    selected: {columns},
+                    onSelectionChanged: (v) => setD(() => columns = v.first),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    onChanged: (v) => setD(() => filter = v.trim()),
+                    decoration: InputDecoration(
+                      hintText: s.t('select_barcode_items'),
+                      prefixIcon: const Icon(Icons.search, size: 17),
+                      isDense: true,
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 280),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: visible.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (_, idx) {
+                        final item = visible[idx];
+                        final qty = counts[item.key] ?? 0;
+                        return Row(
+                          children: [
+                            Checkbox(
+                              visualDensity: VisualDensity.compact,
+                              value: qty > 0,
+                              onChanged: (v) => setD(() {
+                                counts[item.key] = (v == true) ? 1 : 0;
+                              }),
+                            ),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${item.prod.name} (${item.pack.label})',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700),
+                                  ),
+                                  Text(
+                                    TemplateEngine.formatMoney(item.pack.price),
+                                    style: TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.grey.shade700),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              onPressed: qty > 0
+                                  ? () => setD(() => counts[item.key] = qty - 1)
+                                  : null,
+                              icon: const Icon(Icons.remove_circle_outline,
+                                  size: 18),
+                            ),
+                            Text(
+                              '$qty',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w800, fontSize: 13),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () =>
+                                  setD(() => counts[item.key] = qty + 1),
+                              icon: const Icon(Icons.add_circle_outline,
+                                  size: 18),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${s.t("copies_label")}: $totalLabels',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w700, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(s.t('cancel')),
+              ),
+              FilledButton.icon(
+                onPressed:
+                    totalLabels > 0 ? () => Navigator.pop(ctx, true) : null,
+                icon: const Icon(Icons.qr_code_2_rounded, size: 17),
+                label: Text(s.t('export_pdf')),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (confirm != true || !context.mounted) return;
+
+    final labels = <BarcodeLabelRequest>[];
+    for (final e in entries) {
+      final qty = counts[e.key] ?? 0;
+      if (qty <= 0) continue;
+      final skuCode = e.prod.hsnCode.isNotEmpty
+          ? '${e.prod.hsnCode}-${e.pack.label.replaceAll(' ', '')}'
+          : '${e.prod.id.substring(0, e.prod.id.length.clamp(0, 6)).toUpperCase()}-${e.pack.label.replaceAll(' ', '')}';
+      labels.add(
+        BarcodeLabelRequest(
+          productName: e.prod.name,
+          packLabel: e.pack.label,
+          skuCode: skuCode,
+          price: e.pack.price,
+          hsnCode: e.prod.hsnCode,
+          copies: qty,
+          subtitle: e.prod.gstPercent > 0
+              ? 'Incl. ${e.prod.gstPercent.toStringAsFixed(0)}% GST'
+              : '',
+        ),
+      );
+    }
+    final bytes = await PdfDocumentService.buildProductBarcodeLabelsPdf(
+      labels: labels,
+      profile: profile,
+      columns: columns,
+    );
+    if (!context.mounted) return;
+    await FileExportBridge.presentPdfActions(
+      context,
+      bytes: bytes,
+      filename:
+          'barcode_stickers_${DateTime.now().millisecondsSinceEpoch}.pdf',
+      title: s.t('barcode_stickers_pdf'),
+      s: s,
+    );
+  }
+
+  Future<void> _openProductExcelImportDialog(
+    BuildContext context,
+    AppStrings s,
+    List<ProductModel> existingProducts,
+  ) async {
+    ProductExcelImportResult? parsed;
+    bool busy = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: Text(
+            s.t('import_products_excel'),
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+          ),
+          content: SizedBox(
+            width: 480,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: busy
+                          ? null
+                          : () async {
+                              final bytes = ExcelImportService
+                                  .generateProductTemplateBytes();
+                              await FileExportBridge.saveOrShareExport(
+                                ctx,
+                                bytes: bytes,
+                                filename: 'orderdesk_products_template.xlsx',
+                                mimeType: FileExportBridge.xlsxMime,
+                                title: s.t('download_sample_excel'),
+                                s: s,
+                              );
+                            },
+                      icon: const Icon(Icons.download_rounded, size: 17),
+                      label: Text(s.t('download_sample_excel')),
+                    ),
+                    FilledButton.tonalIcon(
+                      onPressed: busy
+                          ? null
+                          : () async {
+                              final res = await ExcelImportService
+                                  .pickAndParseProductFile();
+                              if (res != null && ctx.mounted) {
+                                setD(() => parsed = res);
+                              }
+                            },
+                      icon: const Icon(Icons.upload_file_rounded, size: 17),
+                      label: Text(s.t('upload_excel')),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                if (parsed == null)
+                  Text(
+                    'Columns: Product Name, Pack Size, Retail Price, Wholesale Price, Wholesale Min Qty, Distributor Price, Delivery, HSN, GST%, GST Inclusive, Stock, COGS, Origin',
+                    style:
+                        TextStyle(fontSize: 11.5, color: Colors.grey.shade700),
+                  )
+                else if (parsed!.rows.isEmpty)
+                  Text(
+                    s.t('excel_no_rows'),
+                    style: const TextStyle(color: Colors.red, fontSize: 12),
+                  )
+                else ...[
+                  Text(
+                    '${parsed!.fileName} · ${parsed!.rows.length} ${s.t("rows_detected")}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: Colors.teal.shade800,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 200),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount:
+                          parsed!.rows.length > 8 ? 8 : parsed!.rows.length,
+                      separatorBuilder: (_, __) => const Divider(height: 6),
+                      itemBuilder: (_, i) {
+                        final r = parsed!.rows[i];
+                        return Text(
+                          '${r.productName} (${r.packLabel}) · ₹${r.retailPrice.toStringAsFixed(0)}${r.wholesalePrice > 0 ? " · W:₹${r.wholesalePrice.toStringAsFixed(0)}" : ""} · Stock ${r.finishedStock.toInt()}',
+                          style: const TextStyle(fontSize: 11.5),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => Navigator.pop(ctx),
+              child: Text(s.t('cancel')),
+            ),
+            FilledButton.icon(
+              onPressed: busy || parsed == null || parsed!.rows.isEmpty
+                  ? null
+                  : () async {
+                      setD(() => busy = true);
+                      try {
+                        final count = await service.importProductExcelRows(
+                          parsed!.rows,
+                          existingProducts: existingProducts,
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (context.mounted) {
+                          UiHelpers.showFeedback(
+                            context,
+                            '${s.t("import_success")} ($count)',
+                          );
+                        }
+                      } catch (_) {
+                        setD(() => busy = false);
+                        if (context.mounted) {
+                          UiHelpers.showFeedback(
+                            context,
+                            s.t('action_failed'),
+                            isError: true,
+                          );
+                        }
+                      }
+                    },
+              icon: busy
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Icon(Icons.check, size: 17),
+              label: Text(s.t('import_now')),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<ProductPack?> _showPackDialog(
@@ -637,6 +1041,42 @@ class ProductsScreen extends StatelessWidget {
                           backgroundColor: primary,
                           foregroundColor: Colors.white,
                           actions: [
+                            PopupMenuButton<String>(
+                              tooltip: s.t('export_excel'),
+                              icon: const Icon(Icons.download_rounded),
+                              onSelected: (choice) {
+                                if (choice == 'xlsx') {
+                                  _exportCatalogExcel(context, s, products);
+                                } else if (choice == 'pdf') {
+                                  _exportCatalogPdf(
+                                      context, s, products, profile);
+                                } else if (choice == 'barcodes') {
+                                  _openBarcodeLabelsDialog(
+                                      context, s, products, profile);
+                                } else if (choice == 'import') {
+                                  _openProductExcelImportDialog(
+                                      context, s, products);
+                                }
+                              },
+                              itemBuilder: (_) => [
+                                PopupMenuItem(
+                                  value: 'xlsx',
+                                  child: Text(s.t('export_excel')),
+                                ),
+                                PopupMenuItem(
+                                  value: 'pdf',
+                                  child: Text(s.t('export_pdf')),
+                                ),
+                                PopupMenuItem(
+                                  value: 'barcodes',
+                                  child: Text(s.t('barcode_stickers_pdf')),
+                                ),
+                                PopupMenuItem(
+                                  value: 'import',
+                                  child: Text(s.t('import_products_excel')),
+                                ),
+                              ],
+                            ),
                             IconButton(
                               tooltip: s.t('bin_title'),
                               icon: const Icon(Icons.delete_outline_rounded),
@@ -664,7 +1104,11 @@ class ProductsScreen extends StatelessWidget {
                                   color: Colors.white,
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 16, vertical: 10),
-                                  child: Row(
+                                  child: Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
                                     children: [
                                       Text(
                                         '${s.t("products_title")} (${products.length})',
@@ -672,8 +1116,75 @@ class ProductsScreen extends StatelessWidget {
                                             fontWeight: FontWeight.w800,
                                             fontSize: 15),
                                       ),
-                                      const Spacer(),
-                                      if (onOpenBin != null) ...[
+                                      OutlinedButton.icon(
+                                        onPressed: () =>
+                                            _openProductExcelImportDialog(
+                                                context, s, products),
+                                        icon: const Icon(
+                                            Icons.upload_file_rounded,
+                                            size: 16),
+                                        label: Text(
+                                            s.t('import_products_excel')),
+                                      ),
+                                      OutlinedButton.icon(
+                                        onPressed: () =>
+                                            _openBarcodeLabelsDialog(
+                                                context, s, products, profile),
+                                        icon: const Icon(
+                                            Icons.qr_code_2_rounded,
+                                            size: 16),
+                                        label:
+                                            Text(s.t('barcode_stickers_pdf')),
+                                      ),
+                                      PopupMenuButton<String>(
+                                        tooltip: s.t('export_excel'),
+                                        onSelected: (choice) {
+                                          if (choice == 'xlsx') {
+                                            _exportCatalogExcel(
+                                                context, s, products);
+                                          } else if (choice == 'pdf') {
+                                            _exportCatalogPdf(
+                                                context, s, products, profile);
+                                          }
+                                        },
+                                        itemBuilder: (_) => [
+                                          PopupMenuItem(
+                                            value: 'xlsx',
+                                            child: Text(s.t('export_excel')),
+                                          ),
+                                          PopupMenuItem(
+                                            value: 'pdf',
+                                            child: Text(s.t('export_pdf')),
+                                          ),
+                                        ],
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 10, vertical: 7),
+                                          decoration: BoxDecoration(
+                                            border: Border.all(
+                                                color: Colors.black26),
+                                            borderRadius:
+                                                BorderRadius.circular(20),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(
+                                                  Icons.download_rounded,
+                                                  size: 16),
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                s.t('export_excel'),
+                                                style: const TextStyle(
+                                                    fontSize: 12.5,
+                                                    fontWeight:
+                                                        FontWeight.w600),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                      if (onOpenBin != null)
                                         OutlinedButton.icon(
                                           onPressed: onOpenBin,
                                           icon: const Icon(
@@ -681,8 +1192,6 @@ class ProductsScreen extends StatelessWidget {
                                               size: 16),
                                           label: Text(s.t('bin_title')),
                                         ),
-                                        const SizedBox(width: 8),
-                                      ],
                                       FilledButton.icon(
                                         style: FilledButton.styleFrom(
                                             backgroundColor: primary),

@@ -12,6 +12,9 @@ import '../models/purchase_models.dart';
 import '../services/accounting_service.dart';
 import '../services/app_strings.dart';
 import '../services/delivery_calculator.dart';
+import '../services/excel_export_service.dart';
+import '../services/excel_import_service.dart';
+import '../services/file_export_bridge.dart';
 import '../services/firestore_service.dart';
 import '../services/pdf_document_service.dart';
 import '../services/pincode_service.dart';
@@ -1271,6 +1274,196 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
     );
   }
 
+  Future<void> _openCodCsvReconcileDialog() async {
+    final s = widget.s;
+    final parsed = await ExcelImportService.pickAndParseGenericTable();
+    if (parsed == null || !mounted) return;
+    final rows = AccountingService.reconcileCodCsvRows(
+      table: parsed.table,
+      orders: widget.orders,
+    );
+    if (rows.isEmpty) {
+      UiHelpers.showFeedback(context, s.t('excel_no_rows'), isError: true);
+      return;
+    }
+
+    final matched = rows.where((r) => r.status == 'matched').toList();
+    final mismatched = rows.where((r) => r.status == 'amount_mismatch').toList();
+    final settled = rows.where((r) => r.status == 'already_settled').toList();
+    final unmatched = rows.where((r) => r.status == 'unmatched').toList();
+
+    String mode = 'Bank Transfer';
+    bool busy = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dCtx) => StatefulBuilder(
+        builder: (dCtx, setD) => AlertDialog(
+          title: Text(
+            s.t('cod_csv_reconcile'),
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+          ),
+          content: SizedBox(
+            width: 540,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  parsed.fileName,
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    _reconcileChip(
+                        '${s.t("cod_matched_badge")}: ${matched.length}',
+                        Colors.green.shade700),
+                    _reconcileChip(
+                        '${s.t("cod_mismatch_badge")}: ${mismatched.length}',
+                        Colors.orange.shade800),
+                    _reconcileChip(
+                        '${s.t("cod_settled_badge")}: ${settled.length}',
+                        Colors.blueGrey),
+                    _reconcileChip(
+                        '${s.t("cod_unmatched_badge")}: ${unmatched.length}',
+                        Colors.red.shade700),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 240),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: rows.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (_, i) {
+                      final r = rows[i];
+                      final color = r.status == 'matched'
+                          ? Colors.green.shade700
+                          : (r.status == 'amount_mismatch'
+                              ? Colors.orange.shade800
+                              : (r.status == 'already_settled'
+                                  ? Colors.blueGrey
+                                  : Colors.red.shade700));
+                      final label = r.status == 'matched'
+                          ? s.t('cod_matched_badge')
+                          : (r.status == 'amount_mismatch'
+                              ? s.t('cod_mismatch_badge')
+                              : (r.status == 'already_settled'
+                                  ? s.t('cod_settled_badge')
+                                  : s.t('cod_unmatched_badge')));
+                      return ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          '${r.trackingOrRef}${r.matchedOrder != null ? " -> ${r.matchedOrder!.displayInvoiceNumber} (${r.matchedOrder!.customerName})" : ""}',
+                          style: const TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: Text(
+                          'CSV: ${TemplateEngine.formatMoney(r.csvAmount)}${r.matchedOrder != null ? " · Order: ${TemplateEngine.formatMoney(r.matchedOrder!.totalAmount)}" : ""}',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        trailing: Text(
+                          label,
+                          style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: color),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                if (matched.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: mode,
+                    isDense: true,
+                    decoration: InputDecoration(
+                      labelText: s.t('payment_mode'),
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                          value: 'Bank Transfer',
+                          child: Text('Bank Transfer')),
+                      DropdownMenuItem(value: 'UPI', child: Text('UPI')),
+                      DropdownMenuItem(value: 'Cash', child: Text('Cash')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setD(() => mode = v);
+                    },
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => Navigator.pop(dCtx),
+              child: Text(s.t('cancel')),
+            ),
+            FilledButton.icon(
+              onPressed: busy || matched.isEmpty
+                  ? null
+                  : () async {
+                      setD(() => busy = true);
+                      try {
+                        final ordersToSettle = matched
+                            .map((r) => r.matchedOrder)
+                            .whereType<OrderModel>()
+                            .toList();
+                        await widget.service.markCodOrdersRemitted(
+                          ordersToSettle,
+                          paymentMode: mode,
+                        );
+                        if (dCtx.mounted) Navigator.pop(dCtx);
+                        if (mounted) {
+                          UiHelpers.showFeedback(
+                            context,
+                            '${s.t("cod_remitted_done")} (${ordersToSettle.length})',
+                          );
+                        }
+                      } catch (_) {
+                        setD(() => busy = false);
+                        if (mounted) {
+                          UiHelpers.showFeedback(
+                              context, s.t('action_failed'),
+                              isError: true);
+                        }
+                      }
+                    },
+              icon: const Icon(Icons.done_all_rounded, size: 17),
+              label:
+                  Text('${s.t("settle_matched_cod")} (${matched.length})'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _reconcileChip(String text, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+            fontSize: 11, fontWeight: FontWeight.w800, color: color),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = widget.s;
@@ -1327,7 +1520,70 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
 
                             final body = Column(
                               children: [
-                                Container(color: Colors.white, child: tabBar),
+                                Container(
+                                  color: Colors.white,
+                                  child: Row(
+                                    children: [
+                                      Expanded(child: tabBar),
+                                      PopupMenuButton<String>(
+                                        tooltip: s.t('export_excel'),
+                                        icon: const Icon(Icons.download_rounded,
+                                            size: 20),
+                                        onSelected: (choice) async {
+                                          if (choice == 'xlsx') {
+                                            final bytes = ExcelExportService
+                                                .buildQuotationsAndNotesXlsx(
+                                              quotations: quotations,
+                                              notes: notes,
+                                              rtoOrders: rtoOrders,
+                                            );
+                                            await FileExportBridge
+                                                .saveOrShareExport(
+                                              context,
+                                              bytes: bytes,
+                                              filename:
+                                                  'quotations_returns_cod_${DateTime.now().millisecondsSinceEpoch}.xlsx',
+                                              mimeType:
+                                                  FileExportBridge.xlsxMime,
+                                              title:
+                                                  '${s.t("quotations_returns_title")} · ${s.t("export_excel")}',
+                                              s: s,
+                                            );
+                                          } else if (choice == 'pdf') {
+                                            final bytes = await PdfDocumentService
+                                                .buildReturnsAndRtoSummaryPdf(
+                                              quotations: quotations,
+                                              notes: notes,
+                                              rtoOrders: rtoOrders,
+                                              profile: widget.profile,
+                                            );
+                                            if (!context.mounted) return;
+                                            await FileExportBridge
+                                                .presentPdfActions(
+                                              context,
+                                              bytes: bytes,
+                                              filename:
+                                                  'returns_rto_summary_${DateTime.now().millisecondsSinceEpoch}.pdf',
+                                              title:
+                                                  '${s.t("quotations_returns_title")} · ${s.t("export_pdf")}',
+                                              s: s,
+                                            );
+                                          }
+                                        },
+                                        itemBuilder: (_) => [
+                                          PopupMenuItem(
+                                            value: 'xlsx',
+                                            child: Text(s.t('export_excel')),
+                                          ),
+                                          PopupMenuItem(
+                                            value: 'pdf',
+                                            child: Text(s.t('export_pdf')),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
                                 Expanded(
                                   child: TabBarView(
                                     controller: _tabCtrl,
@@ -1406,10 +1662,16 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                                                 quotation: q,
                                                                 profile: widget.profile,
                                                               );
-                                                              await PdfDocumentService
-                                                                  .printOrPreviewA4(
-                                                                bytes,
-                                                                '${q.displayQuoteNumber}.pdf',
+                                                              if (!context.mounted) return;
+                                                              await FileExportBridge
+                                                                  .presentPdfActions(
+                                                                context,
+                                                                bytes: bytes,
+                                                                filename:
+                                                                    '${q.displayQuoteNumber}.pdf',
+                                                                title:
+                                                                    q.displayQuoteNumber,
+                                                                s: s,
                                                               );
                                                             },
                                                             icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
@@ -1548,10 +1810,15 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                                             note: n,
                                                             profile: widget.profile,
                                                           );
-                                                          await PdfDocumentService
-                                                              .printOrPreviewA4(
-                                                            bytes,
-                                                            '${n.noteNumber}.pdf',
+                                                          if (!context.mounted) return;
+                                                          await FileExportBridge
+                                                              .presentPdfActions(
+                                                            context,
+                                                            bytes: bytes,
+                                                            filename:
+                                                                '${n.noteNumber}.pdf',
+                                                            title: n.noteNumber,
+                                                            s: s,
                                                           );
                                                         },
                                                         icon: const Icon(Icons.picture_as_pdf_outlined, size: 19),
@@ -1586,20 +1853,38 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                       ListView(
                                         padding: const EdgeInsets.all(14),
                                         children: [
-                                          Row(
+                                          Wrap(
+                                            spacing: 8,
+                                            runSpacing: 8,
+                                            crossAxisAlignment:
+                                                WrapCrossAlignment.center,
                                             children: [
-                                              Expanded(
-                                                child: Text(
-                                                  s.t('cod_pending_title'),
+                                              Text(
+                                                s.t('cod_pending_title'),
+                                                style: const TextStyle(
+                                                    fontWeight: FontWeight.w800,
+                                                    fontSize: 14),
+                                              ),
+                                              FilledButton.tonalIcon(
+                                                onPressed:
+                                                    _openCodCsvReconcileDialog,
+                                                icon: const Icon(
+                                                    Icons.upload_file_rounded,
+                                                    size: 16),
+                                                label: Text(
+                                                  s.t('cod_csv_reconcile'),
                                                   style: const TextStyle(
-                                                      fontWeight: FontWeight.w800,
-                                                      fontSize: 14),
+                                                      fontSize: 11.5),
                                                 ),
                                               ),
                                               OutlinedButton.icon(
                                                 onPressed: _openMarkRtoDialog,
-                                                icon: const Icon(Icons.assignment_returned_outlined, size: 17),
-                                                label: Text(s.t('mark_order_rto')),
+                                                icon: const Icon(
+                                                    Icons
+                                                        .assignment_returned_outlined,
+                                                    size: 17),
+                                                label: Text(
+                                                    s.t('mark_order_rto')),
                                               ),
                                             ],
                                           ),

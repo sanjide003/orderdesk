@@ -17,6 +17,7 @@
 | **Phase 7** | **B2B Wholesale Price Tiers, Customer Credit Limits & Aging Statements** | ✅ **Completed** |
 | **Phase 8** | **Staff Role Permissions (RBAC), Immutable Audit Logs & GST Month Lock** | ✅ **Completed** |
 | **Phase 9** | **SKU Margin Analytics, Batch Expiry / Reorder Alerts, E-Way Bill JSON & Full Backup** | ✅ **Completed** |
+| **Phase 10** | **Universal `.pdf` / `.xlsx` Exports, Barcode Labels, COD Matching, Recurring Bills & RBAC Rules** | ✅ **Completed** |
 
 ---
 
@@ -183,6 +184,24 @@ Phases 1–5 പൂർത്തിയായതോടെ OrderDesk ഇപ്പ�
 - **Full Cloud Backup & Fiscal Year Closing Utility:**
   - ആപ്പിലെ മുഴുവൻ കളക്ഷനുകളും ഒറ്റ ക്ലിക്കിൽ **JSON Backup** ആയി ഡൗൺലോഡ്/കോപ്പി ചെയ്യാനും, സാമ്പത്തിക വർഷം (April–March) ക്ലോസിംഗ് ബാലൻസുകൾ കാണാനും സൗകര്യം.
 
+### Phase 10: Universal Exports (.pdf/.xlsx), Barcode Labels, COD Matching, Recurring Bills & Security ✅ (Completed)
+എന്തുകൊണ്ട്? ആപ്പിലെ ഓരോ വിഭാഗത്തിലെയും ഡാറ്റ **പ്രൊഫഷണൽ A4 PDF**, **Excel (.xlsx)**, **CSV**, **JSON** ഫയലുകളായി നേരിട്ട് സേവ്/ഡൗൺലോഡ് ചെയ്യാനും വാട്സാപ്പ്/ഇമെയിൽ വഴി ഷെയർ ചെയ്യാനും, കൂടാതെ ഫാക്ടറി/കൊറിയർ/അഡ്മിൻ പ്രവൃത്തികൾ ഓട്ടോമേറ്റ് ചെയ്യാനുമാണ് Phase 10.
+
+- **Universal File Save / Download & Share Sheet (`FileExportBridge`):**
+  - വെബ് ബ്രൗസറിൽ Blob download + Web Share API, ആൻഡ്രോയിഡിൽ OS ഫയൽ സേവ് ഡയലോഗ് & Share Sheet വഴി `.xlsx`, `.pdf`, `.csv`, `.json` ഫയലുകൾ നേരിട്ട് നൽകുന്നു.
+  - **എല്ലാ 12 മോഡ്യൂളുകളിലും PDF & Excel:** Orders, Products, Customers & Aging, Quotations/Notes/RTO, Purchases, Raw Materials/BOM/Production, Stock Ledger, Cash & Bank Passbook, Income & Expenses, Staff Payroll, 8-Sheet CA GST Monthly Workbook, SKU Analytics & Audit Trail.
+- **Product Code128 Barcode & Price Tag Stickers PDF:**
+  - `ProductsScreen`-ലും `ProductionScreen`-ലും പ്രോഡക്റ്റ്/ബാച്ച് വിവരങ്ങളും MRP-യും HSN-ഉം അടങ്ങിയ **24-up (3x8)** അല്ലെങ്കിൽ **12-up (2x6)** A4 ബാർകോഡ് സ്റ്റിക്കർ PDF.
+- **Product & Raw Material Bulk Excel Import + JSON Backup Restore:**
+  - `.xlsx` ടെംപ്ലേറ്റ് ഡൗൺലോഡ് ചെയ്ത് എഡിറ്റ് ചെയ്ത് തിരികെ അപ്‌ലോഡ് ചെയ്യാം (`Products` & `Raw Materials`).
+  - `Analytics & Backup`-ൽ **JSON Backup File** അപ്‌ലോഡ് ചെയ്ത് **Preview -> Smart Merge / Full Overwrite Restore**.
+- **Courier COD Settlement CSV/XLSX Reconciliation (`OrdersScreen`):**
+  - കൊറിയർ കമ്പനിയുടെ COD റെമിറ്റൻസ് CSV/Excel ഫയൽ അപ്‌ലോഡ് ചെയ്ത് AWB / Invoice / Phone വഴി മാച്ച് ചെയ്ത് പെയ്മെന്റ് `Paid (COD)` ആക്കി **1-ക്ലിക്ക് Bulk Settle** ചെയ്യാം.
+- **Recurring Expense Reminders (`recurring_expenses`):**
+  - വാടക, EMI, കറന്റ് ബിൽ, സബ്സ്ക്രിപ്ഷൻ എന്നിവയ്ക്ക് Monthly/Quarterly/Yearly റിമൈൻഡർ; `Dashboard`-ൽ Overdue/Due Soon ബാനർ + **1-ക്ലിക്ക് Pay & Post Voucher** (Cash/Bank & P&L-ലേക്ക് ഓട്ടോമാറ്റിക് എൻട്രി + അടുത്ത മാസത്തേക്ക് തീയതി മാറ്റൽ).
+- **Firestore Role Security Rules & Staff Invite (`firestore.rules`, `firebase-blueprint.json`):**
+  - `Owner`, `Accountant`, `Sales`, `Warehouse` റോളുകൾക്ക് Firestore സെർവർ-സൈഡ് ആക്സസ് നിയന്ത്രണവും (Owner-only Permanent Delete + Append-only Audit Logs), `Governance`-ൽ സ്റ്റാഫ് ഇൻവൈറ്റ് ഗൈഡും.
+
 ---
 
 ## ചെക്ക്‌ലിസ്റ്റ് (Developer Implementation Checklist)
@@ -196,4 +215,6 @@ Phases 1–5 പൂർത്തിയായതോടെ OrderDesk ഇപ്പ�
 - [x] **Phase 7:** B2B Wholesale Price Tiers + Customer Credit Limits & Terms + Bill-wise Aging (`0-30/31-60/61-90+`) + Ledger Statement PDF & WhatsApp Reminders
 - [x] **Phase 8:** Role-Based Permissions (RBAC Matrix UI) + Immutable Audit Trail + Closed GST Month Lock
 - [x] **Phase 9:** SKU Margin & Profitability Analytics + FEFO Batch Expiry / Smart Reorder Alerts + E-Way Bill JSON + Full JSON Backup & Year-End Closing
+- [x] **Phase 10:** Universal `.pdf`/`.xlsx` Exports via `FileExportBridge` + Code128 Barcode Sticker PDF + Bulk Excel Import & JSON Restore + Courier COD CSV Reconciliation + Recurring Expenses (`recurring_expenses`) + Role-Based `firestore.rules` & `firebase-blueprint.json`
+
 

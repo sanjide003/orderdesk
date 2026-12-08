@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
-import 'package:share_plus/share_plus.dart';
 import '../models/accounting_models.dart';
 import '../models/business_profile.dart';
+import '../models/enterprise_models.dart';
 import '../models/order_model.dart';
 import '../services/accounting_service.dart';
 import '../services/app_strings.dart';
+import '../services/excel_export_service.dart';
+import '../services/file_export_bridge.dart';
 import '../services/firestore_service.dart';
+import '../services/pdf_document_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
 
@@ -37,6 +39,7 @@ class _IncomeExpenseScreenState extends State<IncomeExpenseScreen> {
   String _categoryFilter = '';
   final _searchCtrl = TextEditingController();
   String _searchQuery = '';
+  bool _showRecurring = false;
 
   @override
   void dispose() {
@@ -414,6 +417,389 @@ class _IncomeExpenseScreenState extends State<IncomeExpenseScreen> {
     );
   }
 
+  Future<void> _openRecurringSheet({
+    required List<CashAccount> accounts,
+    RecurringExpenseModel? existing,
+  }) async {
+    final s = widget.s;
+    String category = existing?.category ?? LedgerEntry.expenseCategories.first;
+    if (!LedgerEntry.expenseCategories.contains(category)) {
+      category = LedgerEntry.expenseCategories.first;
+    }
+    final titleCtrl = TextEditingController(text: existing?.title ?? '');
+    final amountCtrl = TextEditingController(
+      text: existing != null && existing.amount > 0
+          ? existing.amount.toStringAsFixed(
+              existing.amount == existing.amount.roundToDouble() ? 0 : 2)
+          : '',
+    );
+    final gstCtrl = TextEditingController(
+      text: existing != null && existing.gstAmount > 0
+          ? existing.gstAmount.toStringAsFixed(
+              existing.gstAmount == existing.gstAmount.roundToDouble() ? 0 : 2)
+          : '',
+    );
+    final partyCtrl = TextEditingController(text: existing?.partyName ?? '');
+    final dueDayCtrl =
+        TextEditingController(text: '${existing?.dueDay ?? 5}');
+    final remindCtrl =
+        TextEditingController(text: '${existing?.remindDaysBefore ?? 3}');
+    final notesCtrl = TextEditingController(text: existing?.notes ?? '');
+
+    String frequency = existing?.frequency ?? 'monthly';
+    DateTime nextDueDate = existing?.nextDueDate ?? DateTime.now();
+    String selectedAccountId = existing?.accountId ??
+        (accounts.isNotEmpty ? accounts.first.id : 'acc_bank');
+    if (!accounts.any((a) => a.id == selectedAccountId) &&
+        accounts.isNotEmpty) {
+      selectedAccountId = accounts.first.id;
+    }
+    String payMode = existing?.paymentMode ?? 'Bank Transfer';
+    if (!OrderModel.paymentModes.contains(payMode)) {
+      payMode = 'Bank Transfer';
+    }
+    bool active = existing?.active ?? true;
+    bool saving = false;
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => Padding(
+          padding: EdgeInsets.only(
+            left: 16,
+            right: 16,
+            top: 16,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 18,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  existing != null
+                      ? s.t('edit_recurring_expense')
+                      : s.t('add_recurring_expense'),
+                  style: const TextStyle(
+                      fontSize: 17, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: category,
+                  isDense: true,
+                  decoration: InputDecoration(
+                    labelText: s.t('voucher_category'),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                  items: LedgerEntry.expenseCategories
+                      .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setModal(() => category = v);
+                  },
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: titleCtrl,
+                  decoration: InputDecoration(
+                    labelText: s.t('voucher_title'),
+                    hintText: 'Shop Rent / Packaging EMI',
+                    isDense: true,
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: amountCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: InputDecoration(
+                          labelText: s.t('voucher_amount'),
+                          prefixText: '₹',
+                          isDense: true,
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: gstCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: InputDecoration(
+                          labelText: s.t('voucher_gst_amt'),
+                          prefixText: '₹',
+                          isDense: true,
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: frequency,
+                        isDense: true,
+                        decoration: InputDecoration(
+                          labelText: s.t('frequency_label'),
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                        ),
+                        items: RecurringExpenseModel.frequencies
+                            .map((f) => DropdownMenuItem(
+                                  value: f,
+                                  child: Text(f.toUpperCase()),
+                                ))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setModal(() => frequency = v);
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: dueDayCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          labelText: s.t('due_day_label'),
+                          isDense: true,
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: InkWell(
+                        onTap: () async {
+                          final picked = await showDatePicker(
+                            context: ctx,
+                            initialDate: nextDueDate,
+                            firstDate: DateTime(2020),
+                            lastDate: DateTime(2035),
+                          );
+                          if (picked != null) {
+                            setModal(() => nextDueDate = picked);
+                          }
+                        },
+                        borderRadius: BorderRadius.circular(10),
+                        child: InputDecorator(
+                          decoration: InputDecoration(
+                            labelText: s.t('next_due_date'),
+                            isDense: true,
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10)),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(DateFormat('dd MMM yy').format(nextDueDate)),
+                              const Icon(Icons.calendar_today_outlined,
+                                  size: 15),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: remindCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          labelText: s.t('remind_days_before'),
+                          isDense: true,
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: selectedAccountId,
+                        isDense: true,
+                        decoration: InputDecoration(
+                          labelText: s.t('voucher_account'),
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                        ),
+                        items: accounts
+                            .map((a) => DropdownMenuItem(
+                                  value: a.id,
+                                  child: Text(a.name,
+                                      overflow: TextOverflow.ellipsis),
+                                ))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) {
+                            setModal(() => selectedAccountId = v);
+                          }
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: payMode,
+                        isDense: true,
+                        decoration: InputDecoration(
+                          labelText: s.t('payment_mode'),
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                        ),
+                        items: OrderModel.paymentModes
+                            .map((m) =>
+                                DropdownMenuItem(value: m, child: Text(m)))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setModal(() => payMode = v);
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: partyCtrl,
+                        decoration: InputDecoration(
+                          labelText: s.t('voucher_party'),
+                          isDense: true,
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: notesCtrl,
+                        decoration: InputDecoration(
+                          labelText: s.t('notes'),
+                          isDense: true,
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                SwitchListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(s.t('active_staff')),
+                  value: active,
+                  onChanged: (v) => setModal(() => active = v),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: saving ? null : () => Navigator.pop(ctx),
+                        child: Text(s.t('cancel')),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: saving
+                            ? null
+                            : () async {
+                                final amt =
+                                    double.tryParse(amountCtrl.text.trim()) ??
+                                        0;
+                                if (amt <= 0) {
+                                  UiHelpers.showFeedback(
+                                      ctx, s.t('voucher_amount'),
+                                      isError: true);
+                                  return;
+                                }
+                                setModal(() => saving = true);
+                                final gst =
+                                    double.tryParse(gstCtrl.text.trim()) ?? 0;
+                                final dueDay =
+                                    (int.tryParse(dueDayCtrl.text.trim()) ?? 5)
+                                        .clamp(1, 28);
+                                final remind =
+                                    (int.tryParse(remindCtrl.text.trim()) ?? 3)
+                                        .clamp(0, 30);
+                                final model = RecurringExpenseModel(
+                                  id: existing?.id ?? '',
+                                  title: titleCtrl.text.trim().isEmpty
+                                      ? category
+                                      : titleCtrl.text.trim(),
+                                  category: category,
+                                  amount: amt,
+                                  gstAmount: gst.clamp(0.0, amt),
+                                  partyName: partyCtrl.text.trim(),
+                                  frequency: frequency,
+                                  dueDay: dueDay,
+                                  nextDueDate: nextDueDate,
+                                  remindDaysBefore: remind,
+                                  accountId: selectedAccountId,
+                                  paymentMode: payMode,
+                                  active: active,
+                                  lastPaidAt: existing?.lastPaidAt,
+                                  notes: notesCtrl.text.trim(),
+                                  createdAt:
+                                      existing?.createdAt ?? DateTime.now(),
+                                );
+                                try {
+                                  await widget.service
+                                      .saveRecurringExpense(model);
+                                  if (ctx.mounted) Navigator.pop(ctx);
+                                  if (mounted) {
+                                    UiHelpers.showFeedback(
+                                        context, s.t('voucher_saved'));
+                                  }
+                                } catch (_) {
+                                  setModal(() => saving = false);
+                                  if (mounted) {
+                                    UiHelpers.showFeedback(
+                                        context, s.t('action_failed'),
+                                        isError: true);
+                                  }
+                                }
+                              },
+                        child: Text(s.t('save')),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = widget.s;
@@ -427,10 +813,18 @@ class _IncomeExpenseScreenState extends State<IncomeExpenseScreen> {
         final accounts = accSnap.data ?? CashAccount.defaultAccounts();
         final accNames = {for (final a in accounts) a.id: a.name};
 
-        return StreamBuilder<List<LedgerEntry>>(
-          stream: widget.service.watchLedgerEntries(),
-          builder: (context, ledSnap) {
-            final allEntries = ledSnap.data ?? [];
+        return StreamBuilder<List<RecurringExpenseModel>>(
+          stream: widget.service.watchRecurringExpenses(),
+          builder: (context, recSnap) {
+            final recurringList = recSnap.data ?? [];
+            final nowDt = DateTime.now();
+            final dueCount =
+                recurringList.where((r) => r.isDueOrUpcoming(nowDt)).length;
+
+            return StreamBuilder<List<LedgerEntry>>(
+              stream: widget.service.watchLedgerEntries(),
+              builder: (context, ledSnap) {
+                final allEntries = ledSnap.data ?? [];
             final pnl = AccountingService.buildPnlSummary(
               orders: widget.orders,
               entries: allEntries,
@@ -566,304 +960,629 @@ class _IncomeExpenseScreenState extends State<IncomeExpenseScreen> {
                       Row(
                         children: [
                           Expanded(
-                            child: FilledButton.icon(
-                              style: FilledButton.styleFrom(
-                                backgroundColor: Colors.red.shade700,
-                                visualDensity: VisualDensity.compact,
-                              ),
-                              onPressed: () => _openVoucherSheet(
-                                accounts: accounts,
-                                initialType: 'expense',
-                              ),
-                              icon: const Icon(Icons.remove_circle_outline,
-                                  size: 16),
-                              label: Text(s.t('add_expense'),
-                                  style: const TextStyle(fontSize: 12)),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: FilledButton.icon(
-                              style: FilledButton.styleFrom(
-                                backgroundColor: const Color(0xFF16A34A),
-                                visualDensity: VisualDensity.compact,
-                              ),
-                              onPressed: () => _openVoucherSheet(
-                                accounts: accounts,
-                                initialType: 'income',
-                              ),
-                              icon: const Icon(Icons.add_circle_outline,
-                                  size: 16),
-                              label: Text(s.t('add_income'),
-                                  style: const TextStyle(fontSize: 12)),
+                            child: SegmentedButton<bool>(
+                              segments: [
+                                ButtonSegment(
+                                  value: false,
+                                  label: Text(s.t('all_entries'),
+                                      style: const TextStyle(fontSize: 11.5)),
+                                ),
+                                ButtonSegment(
+                                  value: true,
+                                  label: Text(
+                                    dueCount > 0
+                                        ? '${s.t("tab_recurring_expenses")} ($dueCount)'
+                                        : s.t('tab_recurring_expenses'),
+                                    style: const TextStyle(fontSize: 11.5),
+                                  ),
+                                ),
+                              ],
+                              selected: {_showRecurring},
+                              onSelectionChanged: (set) => setState(
+                                  () => _showRecurring = set.first),
                             ),
                           ),
                           const SizedBox(width: 6),
-                          IconButton.outlined(
-                            tooltip: s.t('export_csv'),
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () async {
-                              final csv = AccountingService.buildLedgerCsv(
-                                  allEntries, accNames);
-                              await Clipboard.setData(ClipboardData(text: csv));
-                              if (context.mounted) {
-                                UiHelpers.showFeedback(
-                                    context, '${s.t("export_csv")} copied');
+                          PopupMenuButton<String>(
+                            tooltip: s.t('export_pdf'),
+                            onSelected: (choice) async {
+                              if (choice == 'xlsx') {
+                                final bytes =
+                                    ExcelExportService.buildIncomeExpenseXlsx(
+                                  entries: allEntries,
+                                  accounts: accounts,
+                                  recurring: recurringList,
+                                );
+                                if (!context.mounted) return;
+                                await FileExportBridge.saveOrShareExport(
+                                  context,
+                                  bytes: bytes,
+                                  filename: 'orderdesk_income_expense.xlsx',
+                                  mimeType: FileExportBridge.xlsxMime,
+                                  title: s.t('income_expense_title'),
+                                  s: s,
+                                );
+                              } else if (choice == 'pdf') {
+                                final bytes = await PdfDocumentService
+                                    .buildIncomeExpenseStatementPdf(
+                                  entries: allEntries,
+                                  accounts: accounts,
+                                  recurring: recurringList,
+                                  profile: widget.profile,
+                                );
+                                if (!context.mounted) return;
+                                await FileExportBridge.presentPdfActions(
+                                  context,
+                                  bytes: bytes,
+                                  filename: 'orderdesk_income_expense.pdf',
+                                  title: s.t('income_expense_title'),
+                                  s: s,
+                                );
+                              } else if (choice == 'csv') {
+                                final csv = AccountingService.buildLedgerCsv(
+                                    allEntries, accNames);
+                                if (!context.mounted) return;
+                                await FileExportBridge.saveOrShareTextFile(
+                                  context,
+                                  content: csv,
+                                  filename: 'orderdesk_ledger.csv',
+                                  mimeType: FileExportBridge.csvMime,
+                                  title: s.t('download_csv'),
+                                  s: s,
+                                );
                               }
-                              await SharePlus.instance.share(
-                                ShareParams(
-                                  text: csv,
-                                  title: 'orderdesk_ledger.csv',
-                                ),
-                              );
                             },
-                            icon: const Icon(Icons.download_rounded, size: 18),
+                            itemBuilder: (_) => [
+                              PopupMenuItem(
+                                value: 'xlsx',
+                                child: ListTile(
+                                  dense: true,
+                                  leading:
+                                      const Icon(Icons.table_view_outlined),
+                                  title: Text(s.t('export_excel')),
+                                ),
+                              ),
+                              PopupMenuItem(
+                                value: 'pdf',
+                                child: ListTile(
+                                  dense: true,
+                                  leading: const Icon(
+                                      Icons.picture_as_pdf_outlined),
+                                  title: Text(s.t('export_pdf')),
+                                ),
+                              ),
+                              PopupMenuItem(
+                                value: 'csv',
+                                child: ListTile(
+                                  dense: true,
+                                  leading: const Icon(
+                                      Icons.table_chart_outlined),
+                                  title: Text(s.t('download_csv')),
+                                ),
+                              ),
+                            ],
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 7),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: Colors.black26),
+                              ),
+                              child: Icon(Icons.download_rounded,
+                                  size: 18, color: primary),
+                            ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 8),
-                      TextField(
-                        controller: _searchCtrl,
-                        onChanged: (v) =>
-                            setState(() => _searchQuery = v.trim()),
-                        decoration: InputDecoration(
-                          hintText: s.t('search_orders'),
-                          prefixIcon: const Icon(Icons.search, size: 18),
-                          suffixIcon: _searchQuery.isNotEmpty
-                              ? IconButton(
-                                  icon: const Icon(Icons.close, size: 16),
-                                  onPressed: () {
-                                    _searchCtrl.clear();
-                                    setState(() => _searchQuery = '');
-                                  },
-                                )
-                              : null,
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 8),
-                          border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10)),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
+                      if (_showRecurring)
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: primary,
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: () =>
+                                _openRecurringSheet(accounts: accounts),
+                            icon: const Icon(Icons.add_alert_outlined, size: 16),
+                            label: Text(s.t('add_recurring_expense'),
+                                style: const TextStyle(fontSize: 12)),
+                          ),
+                        )
+                      else ...[
+                        Row(
                           children: [
-                            _periodChip('month', s.t('period_this_month'),
-                                primary),
-                            const SizedBox(width: 6),
-                            _periodChip('last_month', s.t('period_last_month'),
-                                primary),
-                            const SizedBox(width: 6),
-                            _periodChip('quarter', s.t('period_this_quarter'),
-                                primary),
-                            const SizedBox(width: 6),
-                            _periodChip(
-                                'all', s.t('period_all_time'), primary),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            _typeChip('all', s.t('all_entries'), primary),
-                            const SizedBox(width: 6),
-                            _typeChip('expense', s.t('expenses_only'),
-                                Colors.red.shade700),
-                            const SizedBox(width: 6),
-                            _typeChip('income', s.t('income_only'),
-                                const Color(0xFF16A34A)),
-                            const SizedBox(width: 6),
-                            _typeChip('orders', s.t('order_sales_sync'),
-                                Colors.blue.shade700),
-                            if (_categoryFilter.isNotEmpty) ...[
-                              const SizedBox(width: 6),
-                              InputChip(
-                                label: Text(_categoryFilter,
-                                    style: const TextStyle(fontSize: 11)),
-                                onDeleted: () =>
-                                    setState(() => _categoryFilter = ''),
-                                visualDensity: VisualDensity.compact,
+                            Expanded(
+                              child: FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: Colors.red.shade700,
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                onPressed: () => _openVoucherSheet(
+                                  accounts: accounts,
+                                  initialType: 'expense',
+                                ),
+                                icon: const Icon(Icons.remove_circle_outline,
+                                    size: 16),
+                                label: Text(s.t('add_expense'),
+                                    style: const TextStyle(fontSize: 12)),
                               ),
-                            ],
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: const Color(0xFF16A34A),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                onPressed: () => _openVoucherSheet(
+                                  accounts: accounts,
+                                  initialType: 'income',
+                                ),
+                                icon: const Icon(Icons.add_circle_outline,
+                                    size: 16),
+                                label: Text(s.t('add_income'),
+                                    style: const TextStyle(fontSize: 12)),
+                              ),
+                            ),
                           ],
                         ),
-                      ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: _searchCtrl,
+                          onChanged: (v) =>
+                              setState(() => _searchQuery = v.trim()),
+                          decoration: InputDecoration(
+                            hintText: s.t('search_orders'),
+                            prefixIcon: const Icon(Icons.search, size: 18),
+                            suffixIcon: _searchQuery.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.close, size: 16),
+                                    onPressed: () {
+                                      _searchCtrl.clear();
+                                      setState(() => _searchQuery = '');
+                                    },
+                                  )
+                                : null,
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 8),
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              _periodChip('month', s.t('period_this_month'),
+                                  primary),
+                              const SizedBox(width: 6),
+                              _periodChip('last_month', s.t('period_last_month'),
+                                  primary),
+                              const SizedBox(width: 6),
+                              _periodChip('quarter', s.t('period_this_quarter'),
+                                  primary),
+                              const SizedBox(width: 6),
+                              _periodChip(
+                                  'all', s.t('period_all_time'), primary),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              _typeChip('all', s.t('all_entries'), primary),
+                              const SizedBox(width: 6),
+                              _typeChip('expense', s.t('expenses_only'),
+                                  Colors.red.shade700),
+                              const SizedBox(width: 6),
+                              _typeChip('income', s.t('income_only'),
+                                  const Color(0xFF16A34A)),
+                              const SizedBox(width: 6),
+                              _typeChip('orders', s.t('order_sales_sync'),
+                                  Colors.blue.shade700),
+                              if (_categoryFilter.isNotEmpty) ...[
+                                const SizedBox(width: 6),
+                                InputChip(
+                                  label: Text(_categoryFilter,
+                                      style: const TextStyle(fontSize: 11)),
+                                  onDeleted: () =>
+                                      setState(() => _categoryFilter = ''),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
                 const Divider(height: 1),
                 Expanded(
-                  child: unified.isEmpty
-                      ? Center(
-                          child: Text(
-                            s.t('no_vouchers_yet'),
-                            style: TextStyle(
-                                color: Colors.grey.shade600, fontSize: 13),
-                          ),
-                        )
-                      : Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 960),
-                            child: ListView.separated(
-                              padding:
-                                  const EdgeInsets.fromLTRB(12, 10, 12, 24),
-                              itemCount: unified.length,
-                              separatorBuilder: (_, __) =>
-                                  const SizedBox(height: 6),
-                              itemBuilder: (ctx, i) {
-                                final row = unified[i];
-                                final isExp = row.kind == 'expense';
-                                final isContra = row.kind == 'contra';
-                                final color = isExp
-                                    ? Colors.red.shade700
-                                    : (isContra
-                                        ? Colors.blue.shade700
-                                        : const Color(0xFF16A34A));
-                                final prefix =
-                                    isExp ? '-' : (isContra ? '↔ ' : '+');
-
-                                return Container(
-                                  padding: const EdgeInsets.all(11),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(color: Colors.black12),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Container(
-                                        width: 36,
-                                        height: 36,
-                                        decoration: BoxDecoration(
-                                          color: color.withValues(alpha: 0.1),
-                                          borderRadius:
-                                              BorderRadius.circular(10),
-                                        ),
-                                        child: Icon(
-                                          isExp
-                                              ? Icons.arrow_upward_rounded
-                                              : (isContra
-                                                  ? Icons.swap_horiz_rounded
-                                                  : Icons
-                                                      .arrow_downward_rounded),
-                                          color: color,
-                                          size: 18,
+                  child: _showRecurring
+                      ? (recurringList.isEmpty
+                          ? Center(
+                              child: Text(
+                                s.t('no_vouchers_yet'),
+                                style: TextStyle(
+                                    color: Colors.grey.shade600, fontSize: 13),
+                              ),
+                            )
+                          : Center(
+                              child: ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 960),
+                                child: ListView.separated(
+                                  padding: const EdgeInsets.fromLTRB(
+                                      12, 10, 12, 24),
+                                  itemCount: recurringList.length,
+                                  separatorBuilder: (_, __) =>
+                                      const SizedBox(height: 8),
+                                  itemBuilder: (ctx, i) {
+                                    final item = recurringList[i];
+                                    final overdue = item.isOverdue(nowDt);
+                                    final dueSoon = !overdue &&
+                                        item.isDueOrUpcoming(nowDt);
+                                    final statusColor = overdue
+                                        ? Colors.red.shade700
+                                        : (dueSoon
+                                            ? Colors.orange.shade800
+                                            : primary);
+                                    return Container(
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius:
+                                            BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: (overdue || dueSoon)
+                                              ? statusColor.withValues(
+                                                  alpha: 0.45)
+                                              : Colors.black12,
                                         ),
                                       ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              row.title,
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.w700,
-                                                fontSize: 13,
-                                              ),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              '${df.format(row.date)} · ${row.category}${row.meta.isNotEmpty ? " · ${row.meta}" : ""}',
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                color: Colors.grey.shade700,
-                                              ),
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Column(
+                                      child: Column(
                                         crossAxisAlignment:
-                                            CrossAxisAlignment.end,
+                                            CrossAxisAlignment.start,
                                         children: [
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  item.title,
+                                                  style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      fontSize: 13.5),
+                                                ),
+                                              ),
+                                              if (overdue)
+                                                Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                      horizontal: 7,
+                                                      vertical: 2),
+                                                  decoration: BoxDecoration(
+                                                    color: Colors.red.shade50,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            6),
+                                                  ),
+                                                  child: Text(
+                                                    s.t('overdue_badge'),
+                                                    style: TextStyle(
+                                                      fontSize: 10,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      color:
+                                                          Colors.red.shade700,
+                                                    ),
+                                                  ),
+                                                )
+                                              else if (dueSoon)
+                                                Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                      horizontal: 7,
+                                                      vertical: 2),
+                                                  decoration: BoxDecoration(
+                                                    color:
+                                                        Colors.orange.shade50,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            6),
+                                                  ),
+                                                  child: Text(
+                                                    s.t('due_soon_badge'),
+                                                    style: TextStyle(
+                                                      fontSize: 10,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      color: Colors
+                                                          .orange.shade800,
+                                                    ),
+                                                  ),
+                                                ),
+                                              const SizedBox(width: 8),
+                                              Text(
+                                                TemplateEngine.formatMoney(
+                                                    item.amount),
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.w800,
+                                                  fontSize: 14,
+                                                  color: statusColor,
+                                                  fontFeatures: const [
+                                                    FontFeature.tabularFigures()
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 4),
                                           Text(
-                                            '$prefix${TemplateEngine.formatMoney(row.amount)}',
+                                            '${item.category} · ${item.frequency.toUpperCase()} · ${s.t("next_due_date")}: ${df.format(item.nextDueDate)} · ${accNames[item.accountId] ?? item.paymentMode}',
                                             style: TextStyle(
-                                              fontWeight: FontWeight.w800,
-                                              fontSize: 13.5,
+                                                fontSize: 11.5,
+                                                color: Colors.grey.shade700),
+                                          ),
+                                          const SizedBox(height: 8),
+                                          Row(
+                                            children: [
+                                              FilledButton.icon(
+                                                style: FilledButton.styleFrom(
+                                                  backgroundColor:
+                                                      const Color(0xFF16A34A),
+                                                  visualDensity:
+                                                      VisualDensity.compact,
+                                                ),
+                                                onPressed: () async {
+                                                  await widget.service
+                                                      .payAndAdvanceRecurringExpense(
+                                                    expense: item,
+                                                  );
+                                                  if (context.mounted) {
+                                                    UiHelpers.showFeedback(
+                                                        context,
+                                                        s.t('voucher_saved'));
+                                                  }
+                                                },
+                                                icon: const Icon(
+                                                    Icons.check_circle_outline,
+                                                    size: 16),
+                                                label: Text(
+                                                  s.t('pay_now_voucher'),
+                                                  style: const TextStyle(
+                                                      fontSize: 11.5),
+                                                ),
+                                              ),
+                                              const Spacer(),
+                                              IconButton(
+                                                icon: const Icon(
+                                                    Icons.edit_outlined,
+                                                    size: 18),
+                                                onPressed: () =>
+                                                    _openRecurringSheet(
+                                                  accounts: accounts,
+                                                  existing: item,
+                                                ),
+                                              ),
+                                              IconButton(
+                                                icon: Icon(
+                                                  Icons.delete_outline,
+                                                  size: 18,
+                                                  color: Colors.red.shade600,
+                                                ),
+                                                onPressed: () async {
+                                                  final ok = await UiHelpers
+                                                      .confirmDialog(
+                                                    context,
+                                                    title: s.t('delete'),
+                                                    message: item.title,
+                                                    confirmLabel: s.t('delete'),
+                                                    cancelLabel: s.t('cancel'),
+                                                    isDestructive: true,
+                                                  );
+                                                  if (!ok) return;
+                                                  await widget.service
+                                                      .softDeleteRecurringExpense(
+                                                          item.id);
+                                                },
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ))
+                      : (unified.isEmpty
+                          ? Center(
+                              child: Text(
+                                s.t('no_vouchers_yet'),
+                                style: TextStyle(
+                                    color: Colors.grey.shade600, fontSize: 13),
+                              ),
+                            )
+                          : Center(
+                              child: ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 960),
+                                child: ListView.separated(
+                                  padding: const EdgeInsets.fromLTRB(
+                                      12, 10, 12, 24),
+                                  itemCount: unified.length,
+                                  separatorBuilder: (_, __) =>
+                                      const SizedBox(height: 6),
+                                  itemBuilder: (ctx, i) {
+                                    final row = unified[i];
+                                    final isExp = row.kind == 'expense';
+                                    final isContra = row.kind == 'contra';
+                                    final color = isExp
+                                        ? Colors.red.shade700
+                                        : (isContra
+                                            ? Colors.blue.shade700
+                                            : const Color(0xFF16A34A));
+                                    final prefix = isExp
+                                        ? '-'
+                                        : (isContra ? '↔ ' : '+');
+
+                                    return Container(
+                                      padding: const EdgeInsets.all(11),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius:
+                                            BorderRadius.circular(12),
+                                        border:
+                                            Border.all(color: Colors.black12),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Container(
+                                            width: 36,
+                                            height: 36,
+                                            decoration: BoxDecoration(
+                                              color:
+                                                  color.withValues(alpha: 0.1),
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                            ),
+                                            child: Icon(
+                                              isExp
+                                                  ? Icons.arrow_upward_rounded
+                                                  : (isContra
+                                                      ? Icons.swap_horiz_rounded
+                                                      : Icons
+                                                          .arrow_downward_rounded),
                                               color: color,
-                                              fontFeatures: const [
-                                                FontFeature.tabularFigures()
+                                              size: 18,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  row.title,
+                                                  style: const TextStyle(
+                                                    fontWeight: FontWeight.w700,
+                                                    fontSize: 13,
+                                                  ),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                                const SizedBox(height: 2),
+                                                Text(
+                                                  '${df.format(row.date)} · ${row.category}${row.meta.isNotEmpty ? " · ${row.meta}" : ""}',
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                    color: Colors.grey.shade700,
+                                                  ),
+                                                  maxLines: 2,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
                                               ],
                                             ),
                                           ),
-                                          if (row.entry != null)
-                                            Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                InkWell(
-                                                  onTap: () =>
-                                                      _openVoucherSheet(
-                                                    accounts: accounts,
-                                                    existing: row.entry,
-                                                  ),
-                                                  child: Padding(
-                                                    padding:
-                                                        const EdgeInsets.all(4),
-                                                    child: Icon(
-                                                        Icons.edit_outlined,
-                                                        size: 15,
-                                                        color: Colors
-                                                            .grey.shade700),
-                                                  ),
+                                          const SizedBox(width: 8),
+                                          Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.end,
+                                            children: [
+                                              Text(
+                                                '$prefix${TemplateEngine.formatMoney(row.amount)}',
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.w800,
+                                                  fontSize: 13.5,
+                                                  color: color,
+                                                  fontFeatures: const [
+                                                    FontFeature.tabularFigures()
+                                                  ],
                                                 ),
-                                                InkWell(
-                                                  onTap: () async {
-                                                    final ok = await UiHelpers
-                                                        .confirmDialog(
-                                                      context,
-                                                      title: s.t('delete'),
-                                                      message:
-                                                          'Remove "${row.title}" from ledger?',
-                                                      confirmLabel:
-                                                          s.t('delete'),
-                                                      cancelLabel:
-                                                          s.t('cancel'),
-                                                      isDestructive: true,
-                                                    );
-                                                    if (!ok) return;
-                                                    await widget.service
-                                                        .softDeleteLedgerEntry(
-                                                            row.entry!.id);
-                                                    if (context.mounted) {
-                                                      UiHelpers.showFeedback(
-                                                        context,
-                                                        s.t('voucher_deleted'),
-                                                      );
-                                                    }
-                                                  },
-                                                  child: Padding(
-                                                    padding:
-                                                        const EdgeInsets.all(4),
-                                                    child: Icon(
-                                                        Icons.delete_outline,
-                                                        size: 15,
-                                                        color: Colors
-                                                            .red.shade600),
-                                                  ),
+                                              ),
+                                              if (row.entry != null)
+                                                Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    InkWell(
+                                                      onTap: () =>
+                                                          _openVoucherSheet(
+                                                        accounts: accounts,
+                                                        existing: row.entry,
+                                                      ),
+                                                      child: Padding(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .all(4),
+                                                        child: Icon(
+                                                            Icons.edit_outlined,
+                                                            size: 15,
+                                                            color: Colors
+                                                                .grey.shade700),
+                                                      ),
+                                                    ),
+                                                    InkWell(
+                                                      onTap: () async {
+                                                        final ok =
+                                                            await UiHelpers
+                                                                .confirmDialog(
+                                                          context,
+                                                          title: s.t('delete'),
+                                                          message:
+                                                              'Remove "${row.title}" from ledger?',
+                                                          confirmLabel:
+                                                              s.t('delete'),
+                                                          cancelLabel:
+                                                              s.t('cancel'),
+                                                          isDestructive: true,
+                                                        );
+                                                        if (!ok) return;
+                                                        await widget.service
+                                                            .softDeleteLedgerEntry(
+                                                                row.entry!.id);
+                                                        if (context.mounted) {
+                                                          UiHelpers
+                                                              .showFeedback(
+                                                            context,
+                                                            s.t('voucher_deleted'),
+                                                          );
+                                                        }
+                                                      },
+                                                      child: Padding(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .all(4),
+                                                        child: Icon(
+                                                            Icons
+                                                                .delete_outline,
+                                                            size: 15,
+                                                            color: Colors
+                                                                .red.shade600),
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
-                                              ],
-                                            ),
+                                            ],
+                                          ),
                                         ],
                                       ),
-                                    ],
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            )),
                 ),
               ],
             );
@@ -882,6 +1601,8 @@ class _IncomeExpenseScreenState extends State<IncomeExpenseScreen> {
                 foregroundColor: Colors.white,
               ),
               body: bodyContent,
+            );
+              },
             );
           },
         );

@@ -209,6 +209,7 @@ class OrderModel {
   }
 
   bool get isRto => status == 'RTO';
+  bool get isCodOrder => paymentMode.trim().toLowerCase() == 'cod';
 
   bool get isReviewDue {
     if (reviewSent || isRto || dispatchedAt == null) return false;

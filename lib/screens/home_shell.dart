@@ -654,6 +654,7 @@ class _HomeShellState extends State<HomeShell> {
 
                                   final allPages = [
                                     DashboardScreen(
+                                      service: _service,
                                       profile: profile,
                                       orders: orders,
                                       s: s,

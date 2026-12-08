@@ -8,6 +8,8 @@ import '../models/template_model.dart';
 import '../services/accounting_service.dart';
 import '../services/app_strings.dart';
 import '../services/delivery_calculator.dart';
+import '../services/excel_export_service.dart';
+import '../services/file_export_bridge.dart';
 import '../services/firestore_service.dart';
 import '../services/inventory_service.dart';
 import '../services/pdf_document_service.dart';
@@ -1726,6 +1728,71 @@ class _OrdersScreenState extends State<OrdersScreen> {
                       ),
                     ],
                     const SizedBox(width: 6),
+                    PopupMenuButton<String>(
+                      tooltip: s.t('export_excel'),
+                      icon: const Icon(Icons.download_rounded, size: 20),
+                      onSelected: (choice) async {
+                        if (filteredOrders.isEmpty) {
+                          UiHelpers.showFeedback(
+                              context, s.t('no_orders_found'));
+                          return;
+                        }
+                        if (choice == 'xlsx') {
+                          final bytes =
+                              ExcelExportService.buildOrdersRegisterXlsx(
+                            filteredOrders,
+                          );
+                          await FileExportBridge.saveOrShareExport(
+                            context,
+                            bytes: bytes,
+                            filename:
+                                'orders_register_${DateTime.now().millisecondsSinceEpoch}.xlsx',
+                            mimeType: FileExportBridge.xlsxMime,
+                            title: '${s.t("nav_orders")} · ${s.t("export_excel")}',
+                            s: s,
+                          );
+                        } else if (choice == 'pdf') {
+                          final bytes =
+                              await PdfDocumentService.buildSalesRegisterPdf(
+                            orders: filteredOrders,
+                            profile: widget.profile,
+                          );
+                          if (!context.mounted) return;
+                          await FileExportBridge.presentPdfActions(
+                            context,
+                            bytes: bytes,
+                            filename:
+                                'sales_register_${DateTime.now().millisecondsSinceEpoch}.pdf',
+                            title: '${s.t("nav_orders")} · ${s.t("export_pdf")}',
+                            s: s,
+                          );
+                        }
+                      },
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          value: 'xlsx',
+                          child: Row(
+                            children: [
+                              const Icon(Icons.table_chart_outlined, size: 18),
+                              const SizedBox(width: 8),
+                              Text(s.t('export_excel')),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: 'pdf',
+                          child: Row(
+                            children: [
+                              const Icon(Icons.picture_as_pdf_outlined,
+                                  size: 18),
+                              const SizedBox(width: 8),
+                              Text(s.t('export_pdf')),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(width: 4),
                     IconButton.outlined(
                       tooltip: s.t('bin_title'),
                       onPressed: () {

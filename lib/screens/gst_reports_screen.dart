@@ -1,6 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:share_plus/share_plus.dart';
 import '../models/accounting_models.dart';
 import '../models/business_profile.dart';
 import '../models/enterprise_models.dart';
@@ -11,6 +9,8 @@ import '../models/purchase_models.dart';
 import '../models/staff_models.dart';
 import '../services/accounting_service.dart';
 import '../services/app_strings.dart';
+import '../services/excel_export_service.dart';
+import '../services/file_export_bridge.dart';
 import '../services/firestore_service.dart';
 import '../services/pdf_document_service.dart';
 import '../services/template_engine.dart';
@@ -100,9 +100,15 @@ class _GstReportsScreenState extends State<GstReportsScreen>
         balanceSheet: balanceSheet,
         periodLabel: periodLabel,
       );
+      if (!mounted) return;
       if (downloadDirect) {
-        await PdfDocumentService.downloadOrSharePdf(
-            bytes, 'orderdesk_accounting_gstr1.pdf');
+        await FileExportBridge.presentPdfActions(
+          context,
+          bytes: bytes,
+          filename: 'orderdesk_accounting_gstr1.pdf',
+          title: '${widget.s.t("gst_reports_title")} ($periodLabel)',
+          s: widget.s,
+        );
       } else {
         await PdfDocumentService.printOrPreviewA4(
             bytes, 'orderdesk_accounting_gstr1.pdf');
@@ -261,18 +267,45 @@ class _GstReportsScreenState extends State<GstReportsScreen>
                         ),
                       ),
                       IconButton.outlined(
-                        tooltip: s.t('export_csv'),
+                        tooltip: s.t('download_ca_workbook'),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () async {
+                          final bytes = ExcelExportService
+                              .buildCaMonthlyAuditWorkbookXlsx(
+                            profile: widget.profile,
+                            periodLabel: periodLabel,
+                            pnl: pnl,
+                            balanceSheet: balanceSheet,
+                            gstr1: gstr1,
+                            purchaseItc: itc,
+                            gstr3b: gstr3b,
+                          );
+                          if (!context.mounted) return;
+                          await FileExportBridge.saveOrShareExport(
+                            context,
+                            bytes: bytes,
+                            filename: 'orderdesk_ca_audit_workbook.xlsx',
+                            mimeType: FileExportBridge.xlsxMime,
+                            title: s.t('download_ca_workbook'),
+                            s: s,
+                          );
+                        },
+                        icon: Icon(Icons.table_view_rounded,
+                            size: 17, color: primary),
+                      ),
+                      IconButton.outlined(
+                        tooltip: s.t('download_csv'),
                         visualDensity: VisualDensity.compact,
                         onPressed: () async {
                           final csv = AccountingService.buildGstr1Csv(gstr1);
-                          await Clipboard.setData(ClipboardData(text: csv));
-                          if (context.mounted) {
-                            UiHelpers.showFeedback(
-                                context, 'GSTR-1 CSV copied');
-                          }
-                          await SharePlus.instance.share(
-                            ShareParams(
-                                text: csv, title: 'orderdesk_gstr1.csv'),
+                          if (!context.mounted) return;
+                          await FileExportBridge.saveOrShareTextFile(
+                            context,
+                            content: csv,
+                            filename: 'orderdesk_gstr1.csv',
+                            mimeType: FileExportBridge.csvMime,
+                            title: 'GSTR-1 CSV',
+                            s: s,
                           );
                         },
                         icon: const Icon(Icons.table_chart_outlined, size: 17),
@@ -285,14 +318,14 @@ class _GstReportsScreenState extends State<GstReportsScreen>
                             summary: gstr1,
                             profile: widget.profile,
                           );
-                          await Clipboard.setData(ClipboardData(text: jsonStr));
-                          if (context.mounted) {
-                            UiHelpers.showFeedback(
-                                context, s.t('gstr1_json_copied'));
-                          }
-                          await SharePlus.instance.share(
-                            ShareParams(
-                                text: jsonStr, title: 'orderdesk_gstr1.json'),
+                          if (!context.mounted) return;
+                          await FileExportBridge.saveOrShareTextFile(
+                            context,
+                            content: jsonStr,
+                            filename: 'orderdesk_gstr1.json',
+                            mimeType: FileExportBridge.jsonMime,
+                            title: s.t('export_gstr1_json'),
+                            s: s,
                           );
                         },
                         icon: const Icon(Icons.data_object_rounded, size: 17),
