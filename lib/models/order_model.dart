@@ -119,6 +119,10 @@ class OrderModel {
   final bool isPromotional;
   final bool stockDeducted;
   final List<OrderItem> stockDeductedItems;
+  final String pricingTier;
+  final String quotationId;
+  final double rtoLossCharge;
+  final bool codRemitted;
   final bool isDeleted;
   final DateTime createdAt;
   final DateTime? dispatchedAt;
@@ -131,6 +135,7 @@ class OrderModel {
     'Dispatched',
     'Delivered',
     'Review Sent',
+    'RTO',
   ];
 
   static bool isStockTriggerStatus(String status) {
@@ -184,6 +189,10 @@ class OrderModel {
     this.isPromotional = false,
     this.stockDeducted = false,
     this.stockDeductedItems = const [],
+    this.pricingTier = 'retail',
+    this.quotationId = '',
+    this.rtoLossCharge = 0,
+    this.codRemitted = false,
     this.isDeleted = false,
     required this.createdAt,
     this.dispatchedAt,
@@ -199,19 +208,21 @@ class OrderModel {
     return 'INV-$shortId';
   }
 
+  bool get isRto => status == 'RTO';
+
   bool get isReviewDue {
-    if (reviewSent || dispatchedAt == null) return false;
+    if (reviewSent || isRto || dispatchedAt == null) return false;
     return DateTime.now().difference(dispatchedAt!).inDays >= 4;
   }
 
-  bool get isPaid => !isPromotional && paymentStatus == 'Paid';
-  bool get isPartialPaid => !isPromotional && paymentStatus == 'Partial';
-  bool get isPaymentPending => !isPromotional && paymentStatus != 'Paid';
-  bool get isPaidOrBeyond => !isPromotional && paymentStatus == 'Paid';
-  bool get needsGstBill => !isPromotional;
+  bool get isPaid => !isPromotional && !isRto && paymentStatus == 'Paid';
+  bool get isPartialPaid => !isPromotional && !isRto && paymentStatus == 'Partial';
+  bool get isPaymentPending => !isPromotional && !isRto && paymentStatus != 'Paid';
+  bool get isPaidOrBeyond => !isPromotional && !isRto && paymentStatus == 'Paid';
+  bool get needsGstBill => !isPromotional && !isRto;
 
   double get effectivePaidAmount {
-    if (isPromotional) return 0.0;
+    if (isPromotional || isRto) return 0.0;
     if (paymentStatus == 'Paid') {
       return paidAmount > 0 ? paidAmount : totalAmount;
     }
@@ -221,7 +232,7 @@ class OrderModel {
     return 0.0;
   }
 
-  double get balanceDue => isPromotional
+  double get balanceDue => (isPromotional || isRto)
       ? 0.0
       : (totalAmount - effectivePaidAmount).clamp(0.0, totalAmount);
 
@@ -258,6 +269,10 @@ class OrderModel {
     bool? isPromotional,
     bool? stockDeducted,
     List<OrderItem>? stockDeductedItems,
+    String? pricingTier,
+    String? quotationId,
+    double? rtoLossCharge,
+    bool? codRemitted,
     bool? isDeleted,
     DateTime? createdAt,
     DateTime? dispatchedAt,
@@ -293,6 +308,10 @@ class OrderModel {
       isPromotional: isPromotional ?? this.isPromotional,
       stockDeducted: stockDeducted ?? this.stockDeducted,
       stockDeductedItems: stockDeductedItems ?? this.stockDeductedItems,
+      pricingTier: pricingTier ?? this.pricingTier,
+      quotationId: quotationId ?? this.quotationId,
+      rtoLossCharge: rtoLossCharge ?? this.rtoLossCharge,
+      codRemitted: codRemitted ?? this.codRemitted,
       isDeleted: isDeleted ?? this.isDeleted,
       createdAt: createdAt ?? this.createdAt,
       dispatchedAt: dispatchedAt ?? this.dispatchedAt,
@@ -415,6 +434,10 @@ class OrderModel {
       stockDeductedItems: (map['stockDeductedItems'] as List<dynamic>? ?? [])
           .map((e) => OrderItem.fromMap(Map<String, dynamic>.from(e as Map)))
           .toList(),
+      pricingTier: (map['pricingTier'] ?? 'retail') as String,
+      quotationId: (map['quotationId'] ?? '') as String,
+      rtoLossCharge: ((map['rtoLossCharge'] ?? 0) as num).toDouble(),
+      codRemitted: (map['codRemitted'] ?? false) as bool,
       isDeleted: (map['isDeleted'] ?? false) as bool,
       createdAt: parseDate(map['createdAt']),
       dispatchedAt:
@@ -454,6 +477,10 @@ class OrderModel {
         'stockDeducted': stockDeducted,
         'stockDeductedItems':
             stockDeductedItems.map((e) => e.toMap()).toList(),
+        'pricingTier': pricingTier,
+        'quotationId': quotationId,
+        'rtoLossCharge': rtoLossCharge,
+        'codRemitted': codRemitted,
         'isDeleted': isDeleted,
         'createdAt': Timestamp.fromDate(createdAt),
         'dispatchedAt':

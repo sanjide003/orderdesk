@@ -1113,6 +1113,13 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                                         isError: true);
                                     return;
                                   }
+                                  if (AccountingService.isDateLocked(
+                                      built.billDate, prof.lockedPeriodMonth)) {
+                                    UiHelpers.showFeedback(
+                                        ctx, s.t('period_locked_error'),
+                                        isError: true);
+                                    return;
+                                  }
                                   setModal(() => saving = true);
                                   try {
                                     final savedId =
@@ -1123,6 +1130,15 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                                       previousPurchase: existing,
                                       enabled:
                                           prof.autoUpdateRawStockFromPurchases,
+                                    );
+                                    await widget.service.logAudit(
+                                      action: existing == null
+                                          ? 'CREATE_PURCHASE'
+                                          : 'UPDATE_PURCHASE',
+                                      entityType: 'purchase',
+                                      entityId: savedId,
+                                      summary:
+                                          '${built.supplierName} (${built.billNumber}) · ₹${built.grandTotal.toStringAsFixed(0)}',
                                     );
                                     if (ctx.mounted) Navigator.pop(ctx);
                                     if (mounted) {
@@ -1288,18 +1304,33 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                                 final amt =
                                     double.tryParse(amtCtrl.text.trim()) ?? 0;
                                 if (amt <= 0) return;
+                                if (AccountingService.isDateLocked(payDate,
+                                    widget.profile.lockedPeriodMonth)) {
+                                  UiHelpers.showFeedback(
+                                      ctx, s.t('period_locked_error'),
+                                      isError: true);
+                                  return;
+                                }
                                 setModal(() => saving = true);
                                 try {
+                                  final paidVal = amt.clamp(0.0, due);
                                   await widget.service.recordPurchasePayment(
                                     purchase: purchase,
                                     payment: PurchasePayment(
                                       id: 'pay_${DateTime.now().millisecondsSinceEpoch}',
-                                      amount: amt.clamp(0.0, due),
+                                      amount: paidVal,
                                       date: payDate,
                                       accountId: accountId,
                                       paymentMode: mode,
                                       notes: notesCtrl.text.trim(),
                                     ),
+                                  );
+                                  await widget.service.logAudit(
+                                    action: 'PAY_PURCHASE_DUE',
+                                    entityType: 'purchase',
+                                    entityId: purchase.id,
+                                    summary:
+                                        '${purchase.supplierName} (${purchase.billNumber}) · Paid ₹${paidVal.toStringAsFixed(0)}',
                                   );
                                   if (ctx.mounted) Navigator.pop(ctx);
                                   if (mounted) {
@@ -1725,6 +1756,13 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                                 size: 17, color: Colors.red),
                             visualDensity: VisualDensity.compact,
                             onPressed: () async {
+                              if (AccountingService.isDateLocked(p.billDate,
+                                  widget.profile.lockedPeriodMonth)) {
+                                UiHelpers.showFeedback(
+                                    context, s.t('period_locked_error'),
+                                    isError: true);
+                                return;
+                              }
                               final ok = await UiHelpers.confirmDialog(
                                 context,
                                 title: s.t('delete'),
@@ -1738,6 +1776,13 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                                   p,
                                   autoStockEnabled: widget
                                       .profile.autoUpdateRawStockFromPurchases,
+                                );
+                                await widget.service.logAudit(
+                                  action: 'DELETE_PURCHASE',
+                                  entityType: 'purchase',
+                                  entityId: p.id,
+                                  summary:
+                                      'Deleted ${p.supplierName} (${p.billNumber})',
                                 );
                                 if (mounted) {
                                   UiHelpers.showFeedback(

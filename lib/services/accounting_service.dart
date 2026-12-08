@@ -1,6 +1,8 @@
 import 'dart:convert';
 import '../models/accounting_models.dart';
 import '../models/business_profile.dart';
+import '../models/customer_model.dart';
+import '../models/enterprise_models.dart';
 import '../models/manufacturing_models.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
@@ -16,6 +18,7 @@ class AccountBalanceSummary {
   final double expenses;
   final double purchasePayments;
   final double payrollOutflows;
+  final double noteRefundsNet; // positive = net cash inflow from debit note refunds minus credit note refunds
   final double contraIn;
   final double contraOut;
 
@@ -26,6 +29,7 @@ class AccountBalanceSummary {
     required this.expenses,
     this.purchasePayments = 0,
     this.payrollOutflows = 0,
+    this.noteRefundsNet = 0,
     required this.contraIn,
     required this.contraOut,
   });
@@ -37,6 +41,7 @@ class AccountBalanceSummary {
       expenses -
       purchasePayments -
       payrollOutflows +
+      noteRefundsNet +
       contraIn -
       contraOut;
 }
@@ -45,7 +50,7 @@ class PassbookRow {
   final DateTime date;
   final String title;
   final String subtitle;
-  final String sourceType; // 'order', 'income', 'expense', 'purchase', 'staff_advance_given', 'staff_advance_recovered', 'payroll_paid', 'contra_in', 'contra_out'
+  final String sourceType; // 'order', 'income', 'expense', 'purchase', 'staff_advance_given', 'staff_advance_recovered', 'payroll_paid', 'credit_note_refund', 'debit_note_refund', 'contra_in', 'contra_out'
   final double delta; // positive for inflow, negative for outflow
   final double runningBalance;
   final LedgerEntry? ledgerEntry;
@@ -53,6 +58,7 @@ class PassbookRow {
   final PurchaseModel? purchase;
   final StaffAdvanceModel? staffAdvance;
   final PayrollRunModel? payrollRun;
+  final CreditDebitNoteModel? creditDebitNote;
 
   const PassbookRow({
     required this.date,
@@ -66,17 +72,22 @@ class PassbookRow {
     this.purchase,
     this.staffAdvance,
     this.payrollRun,
+    this.creditDebitNote,
   });
 }
 
 class PnlSummary {
   final int billableOrdersCount;
   final int promoOrdersCount;
+  final int rtoOrdersCount;
   final double salesTaxable;
   final double salesGst;
   final double salesBilledTotal;
   final double salesCollected;
   final double salesPending;
+  final double creditNotesTaxable;
+  final double debitNotesTaxable;
+  final double rtoLogisticsLoss;
   final double otherIncome;
   final double purchasesTaxable;
   final double purchaseGstItc;
@@ -92,11 +103,15 @@ class PnlSummary {
   const PnlSummary({
     required this.billableOrdersCount,
     required this.promoOrdersCount,
+    this.rtoOrdersCount = 0,
     required this.salesTaxable,
     required this.salesGst,
     required this.salesBilledTotal,
     required this.salesCollected,
     required this.salesPending,
+    this.creditNotesTaxable = 0,
+    this.debitNotesTaxable = 0,
+    this.rtoLogisticsLoss = 0,
     required this.otherIncome,
     this.purchasesTaxable = 0,
     this.purchaseGstItc = 0,
@@ -110,13 +125,16 @@ class PnlSummary {
     required this.incomeByCategory,
   });
 
-  double get totalOperatingRevenue => salesTaxable + otherIncome;
+  double get netSalesTaxable => salesTaxable - creditNotesTaxable;
+  double get netPurchasesTaxable => purchasesTaxable - debitNotesTaxable;
+  double get totalOperatingRevenue => netSalesTaxable + otherIncome;
   double get estimatedNetProfit =>
       totalOperatingRevenue -
-      purchasesTaxable -
+      netPurchasesTaxable -
       totalExpenses -
       promoSampleCost -
-      staffPayrollExpense;
+      staffPayrollExpense -
+      rtoLogisticsLoss;
   double get cashSurplusCollected =>
       salesCollected + otherIncome - totalExpenses - staffPayrollExpense;
   double get totalInventoryValue => rawInventoryValue + finishedInventoryValue;
@@ -343,28 +361,190 @@ class Gstr1Summary {
   final List<Gstr1InvoiceRow> b2cInvoices;
   final List<Gstr1StateSummary> b2cByState;
   final List<Gstr1HsnSummary> hsnSummary;
+  final List<CreditDebitNoteModel> creditNotes;
   final int promoExcludedCount;
   final double totalTaxable;
   final double totalCgst;
   final double totalSgst;
   final double totalIgst;
   final double totalInvoiceValue;
+  final double creditNoteTaxable;
+  final double creditNoteCgst;
+  final double creditNoteSgst;
+  final double creditNoteIgst;
+  final double creditNoteTotal;
 
   const Gstr1Summary({
     required this.b2bInvoices,
     required this.b2cInvoices,
     required this.b2cByState,
     required this.hsnSummary,
+    this.creditNotes = const [],
     required this.promoExcludedCount,
     required this.totalTaxable,
     required this.totalCgst,
     required this.totalSgst,
     required this.totalIgst,
     required this.totalInvoiceValue,
+    this.creditNoteTaxable = 0,
+    this.creditNoteCgst = 0,
+    this.creditNoteSgst = 0,
+    this.creditNoteIgst = 0,
+    this.creditNoteTotal = 0,
   });
 
-  double get totalOutputTax => totalCgst + totalSgst + totalIgst;
+  double get creditNoteTotalTax => creditNoteCgst + creditNoteSgst + creditNoteIgst;
+  double get totalOutputTax =>
+      ((totalCgst + totalSgst + totalIgst - creditNoteTotalTax) * 100).roundToDouble() / 100.0;
+  double get netTaxableValue =>
+      ((totalTaxable - creditNoteTaxable) * 100).roundToDouble() / 100.0;
+  double get netInvoiceValue =>
+      ((totalInvoiceValue - creditNoteTotal) * 100).roundToDouble() / 100.0;
   int get totalBillableInvoices => b2bInvoices.length + b2cInvoices.length;
+}
+
+class CustomerCreditAgingRow {
+  final CustomerModel customer;
+  final int unpaidCount;
+  final double bucket0To30;
+  final double bucket31To60;
+  final double bucket61Plus;
+  final double creditNoteAdjusted;
+  final double totalDue;
+  final int maxOverdueDays;
+  final bool overLimit;
+
+  const CustomerCreditAgingRow({
+    required this.customer,
+    required this.unpaidCount,
+    required this.bucket0To30,
+    required this.bucket31To60,
+    required this.bucket61Plus,
+    this.creditNoteAdjusted = 0,
+    required this.totalDue,
+    required this.maxOverdueDays,
+    required this.overLimit,
+  });
+}
+
+class SupplierPayableAgingRow {
+  final SupplierModel supplier;
+  final int unpaidCount;
+  final double bucket0To30;
+  final double bucket31To60;
+  final double bucket61Plus;
+  final double debitNoteAdjusted;
+  final double totalDue;
+
+  const SupplierPayableAgingRow({
+    required this.supplier,
+    required this.unpaidCount,
+    required this.bucket0To30,
+    required this.bucket31To60,
+    required this.bucket61Plus,
+    this.debitNoteAdjusted = 0,
+    required this.totalDue,
+  });
+}
+
+class PartyStatementRow {
+  final DateTime date;
+  final String refNo;
+  final String description;
+  final double debit;
+  final double credit;
+  final double runningBalance;
+
+  const PartyStatementRow({
+    required this.date,
+    required this.refNo,
+    required this.description,
+    required this.debit,
+    required this.credit,
+    required this.runningBalance,
+  });
+}
+
+class SkuProfitabilityRow {
+  final String productId;
+  final String productName;
+  final String packLabel;
+  final int unitsSold;
+  final double grossSales;
+  final double totalCogs;
+  final double grossProfit;
+  final double marginPercent;
+
+  const SkuProfitabilityRow({
+    required this.productId,
+    required this.productName,
+    required this.packLabel,
+    required this.unitsSold,
+    required this.grossSales,
+    required this.totalCogs,
+    required this.grossProfit,
+    required this.marginPercent,
+  });
+}
+
+class PaymentChannelSplitRow {
+  final String mode;
+  final int orderCount;
+  final double collectedAmount;
+
+  const PaymentChannelSplitRow({
+    required this.mode,
+    required this.orderCount,
+    required this.collectedAmount,
+  });
+}
+
+class BatchExpiryAlert {
+  final ProductionBatchModel batch;
+  final int daysRemaining;
+  final bool isExpired;
+
+  const BatchExpiryAlert({
+    required this.batch,
+    required this.daysRemaining,
+    required this.isExpired,
+  });
+}
+
+class ReorderSuggestion {
+  final RawMaterialModel material;
+  final double avgDailyUsage;
+  final double daysOfCoverLeft;
+  final double suggestedReorderQty;
+
+  const ReorderSuggestion({
+    required this.material,
+    required this.avgDailyUsage,
+    required this.daysOfCoverLeft,
+    required this.suggestedReorderQty,
+  });
+}
+
+class YearEndClosingSummary {
+  final String fiscalLabel;
+  final double closingCashAndBank;
+  final double closingInventoryValue;
+  final double closingReceivables;
+  final double closingPayables;
+  final double netRevenue;
+  final double netProfit;
+  final double gstNetPosition;
+
+  const YearEndClosingSummary({
+    required this.fiscalLabel,
+    required this.closingCashAndBank,
+    required this.closingInventoryValue,
+    required this.closingReceivables,
+    required this.closingPayables,
+    required this.netRevenue,
+    required this.netProfit,
+    required this.gstNetPosition,
+  });
 }
 
 class AccountingService {
@@ -419,11 +599,16 @@ class AccountingService {
     bool linkPurchasePayments = true,
     List<StaffAdvanceModel> staffAdvances = const [],
     List<PayrollRunModel> payrollRuns = const [],
+    List<CreditDebitNoteModel> creditDebitNotes = const [],
   }) {
     final activeAccounts = accounts.where((a) => !a.isDeleted).toList();
     final activeEntries = entries.where((e) => !e.isDeleted).toList();
     final activeOrders = orders
-        .where((o) => !o.isDeleted && !o.isPromotional && o.effectivePaidAmount > 0)
+        .where((o) =>
+            !o.isDeleted &&
+            !o.isPromotional &&
+            !o.isRto &&
+            o.effectivePaidAmount > 0)
         .toList();
     final activePurchases =
         purchases.where((p) => !p.isDeleted && p.paidAmount > 0).toList();
@@ -465,6 +650,14 @@ class AccountingService {
       payrollSums[accId] = _round2((payrollSums[accId] ?? 0) + run.netPayable);
     }
 
+    final noteSums = <String, double>{};
+    for (final n in creditDebitNotes) {
+      if (n.isDeleted || !n.settledViaCash || n.totalAmount <= 0) continue;
+      final accId = n.accountId.isNotEmpty ? n.accountId : 'acc_bank';
+      final signedDelta = n.isCreditNote ? -n.totalAmount : n.totalAmount;
+      noteSums[accId] = _round2((noteSums[accId] ?? 0) + signedDelta);
+    }
+
     return activeAccounts.map((acc) {
       double income = 0;
       double expense = 0;
@@ -493,6 +686,7 @@ class AccountingService {
         expenses: expense,
         purchasePayments: purchaseSums[acc.id] ?? 0,
         payrollOutflows: payrollSums[acc.id] ?? 0,
+        noteRefundsNet: noteSums[acc.id] ?? 0,
         contraIn: contraIn,
         contraOut: contraOut,
       );
@@ -508,6 +702,7 @@ class AccountingService {
     bool linkPurchasePayments = true,
     List<StaffAdvanceModel> staffAdvances = const [],
     List<PayrollRunModel> payrollRuns = const [],
+    List<CreditDebitNoteModel> creditDebitNotes = const [],
   }) {
     final activeAccounts = allAccounts.where((a) => !a.isDeleted).toList();
     final accNames = {for (final a in activeAccounts) a.id: a.name};
@@ -523,10 +718,14 @@ class AccountingService {
       PurchaseModel? purchase,
       StaffAdvanceModel? staffAdvance,
       PayrollRunModel? payrollRun,
+      CreditDebitNoteModel? note,
     })>[];
 
     for (final o in orders) {
-      if (o.isDeleted || o.isPromotional || o.effectivePaidAmount <= 0) continue;
+      if (o.isDeleted ||
+          o.isPromotional ||
+          o.isRto ||
+          o.effectivePaidAmount <= 0) continue;
       final mappedId =
           resolveAccountIdForPaymentMode(o.paymentMode, activeAccounts);
       if (mappedId != account.id) continue;
@@ -543,6 +742,7 @@ class AccountingService {
         purchase: null,
         staffAdvance: null,
         payrollRun: null,
+        note: null,
       ));
     }
 
@@ -565,6 +765,7 @@ class AccountingService {
               purchase: p,
               staffAdvance: null,
               payrollRun: null,
+              note: null,
             ));
           }
         } else {
@@ -581,6 +782,7 @@ class AccountingService {
               purchase: p,
               staffAdvance: null,
               payrollRun: null,
+              note: null,
             ));
           }
         }
@@ -604,6 +806,7 @@ class AccountingService {
         purchase: null,
         staffAdvance: adv,
         payrollRun: null,
+        note: null,
       ));
     }
 
@@ -624,6 +827,28 @@ class AccountingService {
         purchase: null,
         staffAdvance: null,
         payrollRun: run,
+        note: null,
+      ));
+    }
+
+    for (final n in creditDebitNotes) {
+      if (n.isDeleted || !n.settledViaCash || n.totalAmount <= 0) continue;
+      final accId = n.accountId.isNotEmpty ? n.accountId : 'acc_bank';
+      if (accId != account.id) continue;
+      raw.add((
+        date: n.date,
+        title:
+            '${n.isCreditNote ? "Credit Note Refund" : "Debit Note Refund"}: ${n.partyName} (${n.noteNumber})',
+        subtitle: '${n.reason} · ${n.paymentMode}',
+        sourceType:
+            n.isCreditNote ? 'credit_note_refund' : 'debit_note_refund',
+        delta: n.isCreditNote ? -n.totalAmount : n.totalAmount,
+        entry: null,
+        order: null,
+        purchase: null,
+        staffAdvance: null,
+        payrollRun: null,
+        note: n,
       ));
     }
 
@@ -641,6 +866,7 @@ class AccountingService {
           purchase: null,
           staffAdvance: null,
           payrollRun: null,
+          note: null,
         ));
       } else if (e.isExpense && e.accountId == account.id) {
         raw.add((
@@ -654,6 +880,7 @@ class AccountingService {
           purchase: null,
           staffAdvance: null,
           payrollRun: null,
+          note: null,
         ));
       } else if (e.isContra) {
         if (e.accountId == account.id) {
@@ -669,6 +896,7 @@ class AccountingService {
             purchase: null,
             staffAdvance: null,
             payrollRun: null,
+            note: null,
           ));
         }
         if (e.toAccountId == account.id) {
@@ -684,6 +912,7 @@ class AccountingService {
             purchase: null,
             staffAdvance: null,
             payrollRun: null,
+            note: null,
           ));
         }
       }
@@ -707,6 +936,7 @@ class AccountingService {
         purchase: r.purchase,
         staffAdvance: r.staffAdvance,
         payrollRun: r.payrollRun,
+        creditDebitNote: r.note,
       ));
     }
 
@@ -722,21 +952,29 @@ class AccountingService {
     List<RawMaterialModel> rawMaterials = const [],
     List<StockMovementModel> stockMovements = const [],
     List<PayrollRunModel> payrollRuns = const [],
+    List<CreditDebitNoteModel> creditDebitNotes = const [],
     DateTime? start,
     DateTime? end,
   }) {
     int billableCount = 0;
     int promoCount = 0;
+    int rtoCount = 0;
     double salesTaxable = 0;
     double salesGst = 0;
     double salesBilledTotal = 0;
     double salesCollected = 0;
     double salesPending = 0;
+    double rtoLoss = 0;
 
     for (final o in orders) {
       if (o.isDeleted || !isWithinRange(o.createdAt, start, end)) continue;
       if (o.isPromotional) {
         promoCount++;
+        continue;
+      }
+      if (o.isRto) {
+        rtoCount++;
+        rtoLoss = _round2(rtoLoss + o.rtoLossCharge);
         continue;
       }
       billableCount++;
@@ -748,6 +986,17 @@ class AccountingService {
       salesBilledTotal = _round2(salesBilledTotal + o.totalAmount);
       salesCollected = _round2(salesCollected + o.effectivePaidAmount);
       salesPending = _round2(salesPending + o.balanceDue);
+    }
+
+    double creditNotesTaxable = 0;
+    double debitNotesTaxable = 0;
+    for (final n in creditDebitNotes) {
+      if (n.isDeleted || !isWithinRange(n.date, start, end)) continue;
+      if (n.isCreditNote) {
+        creditNotesTaxable = _round2(creditNotesTaxable + n.subtotalTaxable);
+      } else if (n.isDebitNote) {
+        debitNotesTaxable = _round2(debitNotesTaxable + n.subtotalTaxable);
+      }
     }
 
     double otherIncome = 0;
@@ -800,11 +1049,15 @@ class AccountingService {
     return PnlSummary(
       billableOrdersCount: billableCount,
       promoOrdersCount: promoCount,
+      rtoOrdersCount: rtoCount,
       salesTaxable: salesTaxable,
       salesGst: salesGst,
       salesBilledTotal: salesBilledTotal,
       salesCollected: salesCollected,
       salesPending: salesPending,
+      creditNotesTaxable: creditNotesTaxable,
+      debitNotesTaxable: debitNotesTaxable,
+      rtoLogisticsLoss: rtoLoss,
       otherIncome: otherIncome,
       purchasesTaxable: purchasesTaxable,
       purchaseGstItc: purchaseGstItc,
@@ -873,6 +1126,7 @@ class AccountingService {
     required List<StaffAdvanceModel> staffAdvances,
     required List<PayrollRunModel> payrollRuns,
     required BusinessProfile profile,
+    List<CreditDebitNoteModel> creditDebitNotes = const [],
     Gstr3bSummary? gstr3b,
   }) {
     final accSummaries = buildAccountSummaries(
@@ -883,17 +1137,23 @@ class AccountingService {
       linkPurchasePayments: profile.autoLinkPurchaseToCashBank,
       staffAdvances: staffAdvances,
       payrollRuns: payrollRuns,
+      creditDebitNotes: creditDebitNotes,
     );
     final cashBankTotal = accSummaries.fold<double>(
         0, (sum, a) => _round2(sum + a.currentBalance));
 
     double receivables = 0;
     for (final o in orders) {
-      if (o.isDeleted || o.isPromotional) continue;
+      if (o.isDeleted || o.isPromotional || o.isRto) continue;
       if (o.balanceDue > 0) {
         receivables = _round2(receivables + o.balanceDue);
       }
     }
+    for (final n in creditDebitNotes) {
+      if (n.isDeleted || !n.isCreditNote || n.settledViaCash) continue;
+      receivables = _round2(receivables - n.totalAmount);
+    }
+    if (receivables < 0) receivables = 0;
 
     final inv = InventoryService.buildInventorySummary(
       rawMaterials: rawMaterials,
@@ -913,6 +1173,7 @@ class AccountingService {
     final supSummaries = buildSupplierSummaries(
       suppliers: suppliers,
       purchases: purchases,
+      creditDebitNotes: creditDebitNotes,
     );
     double payables = supSummaries.fold<double>(
         0, (sum, s) => s.balanceDue > 0 ? _round2(sum + s.balanceDue) : sum);
@@ -947,6 +1208,7 @@ class AccountingService {
             orders: orders,
             products: products,
             profile: profile,
+            creditDebitNotes: creditDebitNotes,
           ),
           pnl: buildPnlSummary(
             orders: orders,
@@ -956,8 +1218,10 @@ class AccountingService {
             rawMaterials: rawMaterials,
             stockMovements: stockMovements,
             payrollRuns: payrollRuns,
+            creditDebitNotes: creditDebitNotes,
           ),
           itc: buildPurchaseItcSummary(purchases: purchases),
+          creditDebitNotes: creditDebitNotes,
           includePurchaseItc: profile.autoIncludePurchaseItcInGstr3b,
           isRegularGst: profile.gstRegime != 'composition',
         );
@@ -978,29 +1242,36 @@ class AccountingService {
   static List<SupplierPayableSummary> buildSupplierSummaries({
     required List<SupplierModel> suppliers,
     required List<PurchaseModel> purchases,
+    List<CreditDebitNoteModel> creditDebitNotes = const [],
   }) {
     final activeSuppliers = suppliers.where((s) => !s.isDeleted).toList();
     final activePurchases = purchases.where((p) => !p.isDeleted).toList();
+    final activeDebitNotes = creditDebitNotes
+        .where((n) => !n.isDeleted && n.isDebitNote && !n.settledViaCash)
+        .toList();
 
     return activeSuppliers.map((sup) {
+      final supNameLower = sup.name.trim().toLowerCase();
       final matched = activePurchases
           .where((p) =>
               (p.supplierId.isNotEmpty && p.supplierId == sup.id) ||
               (p.supplierId.isEmpty &&
-                  p.supplierName.trim().toLowerCase() ==
-                      sup.name.trim().toLowerCase()))
+                  p.supplierName.trim().toLowerCase() == supNameLower))
           .toList();
       final billed = matched.fold<double>(
           0, (sum, p) => _round2(sum + p.grandTotal));
       final paid = matched.fold<double>(
           0, (sum, p) => _round2(sum + p.paidAmount));
-      final balance = _round2(sup.openingPayable + billed - paid);
+      final debitNotes = activeDebitNotes
+          .where((n) => n.partyName.trim().toLowerCase() == supNameLower)
+          .fold<double>(0, (sum, n) => _round2(sum + n.totalAmount));
+      final balance = _round2(sup.openingPayable + billed - paid - debitNotes);
       return SupplierPayableSummary(
         supplier: sup,
         billCount: matched.length,
         totalBilled: billed,
         totalPaid: paid,
-        balanceDue: balance,
+        balanceDue: balance > 0 ? balance : 0.0,
       );
     }).toList()
       ..sort((a, b) => b.balanceDue.compareTo(a.balanceDue));
@@ -1057,26 +1328,50 @@ class AccountingService {
     required Gstr1Summary gstr1,
     required PnlSummary pnl,
     required PurchaseItcSummary itc,
+    List<CreditDebitNoteModel> creditDebitNotes = const [],
+    DateTime? start,
+    DateTime? end,
     bool includePurchaseItc = true,
     bool isRegularGst = true,
   }) {
-    final pCgst = (isRegularGst && includePurchaseItc) ? itc.cgstItc : 0.0;
-    final pSgst = (isRegularGst && includePurchaseItc) ? itc.sgstItc : 0.0;
-    final pIgst = (isRegularGst && includePurchaseItc) ? itc.igstItc : 0.0;
-    final pTotal = (isRegularGst && includePurchaseItc) ? itc.totalItc : 0.0;
+    double debitNoteItcCgst = 0;
+    double debitNoteItcSgst = 0;
+    double debitNoteItcIgst = 0;
+    double debitNoteItcTotal = 0;
+    for (final n in creditDebitNotes) {
+      if (n.isDeleted || !n.isDebitNote) continue;
+      if (!isWithinRange(n.date, start, end)) continue;
+      debitNoteItcCgst = _round2(debitNoteItcCgst + n.cgstTotal);
+      debitNoteItcSgst = _round2(debitNoteItcSgst + n.sgstTotal);
+      debitNoteItcIgst = _round2(debitNoteItcIgst + n.igstTotal);
+      debitNoteItcTotal = _round2(debitNoteItcTotal + n.totalTax);
+    }
+
+    final pCgst = (isRegularGst && includePurchaseItc)
+        ? (itc.cgstItc - debitNoteItcCgst).clamp(0.0, double.infinity)
+        : 0.0;
+    final pSgst = (isRegularGst && includePurchaseItc)
+        ? (itc.sgstItc - debitNoteItcSgst).clamp(0.0, double.infinity)
+        : 0.0;
+    final pIgst = (isRegularGst && includePurchaseItc)
+        ? (itc.igstItc - debitNoteItcIgst).clamp(0.0, double.infinity)
+        : 0.0;
+    final pTotal = (isRegularGst && includePurchaseItc)
+        ? _round2((itc.totalItc - debitNoteItcTotal).clamp(0.0, double.infinity))
+        : 0.0;
     final expInput = isRegularGst ? pnl.expenseGstInput : 0.0;
     final totalItc = _round2(pTotal + expInput);
     final rawNet = _round2(gstr1.totalOutputTax - totalItc);
 
     return Gstr3bSummary(
       isRegularGst: isRegularGst,
-      outputCgst: gstr1.totalCgst,
-      outputSgst: gstr1.totalSgst,
-      outputIgst: gstr1.totalIgst,
+      outputCgst: _round2(gstr1.totalCgst - gstr1.creditNoteCgst),
+      outputSgst: _round2(gstr1.totalSgst - gstr1.creditNoteSgst),
+      outputIgst: _round2(gstr1.totalIgst - gstr1.creditNoteIgst),
       outputTotal: gstr1.totalOutputTax,
-      purchaseItcCgst: pCgst,
-      purchaseItcSgst: pSgst,
-      purchaseItcIgst: pIgst,
+      purchaseItcCgst: _round2(pCgst),
+      purchaseItcSgst: _round2(pSgst),
+      purchaseItcIgst: _round2(pIgst),
       purchaseItcTotal: pTotal,
       expenseGstInput: expInput,
       totalEligibleItc: totalItc,
@@ -1089,6 +1384,7 @@ class AccountingService {
     required List<OrderModel> orders,
     required List<ProductModel> products,
     required BusinessProfile profile,
+    List<CreditDebitNoteModel> creditDebitNotes = const [],
     DateTime? start,
     DateTime? end,
   }) {
@@ -1111,7 +1407,7 @@ class AccountingService {
 
     for (final o in orders) {
       if (o.isDeleted || !isWithinRange(o.createdAt, start, end)) continue;
-      if (o.isPromotional) {
+      if (o.isPromotional || o.isRto) {
         promoExcluded++;
         continue;
       }
@@ -1236,6 +1532,24 @@ class AccountingService {
       totalInvVal = _round2(totalInvVal + o.totalAmount);
     }
 
+    final activeCreditNotes = <CreditDebitNoteModel>[];
+    double cnTaxable = 0;
+    double cnCgst = 0;
+    double cnSgst = 0;
+    double cnIgst = 0;
+    double cnTotal = 0;
+    for (final n in creditDebitNotes) {
+      if (n.isDeleted || !n.isCreditNote || !isWithinRange(n.date, start, end)) {
+        continue;
+      }
+      activeCreditNotes.add(n);
+      cnTaxable = _round2(cnTaxable + n.subtotalTaxable);
+      cnCgst = _round2(cnCgst + n.cgstTotal);
+      cnSgst = _round2(cnSgst + n.sgstTotal);
+      cnIgst = _round2(cnIgst + n.igstTotal);
+      cnTotal = _round2(cnTotal + n.totalAmount);
+    }
+
     final statesList = stateBuckets.values.toList()
       ..sort((a, b) => b.invoiceTotal.compareTo(a.invoiceTotal));
     final hsnList = hsnBuckets.values.toList()
@@ -1246,12 +1560,18 @@ class AccountingService {
       b2cInvoices: b2c,
       b2cByState: statesList,
       hsnSummary: hsnList,
+      creditNotes: activeCreditNotes,
       promoExcludedCount: promoExcluded,
       totalTaxable: totalTaxable,
       totalCgst: totalCgst,
       totalSgst: totalSgst,
       totalIgst: totalIgst,
       totalInvoiceValue: totalInvVal,
+      creditNoteTaxable: cnTaxable,
+      creditNoteCgst: cnCgst,
+      creditNoteSgst: cnSgst,
+      creditNoteIgst: cnIgst,
+      creditNoteTotal: cnTotal,
     );
   }
 
@@ -1433,24 +1753,648 @@ class AccountingService {
       });
     }
 
+    final cdnrByGstin = <String, List<Map<String, dynamic>>>{};
+    for (final cn in summary.creditNotes) {
+      final ctin = cn.partyGstin.trim().toUpperCase();
+      if (ctin.isEmpty) continue;
+      final d = cn.date;
+      final ntDt =
+          '${d.day.toString().padLeft(2, '0')}-${d.month.toString().padLeft(2, '0')}-${d.year}';
+      final posCode = PincodeService.stateCodeForState(cn.placeOfSupply) ??
+          (profile.businessStateCode.isNotEmpty
+              ? profile.businessStateCode
+              : '32');
+      final rate = cn.subtotalTaxable > 0
+          ? _round2((cn.totalTax / cn.subtotalTaxable) * 100)
+          : 0.0;
+      cdnrByGstin.putIfAbsent(ctin, () => []).add({
+        'nt_num': cn.noteNumber,
+        'nt_dt': ntDt,
+        'ntty': 'C',
+        'val': _round2(cn.totalAmount),
+        'pos': posCode,
+        'rchrg': 'N',
+        'inv_typ': 'R',
+        'itms': [
+          {
+            'num': 1,
+            'itm_det': {
+              'rt': rate,
+              'txval': _round2(cn.subtotalTaxable),
+              'iamt': _round2(cn.igstTotal),
+              'camt': _round2(cn.cgstTotal),
+              'samt': _round2(cn.sgstTotal),
+              'csamt': 0.0,
+            }
+          }
+        ],
+      });
+    }
+
     final payload = {
       'gstin': profile.gstin.trim().toUpperCase(),
       'legal_name': profile.legalName.trim().isNotEmpty
           ? profile.legalName.trim()
           : profile.brandName,
       'fp': resolvedFp,
-      'gt': _round2(summary.totalInvoiceValue),
-      'cur_gt': _round2(summary.totalInvoiceValue),
+      'gt': _round2(summary.netInvoiceValue),
+      'cur_gt': _round2(summary.netInvoiceValue),
       'b2b': b2bByGstin.entries
           .map((e) => {'ctin': e.key, 'inv': e.value})
           .toList(),
       'b2cs': b2csRows,
+      if (cdnrByGstin.isNotEmpty)
+        'cdnr': cdnrByGstin.entries
+            .map((e) => {'ctin': e.key, 'nt': e.value})
+            .toList(),
       'hsn': {'data': hsnData},
       'doc_issue': {
         'total_invoices': summary.totalBillableInvoices,
+        'credit_notes': summary.creditNotes.length,
         'promo_excluded': summary.promoExcludedCount,
       },
     };
     return const JsonEncoder.withIndent('  ').convert(payload);
+  }
+
+  // -------------------- Phase 7, 8 & 9 Enterprise Analytics & Controls --------------------
+
+  static bool isDateLocked(DateTime date, String lockedMonth) {
+    final clean = lockedMonth.trim();
+    if (clean.isEmpty) return false;
+    final parts = clean.split('-');
+    if (parts.length != 2) return false;
+    final lockYear = int.tryParse(parts[0]);
+    final lockMon = int.tryParse(parts[1]);
+    if (lockYear == null || lockMon == null || lockMon < 1 || lockMon > 12) {
+      return false;
+    }
+    return date.year < lockYear ||
+        (date.year == lockYear && date.month <= lockMon);
+  }
+
+  static bool isValidGstin(String gstin) {
+    final cleaned = gstin.trim().toUpperCase();
+    if (cleaned.isEmpty) return false;
+    final reg = RegExp(
+        r'^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$');
+    return reg.hasMatch(cleaned);
+  }
+
+  static List<CustomerCreditAgingRow> buildCustomerReceivablesAging({
+    required List<CustomerModel> customers,
+    required List<OrderModel> orders,
+    List<CreditDebitNoteModel> creditNotes = const [],
+    DateTime? asOfDate,
+  }) {
+    final now = asOfDate ?? DateTime.now();
+    final activeCustomers = customers.where((c) => !c.isDeleted).toList();
+    final activeCreditNotes = creditNotes
+        .where((n) => !n.isDeleted && n.isCreditNote && !n.settledViaCash)
+        .toList();
+
+    final rows = <CustomerCreditAgingRow>[];
+    for (final c in activeCustomers) {
+      final normName = c.name.trim().toLowerCase();
+      final normPhone = c.phone.replaceAll(RegExp(r'[^0-9]'), '');
+      final dueOrders = orders.where((o) {
+        if (o.isDeleted || o.isPromotional || o.isRto || o.balanceDue <= 0) {
+          return false;
+        }
+        final oPhone = o.phone.replaceAll(RegExp(r'[^0-9]'), '');
+        if (normPhone.length >= 10 &&
+            oPhone.length >= 10 &&
+            oPhone.endsWith(normPhone.substring(normPhone.length - 10))) {
+          return true;
+        }
+        return o.customerName.trim().toLowerCase() == normName;
+      }).toList();
+
+      double b0 = 0;
+      double b31 = 0;
+      double b61 = 0;
+      int maxDays = 0;
+      for (final o in dueOrders) {
+        final days = now.difference(o.createdAt).inDays;
+        if (days > maxDays) maxDays = days;
+        if (days <= 30) {
+          b0 = _round2(b0 + o.balanceDue);
+        } else if (days <= 60) {
+          b31 = _round2(b31 + o.balanceDue);
+        } else {
+          b61 = _round2(b61 + o.balanceDue);
+        }
+      }
+
+      double cnAdj = 0;
+      for (final n in activeCreditNotes) {
+        if (n.partyName.trim().toLowerCase() == normName) {
+          cnAdj = _round2(cnAdj + n.totalAmount);
+        }
+      }
+
+      final rawDue = _round2(b0 + b31 + b61);
+      final netDue = (rawDue - cnAdj) > 0 ? _round2(rawDue - cnAdj) : 0.0;
+      final overLimit = c.creditLimit > 0 && netDue > c.creditLimit;
+
+      rows.add(CustomerCreditAgingRow(
+        customer: c,
+        unpaidCount: dueOrders.length,
+        bucket0To30: b0,
+        bucket31To60: b31,
+        bucket61Plus: b61,
+        creditNoteAdjusted: cnAdj,
+        totalDue: netDue,
+        maxOverdueDays: maxDays,
+        overLimit: overLimit,
+      ));
+    }
+
+    rows.sort((a, b) => b.totalDue.compareTo(a.totalDue));
+    return rows;
+  }
+
+  static List<SupplierPayableAgingRow> buildSupplierPayablesAging({
+    required List<SupplierModel> suppliers,
+    required List<PurchaseModel> purchases,
+    List<CreditDebitNoteModel> debitNotes = const [],
+    DateTime? asOfDate,
+  }) {
+    final now = asOfDate ?? DateTime.now();
+    final activeSups = suppliers.where((s) => !s.isDeleted).toList();
+    final activeDebit = debitNotes
+        .where((n) => !n.isDeleted && n.isDebitNote && !n.settledViaCash)
+        .toList();
+
+    final rows = <SupplierPayableAgingRow>[];
+    for (final s in activeSups) {
+      final normName = s.name.trim().toLowerCase();
+      final matchedBills = purchases
+          .where((p) =>
+              !p.isDeleted &&
+              p.balanceDue > 0 &&
+              ((p.supplierId.isNotEmpty && p.supplierId == s.id) ||
+                  (p.supplierId.isEmpty &&
+                      p.supplierName.trim().toLowerCase() == normName)))
+          .toList();
+
+      double b0 = 0;
+      double b31 = 0;
+      double b61 = 0;
+      for (final p in matchedBills) {
+        final days = now.difference(p.billDate).inDays;
+        if (days <= 30) {
+          b0 = _round2(b0 + p.balanceDue);
+        } else if (days <= 60) {
+          b31 = _round2(b31 + p.balanceDue);
+        } else {
+          b61 = _round2(b61 + p.balanceDue);
+        }
+      }
+      if (s.openingPayable > 0) {
+        b61 = _round2(b61 + s.openingPayable);
+      }
+
+      double dnAdj = 0;
+      for (final n in activeDebit) {
+        if (n.partyName.trim().toLowerCase() == normName) {
+          dnAdj = _round2(dnAdj + n.totalAmount);
+        }
+      }
+
+      final rawDue = _round2(b0 + b31 + b61);
+      final netDue = (rawDue - dnAdj) > 0 ? _round2(rawDue - dnAdj) : 0.0;
+
+      rows.add(SupplierPayableAgingRow(
+        supplier: s,
+        unpaidCount: matchedBills.length,
+        bucket0To30: b0,
+        bucket31To60: b31,
+        bucket61Plus: b61,
+        debitNoteAdjusted: dnAdj,
+        totalDue: netDue,
+      ));
+    }
+
+    rows.sort((a, b) => b.totalDue.compareTo(a.totalDue));
+    return rows;
+  }
+
+  static List<PartyStatementRow> buildCustomerStatementMovements({
+    required CustomerModel customer,
+    required List<OrderModel> orders,
+    List<CreditDebitNoteModel> creditNotes = const [],
+  }) {
+    final normName = customer.name.trim().toLowerCase();
+    final normPhone = customer.phone.replaceAll(RegExp(r'[^0-9]'), '');
+
+    bool matchesCustomer(String name, String phone) {
+      final p = phone.replaceAll(RegExp(r'[^0-9]'), '');
+      if (normPhone.length >= 10 &&
+          p.length >= 10 &&
+          p.endsWith(normPhone.substring(normPhone.length - 10))) {
+        return true;
+      }
+      return name.trim().toLowerCase() == normName;
+    }
+
+    final events = <({
+      DateTime date,
+      String refNo,
+      String desc,
+      double debit,
+      double credit,
+    })>[];
+
+    for (final o in orders) {
+      if (o.isDeleted || o.isPromotional || o.isRto) continue;
+      if (!matchesCustomer(o.customerName, o.phone)) continue;
+      events.add((
+        date: o.createdAt,
+        refNo: o.displayInvoiceNumber,
+        desc: 'Sales Invoice (${o.status})',
+        debit: o.totalAmount,
+        credit: 0,
+      ));
+      if (o.effectivePaidAmount > 0) {
+        events.add((
+          date: o.paidAt ?? o.createdAt,
+          refNo: o.displayInvoiceNumber,
+          desc: 'Payment Received (${o.paymentMode.isEmpty ? o.paymentStatus : o.paymentMode})',
+          debit: 0,
+          credit: o.effectivePaidAmount,
+        ));
+      }
+    }
+
+    for (final n in creditNotes) {
+      if (n.isDeleted || !n.isCreditNote) continue;
+      if (n.partyName.trim().toLowerCase() != normName) continue;
+      events.add((
+        date: n.date,
+        refNo: n.noteNumber,
+        desc: 'Credit Note (${n.reason})',
+        debit: 0,
+        credit: n.totalAmount,
+      ));
+    }
+
+    events.sort((a, b) => a.date.compareTo(b.date));
+    double running = 0;
+    return events.map((e) {
+      running = _round2(running + e.debit - e.credit);
+      return PartyStatementRow(
+        date: e.date,
+        refNo: e.refNo,
+        description: e.desc,
+        debit: e.debit,
+        credit: e.credit,
+        runningBalance: running,
+      );
+    }).toList();
+  }
+
+  static List<PartyStatementRow> buildSupplierStatementMovements({
+    required SupplierModel supplier,
+    required List<PurchaseModel> purchases,
+    List<CreditDebitNoteModel> debitNotes = const [],
+  }) {
+    final normName = supplier.name.trim().toLowerCase();
+    final events = <({
+      DateTime date,
+      String refNo,
+      String desc,
+      double debit,
+      double credit,
+    })>[];
+
+    if (supplier.openingPayable > 0) {
+      events.add((
+        date: supplier.createdAt,
+        refNo: 'OPENING',
+        desc: 'Opening Payable Balance',
+        debit: 0,
+        credit: supplier.openingPayable,
+      ));
+    }
+
+    for (final p in purchases) {
+      if (p.isDeleted) continue;
+      final match = (p.supplierId.isNotEmpty && p.supplierId == supplier.id) ||
+          (p.supplierId.isEmpty &&
+              p.supplierName.trim().toLowerCase() == normName);
+      if (!match) continue;
+      events.add((
+        date: p.billDate,
+        refNo: p.billNumber,
+        desc: 'Purchase Bill',
+        debit: 0,
+        credit: p.grandTotal,
+      ));
+      if (p.payments.isNotEmpty) {
+        for (final pay in p.payments) {
+          events.add((
+            date: pay.date,
+            refNo: p.billNumber,
+            desc: 'Paid (${pay.paymentMode})',
+            debit: pay.amount,
+            credit: 0,
+          ));
+        }
+      } else if (p.paidAmount > 0) {
+        events.add((
+          date: p.billDate,
+          refNo: p.billNumber,
+          desc: 'Paid (${p.paymentMode})',
+          debit: p.paidAmount,
+          credit: 0,
+        ));
+      }
+    }
+
+    for (final n in debitNotes) {
+      if (n.isDeleted || !n.isDebitNote) continue;
+      if (n.partyName.trim().toLowerCase() != normName) continue;
+      events.add((
+        date: n.date,
+        refNo: n.noteNumber,
+        desc: 'Debit Note (${n.reason})',
+        debit: n.totalAmount,
+        credit: 0,
+      ));
+    }
+
+    events.sort((a, b) => a.date.compareTo(b.date));
+    double running = 0;
+    return events.map((e) {
+      running = _round2(running + e.credit - e.debit);
+      return PartyStatementRow(
+        date: e.date,
+        refNo: e.refNo,
+        description: e.desc,
+        debit: e.debit,
+        credit: e.credit,
+        runningBalance: running,
+      );
+    }).toList();
+  }
+
+  static List<SkuProfitabilityRow> buildSkuProfitability({
+    required List<OrderModel> orders,
+    required List<ProductModel> products,
+    DateTime? start,
+    DateTime? end,
+  }) {
+    final cogsLookup = <String, double>{};
+    for (final p in products) {
+      for (final pk in p.packs) {
+        cogsLookup['${p.id}__${pk.label.trim().toLowerCase()}'] = pk.unitCogs;
+      }
+    }
+
+    final acc = <String, ({
+      String productId,
+      String productName,
+      String packLabel,
+      int qty,
+      double sales,
+      double cogs,
+    })>{};
+
+    for (final o in orders) {
+      if (o.isDeleted || o.isPromotional || o.isRto) continue;
+      if (!isWithinRange(o.createdAt, start, end)) continue;
+      final discFactor = o.subtotal > 0
+          ? ((o.subtotal - o.discountAmount).clamp(0.0, o.subtotal) /
+              o.subtotal)
+          : 1.0;
+
+      for (final item in o.items) {
+        final key = '${item.productId}__${item.packLabel.trim().toLowerCase()}';
+        final unitCogs = cogsLookup[key] ?? 0.0;
+        final itemSales = _round2(item.lineSubtotal * discFactor);
+        final itemCogs = _round2(item.quantity * unitCogs);
+        final prev = acc[key];
+        acc[key] = (
+          productId: item.productId,
+          productName: item.productName,
+          packLabel: item.packLabel,
+          qty: (prev?.qty ?? 0) + item.quantity,
+          sales: _round2((prev?.sales ?? 0) + itemSales),
+          cogs: _round2((prev?.cogs ?? 0) + itemCogs),
+        );
+      }
+    }
+
+    final rows = acc.values.map((e) {
+      final profit = _round2(e.sales - e.cogs);
+      final margin = e.sales > 0 ? _round2((profit / e.sales) * 100) : 0.0;
+      return SkuProfitabilityRow(
+        productId: e.productId,
+        productName: e.productName,
+        packLabel: e.packLabel,
+        unitsSold: e.qty,
+        grossSales: e.sales,
+        totalCogs: e.cogs,
+        grossProfit: profit,
+        marginPercent: margin,
+      );
+    }).toList();
+
+    rows.sort((a, b) => b.grossProfit.compareTo(a.grossProfit));
+    return rows;
+  }
+
+  static List<PaymentChannelSplitRow> buildPaymentModeSplit({
+    required List<OrderModel> orders,
+    DateTime? start,
+    DateTime? end,
+  }) {
+    final counts = <String, int>{};
+    final totals = <String, double>{};
+    for (final o in orders) {
+      if (o.isDeleted || o.isPromotional || o.isRto) continue;
+      if (!isWithinRange(o.createdAt, start, end)) continue;
+      if (o.effectivePaidAmount <= 0) continue;
+      final mode =
+          o.paymentMode.trim().isEmpty ? 'Unspecified' : o.paymentMode.trim();
+      counts[mode] = (counts[mode] ?? 0) + 1;
+      totals[mode] = _round2((totals[mode] ?? 0) + o.effectivePaidAmount);
+    }
+    final list = totals.entries
+        .map((e) => PaymentChannelSplitRow(
+              mode: e.key,
+              orderCount: counts[e.key] ?? 0,
+              collectedAmount: e.value,
+            ))
+        .toList();
+    list.sort((a, b) => b.collectedAmount.compareTo(a.collectedAmount));
+    return list;
+  }
+
+  static ({
+    List<BatchExpiryAlert> expiryAlerts,
+    List<ReorderSuggestion> reorderSuggestions,
+  }) buildExpiryAndReorderAlerts({
+    required List<ProductionBatchModel> batches,
+    required List<RawMaterialModel> rawMaterials,
+    required List<StockMovementModel> stockMovements,
+    int alertDaysWindow = 30,
+    DateTime? asOfDate,
+  }) {
+    final now = asOfDate ?? DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+
+    final expiryAlerts = <BatchExpiryAlert>[];
+    for (final b in batches) {
+      if (b.isDeleted || b.expiryDate == null) continue;
+      final expDay =
+          DateTime(b.expiryDate!.year, b.expiryDate!.month, b.expiryDate!.day);
+      final diff = expDay.difference(today).inDays;
+      if (diff <= alertDaysWindow) {
+        expiryAlerts.add(BatchExpiryAlert(
+          batch: b,
+          daysRemaining: diff,
+          isExpired: diff < 0,
+        ));
+      }
+    }
+    expiryAlerts.sort((a, b) => a.daysRemaining.compareTo(b.daysRemaining));
+
+    // Estimate 30-day average daily raw consumption from batch_raw movements
+    final cutoff = now.subtract(const Duration(days: 30));
+    final usage30d = <String, double>{};
+    for (final mv in stockMovements) {
+      if (mv.itemType != 'raw' || mv.direction != 'OUT') continue;
+      if (mv.date.isBefore(cutoff)) continue;
+      usage30d[mv.itemId] = (usage30d[mv.itemId] ?? 0) + mv.qty;
+    }
+
+    final suggestions = <ReorderSuggestion>[];
+    for (final mat in rawMaterials) {
+      if (mat.isDeleted) continue;
+      final used = usage30d[mat.id] ?? 0.0;
+      final avgDaily = _round2(used / 30.0);
+      final daysLeft = avgDaily > 0 ? _round2(mat.currentStock / avgDaily) : 999.0;
+      final needsReorder = mat.isLowStock || (avgDaily > 0 && daysLeft <= 14);
+      if (needsReorder) {
+        final targetCover = avgDaily > 0 ? avgDaily * 30 : mat.minStockAlert * 2;
+        final suggested = _round2(
+            (targetCover - mat.currentStock).clamp(0.0, double.infinity));
+        suggestions.add(ReorderSuggestion(
+          material: mat,
+          avgDailyUsage: avgDaily,
+          daysOfCoverLeft: daysLeft,
+          suggestedReorderQty: suggested > 0 ? suggested : mat.minStockAlert,
+        ));
+      }
+    }
+    suggestions.sort((a, b) => a.daysOfCoverLeft.compareTo(b.daysOfCoverLeft));
+
+    return (
+      expiryAlerts: expiryAlerts,
+      reorderSuggestions: suggestions,
+    );
+  }
+
+  static String buildEwayBillJson({
+    required OrderModel order,
+    required BusinessProfile profile,
+    required List<ProductModel> products,
+    String vehicleNo = '',
+    String transporterName = '',
+    double approxDistanceKm = 50,
+  }) {
+    final prodById = {for (final p in products) p.id: p};
+    final d = order.createdAt;
+    final docDate =
+        '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+    final fromState = int.tryParse(profile.businessStateCode) ?? 32;
+    final toStateStr = PincodeService.stateCodeForState(order.placeOfSupply) ??
+        profile.businessStateCode;
+    final toState = int.tryParse(toStateStr) ?? fromState;
+
+    final itemList = order.items.asMap().entries.map((e) {
+      final it = e.value;
+      final p = prodById[it.productId];
+      final hsn = it.hsnCode.isNotEmpty ? it.hsnCode : (p?.hsnCode ?? '2103');
+      final taxable = it.taxableAmount > 0 ? it.taxableAmount : it.lineSubtotal;
+      return {
+        'itemNo': e.key + 1,
+        'productName': it.productName,
+        'productDesc': '${it.productName} (${it.packLabel})',
+        'hsnCode': int.tryParse(hsn) ?? 2103,
+        'quantity': it.quantity,
+        'qtyUnit': 'NOS',
+        'taxableAmount': _round2(taxable),
+        'cgstRate': order.isInterState ? 0 : _round2(it.gstPercent / 2),
+        'sgstRate': order.isInterState ? 0 : _round2(it.gstPercent / 2),
+        'igstRate': order.isInterState ? it.gstPercent : 0,
+      };
+    }).toList();
+
+    final payload = {
+      'version': '1.0.0421',
+      'supplyType': 'O',
+      'subSupplyType': 1,
+      'docType': 'INV',
+      'docNo': order.displayInvoiceNumber,
+      'docDate': docDate,
+      'fromGstin': profile.gstin.trim().toUpperCase(),
+      'fromTrdName': profile.legalName.isNotEmpty
+          ? profile.legalName
+          : profile.brandName,
+      'fromAddr1': profile.businessAddress,
+      'fromPincode': int.tryParse(profile.businessPincode) ?? 0,
+      'fromStateCode': fromState,
+      'toGstin': order.customerGstin.trim().isNotEmpty
+          ? order.customerGstin.trim().toUpperCase()
+          : 'URP',
+      'toTrdName': order.customerName,
+      'toAddr1': order.address,
+      'toPincode': int.tryParse(order.pincode) ?? 0,
+      'toStateCode': toState,
+      'totalValue': _round2(order.taxableSubtotal > 0
+          ? order.taxableSubtotal
+          : order.totalAmount - order.totalTax),
+      'cgstValue': order.isInterState ? 0.0 : _round2(order.totalTax / 2),
+      'sgstValue': order.isInterState ? 0.0 : _round2(order.totalTax / 2),
+      'igstValue': order.isInterState ? _round2(order.totalTax) : 0.0,
+      'totInvValue': _round2(order.totalAmount),
+      'transMode': '1',
+      'transDistance': approxDistanceKm.round(),
+      'transporterName':
+          transporterName.isNotEmpty ? transporterName : profile.courierName,
+      'vehicleNo': vehicleNo.trim().toUpperCase(),
+      'itemList': itemList,
+    };
+
+    return const JsonEncoder.withIndent('  ').convert(payload);
+  }
+
+  static YearEndClosingSummary buildYearEndClosingSummary({
+    required PnlSummary pnl,
+    required BalanceSheetSummary balanceSheet,
+    required Gstr3bSummary gstr3b,
+    DateTime? asOfDate,
+  }) {
+    final now = asOfDate ?? DateTime.now();
+    final fyStartYear = now.month >= 4 ? now.year : now.year - 1;
+    final fiscalLabel =
+        'FY $fyStartYear-${(fyStartYear + 1).toString().substring(2)}';
+    final netGst = gstr3b.netTaxPayable > 0
+        ? gstr3b.netTaxPayable
+        : -gstr3b.itcCarryForward;
+
+    return YearEndClosingSummary(
+      fiscalLabel: fiscalLabel,
+      closingCashAndBank: balanceSheet.cashAndBankTotal,
+      closingInventoryValue: balanceSheet.totalInventoryValue,
+      closingReceivables: balanceSheet.customerReceivables,
+      closingPayables: balanceSheet.supplierPayables,
+      netRevenue: pnl.totalOperatingRevenue,
+      netProfit: pnl.estimatedNetProfit,
+      gstNetPosition: netGst,
+    );
   }
 }

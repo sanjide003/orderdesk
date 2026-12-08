@@ -7,6 +7,7 @@ import '../models/delivery_rules.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
 import '../models/template_model.dart';
+import '../services/accounting_service.dart';
 import '../services/app_strings.dart';
 import '../services/delivery_calculator.dart';
 import '../services/firestore_service.dart';
@@ -62,6 +63,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   bool _supplyVerified = false;
   bool _lookingUpPin = false;
   bool _isPromotional = false;
+  String _pricingTier = 'retail';
   String? _activeSuggestField;
 
   TextEditingController _qtyControllerFor(String key) {
@@ -94,6 +96,10 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
     _pincodeCtrl.text = c.pincode;
     _districtCtrl.text = c.district;
     _placeOfSupplyCtrl.text = c.state;
+    _customerGstinCtrl.text = c.customerGstin;
+    _pricingTier = CustomerModel.priceTiers.contains(c.priceTier)
+        ? c.priceTier
+        : 'retail';
     _activeSuggestField = null;
     _syncSupplyType();
   }
@@ -340,7 +346,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
             productId: product.id,
             productName: product.name,
             packLabel: pack.label,
-            unitPrice: pack.price,
+            unitPrice: pack.effectivePriceFor(_pricingTier, quantity: qty),
             packDeliveryCharge: pack.deliveryCharge,
             quantity: qty,
             hsnCode: product.hsnCode,
@@ -376,6 +382,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       _isInterState = false;
       _supplyVerified = false;
       _isPromotional = false;
+      _pricingTier = 'retail';
       _activeSuggestField = null;
     });
   }
@@ -460,10 +467,28 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
     }
   }
 
-  Future<void> _saveOrder(PriceBreakdown calc, List<OrderItem> items,
-      {bool sendPayment = false}) async {
+  Future<void> _saveOrder(
+    PriceBreakdown calc,
+    List<OrderItem> items, {
+    bool sendPayment = false,
+    bool creditExceeded = false,
+  }) async {
     if (_phoneCtrl.text.trim().isEmpty) {
       UiHelpers.showFeedback(context, widget.s.t('enter_phone_first'),
+          isError: true);
+      return;
+    }
+    if (AccountingService.isDateLocked(
+        DateTime.now(), widget.profile.lockedPeriodMonth)) {
+      UiHelpers.showFeedback(context, widget.s.t('period_locked_error'),
+          isError: true);
+      return;
+    }
+    if (creditExceeded &&
+        widget.profile.blockCreditLimitExceeded &&
+        !_isPromotional &&
+        _paymentStatus != 'Paid') {
+      UiHelpers.showFeedback(context, widget.s.t('credit_limit_blocked'),
           isError: true);
       return;
     }
@@ -546,6 +571,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
           ? null
           : (_paymentStatus == 'Pending' ? null : now),
       isPromotional: _isPromotional,
+      pricingTier: _pricingTier,
       createdAt: now,
     );
     try {
@@ -553,6 +579,13 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       await widget.service.syncOrderFinishedStock(
         orderId: orderId,
         autoDeductEnabled: widget.profile.autoDeductStockOnOrderConfirm,
+      );
+      await widget.service.logAudit(
+        action: 'CREATE_ORDER',
+        entityType: 'order',
+        entityId: orderId,
+        summary:
+            '$invNo · ${order.customerName} · ₹${effectiveTotal.toStringAsFixed(0)} ($_pricingTier)',
       );
       if (mounted) {
         final msg = shortages.isNotEmpty
@@ -673,6 +706,57 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       stream: widget.service.watchCustomers(),
       builder: (context, custSnap) {
         final customers = custSnap.data ?? [];
+        return StreamBuilder<List<OrderModel>>(
+          stream: widget.service.watchOrders(),
+          builder: (context, ordSnap) {
+            final allOrders = ordSnap.data ?? [];
+            final normPhone =
+                FirestoreService.normalizePhoneKey(_phoneCtrl.text);
+            final normName = _nameCtrl.text.trim().toLowerCase();
+            CustomerModel? matchedCustomer;
+            if (normPhone.length == 10) {
+              matchedCustomer = customers.cast<CustomerModel?>().firstWhere(
+                    (c) =>
+                        c != null &&
+                        FirestoreService.normalizePhoneKey(c.phone) ==
+                            normPhone,
+                    orElse: () => null,
+                  );
+            }
+            if (matchedCustomer == null && normName.isNotEmpty) {
+              matchedCustomer = customers.cast<CustomerModel?>().firstWhere(
+                    (c) =>
+                        c != null && c.name.trim().toLowerCase() == normName,
+                    orElse: () => null,
+                  );
+            }
+            double currentCustomerDue = 0;
+            if (matchedCustomer != null) {
+              final cPhone =
+                  FirestoreService.normalizePhoneKey(matchedCustomer.phone);
+              final cName = matchedCustomer.name.trim().toLowerCase();
+              for (final o in allOrders) {
+                if (o.isDeleted ||
+                    o.isPromotional ||
+                    o.isRto ||
+                    o.balanceDue <= 0) {
+                  continue;
+                }
+                final oPhone = FirestoreService.normalizePhoneKey(o.phone);
+                final matchPhone = cPhone.length == 10 && oPhone == cPhone;
+                final matchName =
+                    cName.isNotEmpty && o.customerName.trim().toLowerCase() == cName;
+                if (matchPhone || matchName) {
+                  currentCustomerDue += o.balanceDue;
+                }
+              }
+            }
+            final creditExceeded = matchedCustomer != null &&
+                matchedCustomer.creditLimit > 0 &&
+                !_isPromotional &&
+                _paymentStatus != 'Paid' &&
+                (currentCustomerDue + calc.total) >
+                    matchedCustomer.creditLimit;
 
         final customerCard = Container(
           padding: const EdgeInsets.all(14),
@@ -742,7 +826,15 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                           match.state.isNotEmpty) {
                         _placeOfSupplyCtrl.text = match.state;
                       }
+                      if (_customerGstinCtrl.text.trim().isEmpty &&
+                          match.customerGstin.isNotEmpty) {
+                        _customerGstinCtrl.text = match.customerGstin;
+                      }
                       setState(() {
+                        _pricingTier =
+                            CustomerModel.priceTiers.contains(match.priceTier)
+                                ? match.priceTier
+                                : 'retail';
                         _syncSupplyType();
                         _activeSuggestField = null;
                       });
@@ -927,14 +1019,52 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(s.t('select_items'),
-                  style: const TextStyle(
-                      fontWeight: FontWeight.w700, fontSize: 14)),
-              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(s.t('select_items'),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 14)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<String>(
+                  style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                  segments: [
+                    ButtonSegment(
+                      value: 'retail',
+                      label: Text(s.t('tier_retail'),
+                          style: const TextStyle(fontSize: 11)),
+                    ),
+                    ButtonSegment(
+                      value: 'wholesale',
+                      label: Text(s.t('tier_wholesale'),
+                          style: const TextStyle(fontSize: 11)),
+                    ),
+                    ButtonSegment(
+                      value: 'distributor',
+                      label: Text(s.t('tier_distributor'),
+                          style: const TextStyle(fontSize: 11)),
+                    ),
+                  ],
+                  selected: {_pricingTier},
+                  onSelectionChanged: (set) =>
+                      setState(() => _pricingTier = set.first),
+                ),
+              ),
+              const SizedBox(height: 8),
               ...widget.products.where((p) => p.active).expand((product) {
                 return product.packs.map((pack) {
                   final key = '${product.id}__${pack.label}';
                   final qtyCtrl = _qtyControllerFor(key);
+                  final currentQty = _cartQty[key] ?? 0;
+                  final effectivePrice = pack.effectivePriceFor(
+                    _pricingTier,
+                    quantity: currentQty > 0 ? currentQty : 1,
+                  );
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Row(
@@ -948,7 +1078,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                                       fontWeight: FontWeight.w600,
                                       fontSize: 13)),
                               Text(
-                                '${TemplateEngine.formatMoney(pack.price)} · ${pack.deliveryCharge <= 0 ? s.t("free_delivery") : "+${TemplateEngine.formatMoney(pack.deliveryCharge)}"}',
+                                '${TemplateEngine.formatMoney(effectivePrice)}${effectivePrice != pack.price ? " (MRP ${TemplateEngine.formatMoney(pack.price)})" : ""} · ${pack.deliveryCharge <= 0 ? s.t("free_delivery") : "+${TemplateEngine.formatMoney(pack.deliveryCharge)}"}',
                                 style: TextStyle(
                                     fontSize: 11, color: Colors.grey.shade600),
                               ),
@@ -1394,6 +1524,35 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                       ),
                     ),
                     const SizedBox(height: 10),
+                    if (creditExceeded && matchedCustomer != null) ...[
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.red.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.red.shade300),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.warning_amber_rounded,
+                                size: 16, color: Colors.red.shade700),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                '${s.t("credit_limit_warning")} (Due ${TemplateEngine.formatMoney(currentCustomerDue)} / Limit ${TemplateEngine.formatMoney(matchedCustomer.creditLimit)})',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.red.shade800,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     Row(
                       children: [
                         Expanded(
@@ -1404,7 +1563,11 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                                   horizontal: 10, vertical: 6),
                               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             ),
-                            onPressed: () => _saveOrder(calc, items),
+                            onPressed: () => _saveOrder(
+                              calc,
+                              items,
+                              creditExceeded: creditExceeded,
+                            ),
                             icon: const Icon(Icons.save_outlined, size: 16),
                             label: Text(s.t('save_order'),
                                 style: const TextStyle(fontSize: 11.5)),
@@ -1421,8 +1584,12 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                                   horizontal: 10, vertical: 6),
                               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             ),
-                            onPressed: () =>
-                                _saveOrder(calc, items, sendPayment: true),
+                            onPressed: () => _saveOrder(
+                              calc,
+                              items,
+                              sendPayment: true,
+                              creditExceeded: creditExceeded,
+                            ),
                             icon: const Icon(Icons.send_rounded, size: 15),
                             label: Text(
                               _sendButtonLabel(s, resolvedStage),
@@ -1481,6 +1648,8 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                 summaryCard,
               ],
             );
+          },
+        );
           },
         );
       },

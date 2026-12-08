@@ -1,0 +1,672 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'order_model.dart';
+
+class QuotationModel {
+  final String id;
+  final String quoteNumber;
+  final String customerName;
+  final String phone;
+  final String address;
+  final String pincode;
+  final String district;
+  final String customerGstin;
+  final String placeOfSupply;
+  final bool isInterState;
+  final String pricingTier; // 'retail' | 'wholesale' | 'distributor'
+  final List<OrderItem> items;
+  final double subtotal;
+  final double taxableSubtotal;
+  final double totalTax;
+  final double discountPercent;
+  final double discountAmount;
+  final double deliveryCharge;
+  final double totalAmount;
+  final DateTime validUntil;
+  final String status; // 'Draft' | 'Sent' | 'Converted' | 'Expired'
+  final String convertedOrderId;
+  final String notes;
+  final bool isDeleted;
+  final DateTime createdAt;
+  final DateTime? deletedAt;
+
+  static const List<String> statuses = ['Draft', 'Sent', 'Converted', 'Expired'];
+
+  const QuotationModel({
+    required this.id,
+    this.quoteNumber = '',
+    required this.customerName,
+    this.phone = '',
+    this.address = '',
+    this.pincode = '',
+    this.district = '',
+    this.customerGstin = '',
+    this.placeOfSupply = '',
+    this.isInterState = false,
+    this.pricingTier = 'retail',
+    required this.items,
+    required this.subtotal,
+    this.taxableSubtotal = 0,
+    this.totalTax = 0,
+    this.discountPercent = 0,
+    this.discountAmount = 0,
+    this.deliveryCharge = 0,
+    required this.totalAmount,
+    required this.validUntil,
+    this.status = 'Draft',
+    this.convertedOrderId = '',
+    this.notes = '',
+    this.isDeleted = false,
+    required this.createdAt,
+    this.deletedAt,
+  });
+
+  String get displayQuoteNumber {
+    if (quoteNumber.trim().isNotEmpty) return quoteNumber.trim();
+    if (id.trim().isEmpty) return 'QTN-NEW';
+    final shortId = id.length > 6 ? id.substring(0, 6).toUpperCase() : id.toUpperCase();
+    return 'QTN-$shortId';
+  }
+
+  QuotationModel copyWith({
+    String? id,
+    String? quoteNumber,
+    String? customerName,
+    String? phone,
+    String? address,
+    String? pincode,
+    String? district,
+    String? customerGstin,
+    String? placeOfSupply,
+    bool? isInterState,
+    String? pricingTier,
+    List<OrderItem>? items,
+    double? subtotal,
+    double? taxableSubtotal,
+    double? totalTax,
+    double? discountPercent,
+    double? discountAmount,
+    double? deliveryCharge,
+    double? totalAmount,
+    DateTime? validUntil,
+    String? status,
+    String? convertedOrderId,
+    String? notes,
+    bool? isDeleted,
+    DateTime? createdAt,
+    DateTime? deletedAt,
+  }) {
+    return QuotationModel(
+      id: id ?? this.id,
+      quoteNumber: quoteNumber ?? this.quoteNumber,
+      customerName: customerName ?? this.customerName,
+      phone: phone ?? this.phone,
+      address: address ?? this.address,
+      pincode: pincode ?? this.pincode,
+      district: district ?? this.district,
+      customerGstin: customerGstin ?? this.customerGstin,
+      placeOfSupply: placeOfSupply ?? this.placeOfSupply,
+      isInterState: isInterState ?? this.isInterState,
+      pricingTier: pricingTier ?? this.pricingTier,
+      items: items ?? this.items,
+      subtotal: subtotal ?? this.subtotal,
+      taxableSubtotal: taxableSubtotal ?? this.taxableSubtotal,
+      totalTax: totalTax ?? this.totalTax,
+      discountPercent: discountPercent ?? this.discountPercent,
+      discountAmount: discountAmount ?? this.discountAmount,
+      deliveryCharge: deliveryCharge ?? this.deliveryCharge,
+      totalAmount: totalAmount ?? this.totalAmount,
+      validUntil: validUntil ?? this.validUntil,
+      status: status ?? this.status,
+      convertedOrderId: convertedOrderId ?? this.convertedOrderId,
+      notes: notes ?? this.notes,
+      isDeleted: isDeleted ?? this.isDeleted,
+      createdAt: createdAt ?? this.createdAt,
+      deletedAt: deletedAt ?? this.deletedAt,
+    );
+  }
+
+  factory QuotationModel.fromMap(String id, Map<String, dynamic> map) {
+    DateTime parseDate(dynamic v) {
+      if (v is Timestamp) return v.toDate();
+      if (v is String) return DateTime.tryParse(v) ?? DateTime.now();
+      return DateTime.now();
+    }
+
+    DateTime? parseOptDate(dynamic v) {
+      if (v is Timestamp) return v.toDate();
+      if (v is String) return DateTime.tryParse(v);
+      return null;
+    }
+
+    final rawItems = (map['items'] as List<dynamic>? ?? []);
+    return QuotationModel(
+      id: id,
+      quoteNumber: (map['quoteNumber'] ?? '') as String,
+      customerName: (map['customerName'] ?? '') as String,
+      phone: (map['phone'] ?? '') as String,
+      address: (map['address'] ?? '') as String,
+      pincode: (map['pincode'] ?? '') as String,
+      district: (map['district'] ?? '') as String,
+      customerGstin: (map['customerGstin'] ?? '') as String,
+      placeOfSupply: (map['placeOfSupply'] ?? '') as String,
+      isInterState: (map['isInterState'] ?? false) as bool,
+      pricingTier: (map['pricingTier'] ?? 'retail') as String,
+      items: rawItems
+          .map((e) => OrderItem.fromMap(Map<String, dynamic>.from(e as Map)))
+          .toList(),
+      subtotal: ((map['subtotal'] ?? 0) as num).toDouble(),
+      taxableSubtotal: ((map['taxableSubtotal'] ?? 0) as num).toDouble(),
+      totalTax: ((map['totalTax'] ?? 0) as num).toDouble(),
+      discountPercent: ((map['discountPercent'] ?? 0) as num).toDouble(),
+      discountAmount: ((map['discountAmount'] ?? 0) as num).toDouble(),
+      deliveryCharge: ((map['deliveryCharge'] ?? 0) as num).toDouble(),
+      totalAmount: ((map['totalAmount'] ?? 0) as num).toDouble(),
+      validUntil: parseDate(map['validUntil']),
+      status: (map['status'] ?? 'Draft') as String,
+      convertedOrderId: (map['convertedOrderId'] ?? '') as String,
+      notes: (map['notes'] ?? '') as String,
+      isDeleted: (map['isDeleted'] ?? false) as bool,
+      createdAt: parseDate(map['createdAt']),
+      deletedAt: parseOptDate(map['deletedAt']),
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'quoteNumber': quoteNumber,
+        'customerName': customerName,
+        'phone': phone,
+        'address': address,
+        'pincode': pincode,
+        'district': district,
+        'customerGstin': customerGstin,
+        'placeOfSupply': placeOfSupply,
+        'isInterState': isInterState,
+        'pricingTier': pricingTier,
+        'items': items.map((e) => e.toMap()).toList(),
+        'subtotal': subtotal,
+        'taxableSubtotal': taxableSubtotal,
+        'totalTax': totalTax,
+        'discountPercent': discountPercent,
+        'discountAmount': discountAmount,
+        'deliveryCharge': deliveryCharge,
+        'totalAmount': totalAmount,
+        'validUntil': Timestamp.fromDate(validUntil),
+        'status': status,
+        'convertedOrderId': convertedOrderId,
+        'notes': notes,
+        'isDeleted': isDeleted,
+        'createdAt': Timestamp.fromDate(createdAt),
+        'deletedAt': deletedAt != null ? Timestamp.fromDate(deletedAt!) : null,
+      };
+}
+
+class NoteReturnItem {
+  final String itemId; // productId for credit note, rawMaterialId for debit note
+  final String itemName;
+  final String packLabel;
+  final double qty;
+  final String unit;
+  final double rate;
+  final double gstPercent;
+  final double taxableAmount;
+  final double taxAmount;
+  final bool restoreToStock;
+
+  const NoteReturnItem({
+    this.itemId = '',
+    required this.itemName,
+    this.packLabel = '',
+    required this.qty,
+    this.unit = 'pcs',
+    required this.rate,
+    this.gstPercent = 0,
+    this.taxableAmount = 0,
+    this.taxAmount = 0,
+    this.restoreToStock = true,
+  });
+
+  factory NoteReturnItem.fromMap(Map<String, dynamic> map) {
+    return NoteReturnItem(
+      itemId: (map['itemId'] ?? '') as String,
+      itemName: (map['itemName'] ?? '') as String,
+      packLabel: (map['packLabel'] ?? '') as String,
+      qty: ((map['qty'] ?? 0) as num).toDouble(),
+      unit: (map['unit'] ?? 'pcs') as String,
+      rate: ((map['rate'] ?? 0) as num).toDouble(),
+      gstPercent: ((map['gstPercent'] ?? 0) as num).toDouble(),
+      taxableAmount: ((map['taxableAmount'] ?? 0) as num).toDouble(),
+      taxAmount: ((map['taxAmount'] ?? 0) as num).toDouble(),
+      restoreToStock: (map['restoreToStock'] ?? true) as bool,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'itemId': itemId,
+        'itemName': itemName,
+        'packLabel': packLabel,
+        'qty': qty,
+        'unit': unit,
+        'rate': rate,
+        'gstPercent': gstPercent,
+        'taxableAmount': taxableAmount,
+        'taxAmount': taxAmount,
+        'restoreToStock': restoreToStock,
+      };
+}
+
+class CreditDebitNoteModel {
+  final String id;
+  final String noteNumber;
+  final String noteType; // 'credit_note' | 'debit_note'
+  final String referenceId; // orderId or purchaseId
+  final String referenceNumber;
+  final String partyName;
+  final String partyGstin;
+  final String placeOfSupply;
+  final bool isInterState;
+  final String reason; // 'Sales Return' | 'Damage / Defect' | 'RTO Return' | 'Rate Difference' | 'Purchase Return'
+  final List<NoteReturnItem> items;
+  final double subtotalTaxable;
+  final double cgstTotal;
+  final double sgstTotal;
+  final double igstTotal;
+  final double totalTax;
+  final double totalAmount;
+  final bool settledViaCash;
+  final String accountId;
+  final String paymentMode;
+  final bool stockSynced;
+  final DateTime date;
+  final String notes;
+  final bool isDeleted;
+  final DateTime createdAt;
+  final DateTime? deletedAt;
+
+  static const List<String> reasons = [
+    'Sales Return',
+    'RTO Return',
+    'Damage / Defect',
+    'Rate Difference',
+    'Purchase Return',
+  ];
+
+  const CreditDebitNoteModel({
+    required this.id,
+    required this.noteNumber,
+    required this.noteType,
+    this.referenceId = '',
+    this.referenceNumber = '',
+    required this.partyName,
+    this.partyGstin = '',
+    this.placeOfSupply = '',
+    this.isInterState = false,
+    this.reason = 'Sales Return',
+    this.items = const [],
+    required this.subtotalTaxable,
+    this.cgstTotal = 0,
+    this.sgstTotal = 0,
+    this.igstTotal = 0,
+    this.totalTax = 0,
+    required this.totalAmount,
+    this.settledViaCash = true,
+    this.accountId = 'acc_bank',
+    this.paymentMode = 'Bank Transfer',
+    this.stockSynced = false,
+    required this.date,
+    this.notes = '',
+    this.isDeleted = false,
+    required this.createdAt,
+    this.deletedAt,
+  });
+
+  bool get isCreditNote => noteType == 'credit_note';
+  bool get isDebitNote => noteType == 'debit_note';
+
+  CreditDebitNoteModel copyWith({
+    String? id,
+    String? noteNumber,
+    String? noteType,
+    String? referenceId,
+    String? referenceNumber,
+    String? partyName,
+    String? partyGstin,
+    String? placeOfSupply,
+    bool? isInterState,
+    String? reason,
+    List<NoteReturnItem>? items,
+    double? subtotalTaxable,
+    double? cgstTotal,
+    double? sgstTotal,
+    double? igstTotal,
+    double? totalTax,
+    double? totalAmount,
+    bool? settledViaCash,
+    String? accountId,
+    String? paymentMode,
+    bool? stockSynced,
+    DateTime? date,
+    String? notes,
+    bool? isDeleted,
+    DateTime? createdAt,
+    DateTime? deletedAt,
+  }) {
+    return CreditDebitNoteModel(
+      id: id ?? this.id,
+      noteNumber: noteNumber ?? this.noteNumber,
+      noteType: noteType ?? this.noteType,
+      referenceId: referenceId ?? this.referenceId,
+      referenceNumber: referenceNumber ?? this.referenceNumber,
+      partyName: partyName ?? this.partyName,
+      partyGstin: partyGstin ?? this.partyGstin,
+      placeOfSupply: placeOfSupply ?? this.placeOfSupply,
+      isInterState: isInterState ?? this.isInterState,
+      reason: reason ?? this.reason,
+      items: items ?? this.items,
+      subtotalTaxable: subtotalTaxable ?? this.subtotalTaxable,
+      cgstTotal: cgstTotal ?? this.cgstTotal,
+      sgstTotal: sgstTotal ?? this.sgstTotal,
+      igstTotal: igstTotal ?? this.igstTotal,
+      totalTax: totalTax ?? this.totalTax,
+      totalAmount: totalAmount ?? this.totalAmount,
+      settledViaCash: settledViaCash ?? this.settledViaCash,
+      accountId: accountId ?? this.accountId,
+      paymentMode: paymentMode ?? this.paymentMode,
+      stockSynced: stockSynced ?? this.stockSynced,
+      date: date ?? this.date,
+      notes: notes ?? this.notes,
+      isDeleted: isDeleted ?? this.isDeleted,
+      createdAt: createdAt ?? this.createdAt,
+      deletedAt: deletedAt ?? this.deletedAt,
+    );
+  }
+
+  factory CreditDebitNoteModel.fromMap(String id, Map<String, dynamic> map) {
+    DateTime parseDate(dynamic v) {
+      if (v is Timestamp) return v.toDate();
+      if (v is String) return DateTime.tryParse(v) ?? DateTime.now();
+      return DateTime.now();
+    }
+
+    DateTime? parseOptDate(dynamic v) {
+      if (v is Timestamp) return v.toDate();
+      if (v is String) return DateTime.tryParse(v);
+      return null;
+    }
+
+    final rawItems = (map['items'] as List<dynamic>? ?? []);
+    return CreditDebitNoteModel(
+      id: id,
+      noteNumber: (map['noteNumber'] ?? '') as String,
+      noteType: (map['noteType'] ?? 'credit_note') as String,
+      referenceId: (map['referenceId'] ?? '') as String,
+      referenceNumber: (map['referenceNumber'] ?? '') as String,
+      partyName: (map['partyName'] ?? '') as String,
+      partyGstin: (map['partyGstin'] ?? '') as String,
+      placeOfSupply: (map['placeOfSupply'] ?? '') as String,
+      isInterState: (map['isInterState'] ?? false) as bool,
+      reason: (map['reason'] ?? 'Sales Return') as String,
+      items: rawItems
+          .map((e) => NoteReturnItem.fromMap(Map<String, dynamic>.from(e as Map)))
+          .toList(),
+      subtotalTaxable: ((map['subtotalTaxable'] ?? 0) as num).toDouble(),
+      cgstTotal: ((map['cgstTotal'] ?? 0) as num).toDouble(),
+      sgstTotal: ((map['sgstTotal'] ?? 0) as num).toDouble(),
+      igstTotal: ((map['igstTotal'] ?? 0) as num).toDouble(),
+      totalTax: ((map['totalTax'] ?? 0) as num).toDouble(),
+      totalAmount: ((map['totalAmount'] ?? 0) as num).toDouble(),
+      settledViaCash: (map['settledViaCash'] ?? true) as bool,
+      accountId: (map['accountId'] ?? 'acc_bank') as String,
+      paymentMode: (map['paymentMode'] ?? 'Bank Transfer') as String,
+      stockSynced: (map['stockSynced'] ?? false) as bool,
+      date: parseDate(map['date']),
+      notes: (map['notes'] ?? '') as String,
+      isDeleted: (map['isDeleted'] ?? false) as bool,
+      createdAt: parseDate(map['createdAt']),
+      deletedAt: parseOptDate(map['deletedAt']),
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'noteNumber': noteNumber,
+        'noteType': noteType,
+        'referenceId': referenceId,
+        'referenceNumber': referenceNumber,
+        'partyName': partyName,
+        'partyGstin': partyGstin,
+        'placeOfSupply': placeOfSupply,
+        'isInterState': isInterState,
+        'reason': reason,
+        'items': items.map((e) => e.toMap()).toList(),
+        'subtotalTaxable': subtotalTaxable,
+        'cgstTotal': cgstTotal,
+        'sgstTotal': sgstTotal,
+        'igstTotal': igstTotal,
+        'totalTax': totalTax,
+        'totalAmount': totalAmount,
+        'settledViaCash': settledViaCash,
+        'accountId': accountId,
+        'paymentMode': paymentMode,
+        'stockSynced': stockSynced,
+        'date': Timestamp.fromDate(date),
+        'notes': notes,
+        'isDeleted': isDeleted,
+        'createdAt': Timestamp.fromDate(createdAt),
+        'deletedAt': deletedAt != null ? Timestamp.fromDate(deletedAt!) : null,
+      };
+}
+
+class StaffRoleAccess {
+  final String id; // normalized email
+  final String email;
+  final String name;
+  final String role; // 'owner' | 'accountant' | 'sales' | 'warehouse'
+  final bool active;
+  final DateTime updatedAt;
+
+  static const List<String> roles = ['owner', 'accountant', 'sales', 'warehouse'];
+
+  const StaffRoleAccess({
+    required this.id,
+    required this.email,
+    this.name = '',
+    this.role = 'sales',
+    this.active = true,
+    required this.updatedAt,
+  });
+
+  static String normalizeEmailId(String raw) => raw.trim().toLowerCase();
+
+  StaffRoleAccess copyWith({
+    String? id,
+    String? email,
+    String? name,
+    String? role,
+    bool? active,
+    DateTime? updatedAt,
+  }) {
+    return StaffRoleAccess(
+      id: id ?? this.id,
+      email: email ?? this.email,
+      name: name ?? this.name,
+      role: role ?? this.role,
+      active: active ?? this.active,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  factory StaffRoleAccess.fromMap(String id, Map<String, dynamic> map) {
+    DateTime parseDate(dynamic v) {
+      if (v is Timestamp) return v.toDate();
+      if (v is String) return DateTime.tryParse(v) ?? DateTime.now();
+      return DateTime.now();
+    }
+
+    return StaffRoleAccess(
+      id: id,
+      email: (map['email'] ?? id) as String,
+      name: (map['name'] ?? '') as String,
+      role: roles.contains(map['role']) ? map['role'] as String : 'sales',
+      active: (map['active'] ?? true) as bool,
+      updatedAt: parseDate(map['updatedAt']),
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'email': email.trim().toLowerCase(),
+        'name': name,
+        'role': role,
+        'active': active,
+        'updatedAt': Timestamp.fromDate(updatedAt),
+      };
+}
+
+class RolePermissionMatrix {
+  static const Map<String, Set<String>> _allowedTabsByRole = {
+    'owner': {
+      'home',
+      'new_order',
+      'orders',
+      'quotations_returns',
+      'bills',
+      'products',
+      'raw_materials',
+      'purchases',
+      'production',
+      'stock_ledger',
+      'income_expense',
+      'cash_bank',
+      'staff_payroll',
+      'gst_reports',
+      'customers',
+      'templates',
+      'bulk_whatsapp',
+      'message_logs',
+      'erp_plan',
+      'settings',
+      'bin',
+      'governance',
+      'analytics_backup',
+    },
+    'accountant': {
+      'home',
+      'orders',
+      'quotations_returns',
+      'bills',
+      'products',
+      'raw_materials',
+      'purchases',
+      'stock_ledger',
+      'income_expense',
+      'cash_bank',
+      'staff_payroll',
+      'gst_reports',
+      'customers',
+      'erp_plan',
+      'analytics_backup',
+    },
+    'sales': {
+      'home',
+      'new_order',
+      'orders',
+      'quotations_returns',
+      'bills',
+      'products',
+      'customers',
+      'templates',
+      'bulk_whatsapp',
+      'message_logs',
+      'erp_plan',
+    },
+    'warehouse': {
+      'home',
+      'orders',
+      'bills',
+      'products',
+      'raw_materials',
+      'production',
+      'stock_ledger',
+      'quotations_returns',
+      'erp_plan',
+    },
+  };
+
+  static bool canAccessTab(String role, String keyId) {
+    final normalized = role.trim().toLowerCase();
+    final set = _allowedTabsByRole[normalized] ?? _allowedTabsByRole['owner']!;
+    return set.contains(keyId);
+  }
+
+  static bool canManageGovernance(String role) =>
+      role.trim().toLowerCase() == 'owner';
+
+  static bool canDeletePermanent(String role) =>
+      role.trim().toLowerCase() == 'owner';
+
+  static String resolveUserRole({
+    required String? userEmail,
+    required List<StaffRoleAccess> roleAssignments,
+  }) {
+    if (roleAssignments.isEmpty) return 'owner';
+    final normalized = (userEmail ?? '').trim().toLowerCase();
+    if (normalized.isEmpty) return 'owner';
+    for (final r in roleAssignments) {
+      if (r.active && r.email.trim().toLowerCase() == normalized) {
+        return r.role;
+      }
+    }
+    // Safety: if no owner record exists yet or email not explicitly restricted, allow owner
+    final hasActiveOwner = roleAssignments.any((r) => r.active && r.role == 'owner');
+    return hasActiveOwner ? 'sales' : 'owner';
+  }
+}
+
+class AuditLogEntry {
+  final String id;
+  final String actorEmail;
+  final String actorRole;
+  final String action;
+  final String entityType;
+  final String entityId;
+  final String summary;
+  final DateTime timestamp;
+
+  const AuditLogEntry({
+    required this.id,
+    required this.actorEmail,
+    required this.actorRole,
+    required this.action,
+    required this.entityType,
+    this.entityId = '',
+    required this.summary,
+    required this.timestamp,
+  });
+
+  factory AuditLogEntry.fromMap(String id, Map<String, dynamic> map) {
+    DateTime parseDate(dynamic v) {
+      if (v is Timestamp) return v.toDate();
+      if (v is String) return DateTime.tryParse(v) ?? DateTime.now();
+      return DateTime.now();
+    }
+
+    return AuditLogEntry(
+      id: id,
+      actorEmail: (map['actorEmail'] ?? '') as String,
+      actorRole: (map['actorRole'] ?? 'owner') as String,
+      action: (map['action'] ?? '') as String,
+      entityType: (map['entityType'] ?? '') as String,
+      entityId: (map['entityId'] ?? '') as String,
+      summary: (map['summary'] ?? '') as String,
+      timestamp: parseDate(map['timestamp']),
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'actorEmail': actorEmail,
+        'actorRole': actorRole,
+        'action': action,
+        'entityType': entityType,
+        'entityId': entityId,
+        'summary': summary,
+        'timestamp': Timestamp.fromDate(timestamp),
+      };
+}

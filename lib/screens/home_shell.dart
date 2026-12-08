@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../models/business_profile.dart';
 import '../models/customer_model.dart';
 import '../models/delivery_rules.dart';
+import '../models/enterprise_models.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
 import '../models/template_model.dart';
@@ -15,6 +16,7 @@ import '../services/lakfa_seed_data.dart';
 import '../services/sidebar_search_service.dart';
 import '../services/ui_helpers.dart';
 import '../widgets/update_dialog.dart';
+import 'analytics_backup_screen.dart';
 import 'bills_screen.dart';
 import 'bin_screen.dart';
 import 'bulk_whatsapp_screen.dart';
@@ -22,6 +24,7 @@ import 'cash_bank_screen.dart';
 import 'customers_screen.dart';
 import 'dashboard_screen.dart';
 import 'erp_plan_screen.dart';
+import 'governance_security_screen.dart';
 import 'gst_reports_screen.dart';
 import 'income_expense_screen.dart';
 import 'message_history_screen.dart';
@@ -30,6 +33,7 @@ import 'orders_screen.dart';
 import 'production_screen.dart';
 import 'products_screen.dart';
 import 'purchases_screen.dart';
+import 'quotations_returns_screen.dart';
 import 'raw_materials_screen.dart';
 import 'settings_screen.dart';
 import 'staff_payroll_screen.dart';
@@ -211,6 +215,17 @@ class _HomeShellState extends State<HomeShell> {
                                 stream: _service.watchOrders(),
                                 builder: (context, ordSnap) {
                                   final orders = ordSnap.data ?? [];
+                                  return StreamBuilder<List<StaffRoleAccess>>(
+                                    stream: _service.watchStaffRoles(),
+                                    builder: (context, roleSnap) {
+                                      final roleAssignments = roleSnap.data ??
+                                          const <StaffRoleAccess>[];
+                                      final currentRole =
+                                          RolePermissionMatrix.resolveUserRole(
+                                        userEmail: FirebaseAuth
+                                            .instance.currentUser?.email,
+                                        roleAssignments: roleAssignments,
+                                      );
 
                                   void selectTab(int i) {
                                     if (i == _tabIndex) return;
@@ -372,8 +387,10 @@ class _HomeShellState extends State<HomeShell> {
                                     Navigator.push(
                                       context,
                                       MaterialPageRoute(
-                                        builder: (_) =>
-                                            BinScreen(service: _service),
+                                        builder: (_) => BinScreen(
+                                          service: _service,
+                                          currentRole: currentRole,
+                                        ),
                                       ),
                                     );
                                   }
@@ -555,6 +572,65 @@ class _HomeShellState extends State<HomeShell> {
                                     );
                                   }
 
+                                  void openQuotationsReturns() {
+                                    if (isDesktop) {
+                                      selectTab(20);
+                                      return;
+                                    }
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) =>
+                                            QuotationsReturnsScreen(
+                                          service: _service,
+                                          profile: profile,
+                                          rules: rules,
+                                          products: products,
+                                          orders: orders,
+                                          s: s,
+                                        ),
+                                      ),
+                                    );
+                                  }
+
+                                  void openGovernance() {
+                                    if (isDesktop) {
+                                      selectTab(21);
+                                      return;
+                                    }
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) =>
+                                            GovernanceSecurityScreen(
+                                          service: _service,
+                                          profile: profile,
+                                          s: s,
+                                          currentRole: currentRole,
+                                        ),
+                                      ),
+                                    );
+                                  }
+
+                                  void openAnalyticsBackup() {
+                                    if (isDesktop) {
+                                      selectTab(22);
+                                      return;
+                                    }
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => AnalyticsBackupScreen(
+                                          service: _service,
+                                          profile: profile,
+                                          products: products,
+                                          orders: orders,
+                                          s: s,
+                                        ),
+                                      ),
+                                    );
+                                  }
+
                                   Future<void> togglePinTab(String keyId) async {
                                     final next =
                                         List<String>.from(profile.pinnedTabs);
@@ -598,6 +674,12 @@ class _HomeShellState extends State<HomeShell> {
                                       onOpenProduction: openProduction,
                                       onOpenStockLedger: openStockLedger,
                                       onOpenStaffPayroll: openStaffPayroll,
+                                      onOpenQuotationsReturns:
+                                          openQuotationsReturns,
+                                      onOpenGovernance: openGovernance,
+                                      onOpenAnalyticsBackup:
+                                          openAnalyticsBackup,
+                                      currentRole: currentRole,
                                       onTogglePin: togglePinTab,
                                     ),
                                     TemplatesScreen(
@@ -677,6 +759,7 @@ class _HomeShellState extends State<HomeShell> {
                                     BinScreen(
                                       service: _service,
                                       embedded: true,
+                                      currentRole: currentRole,
                                     ),
                                     SettingsScreen(
                                       service: _service,
@@ -768,6 +851,30 @@ class _HomeShellState extends State<HomeShell> {
                                       s: s,
                                       embedded: true,
                                     ),
+                                    QuotationsReturnsScreen(
+                                      service: _service,
+                                      profile: profile,
+                                      rules: rules,
+                                      products: products,
+                                      orders: orders,
+                                      s: s,
+                                      embedded: true,
+                                    ),
+                                    GovernanceSecurityScreen(
+                                      service: _service,
+                                      profile: profile,
+                                      s: s,
+                                      currentRole: currentRole,
+                                      embedded: true,
+                                    ),
+                                    AnalyticsBackupScreen(
+                                      service: _service,
+                                      profile: profile,
+                                      products: products,
+                                      orders: orders,
+                                      s: s,
+                                      embedded: true,
+                                    ),
                                   ];
 
                                   final homeNavItem = _SidebarItem(
@@ -779,7 +886,7 @@ class _HomeShellState extends State<HomeShell> {
                                     pinnable: false,
                                   );
 
-                                  final sidebarCategories = [
+                                  final rawSidebarCategories = [
                                     _SidebarCategory(
                                       title: s.t('ws_sales_billing'),
                                       items: [
@@ -798,6 +905,16 @@ class _HomeShellState extends State<HomeShell> {
                                           selectedIcon:
                                               Icons.receipt_long_rounded,
                                           label: s.t('tile_orders'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'quotations_returns',
+                                          index: 20,
+                                          icon:
+                                              Icons.assignment_return_outlined,
+                                          selectedIcon:
+                                              Icons.assignment_return_rounded,
+                                          label:
+                                              s.t('tile_quotations_returns'),
                                         ),
                                         _SidebarItem(
                                           keyId: 'bills',
@@ -888,6 +1005,13 @@ class _HomeShellState extends State<HomeShell> {
                                               Icons.assessment_rounded,
                                           label: s.t('tile_gst_reports'),
                                         ),
+                                        _SidebarItem(
+                                          keyId: 'analytics_backup',
+                                          index: 22,
+                                          icon: Icons.insights_outlined,
+                                          selectedIcon: Icons.insights_rounded,
+                                          label: s.t('tile_analytics_backup'),
+                                        ),
                                       ],
                                     ),
                                     _SidebarCategory(
@@ -938,6 +1062,15 @@ class _HomeShellState extends State<HomeShell> {
                                           label: s.t('tile_erp_plan'),
                                         ),
                                         _SidebarItem(
+                                          keyId: 'governance',
+                                          index: 21,
+                                          icon: Icons
+                                              .admin_panel_settings_outlined,
+                                          selectedIcon: Icons
+                                              .admin_panel_settings_rounded,
+                                          label: s.t('tile_governance'),
+                                        ),
+                                        _SidebarItem(
                                           keyId: 'settings',
                                           index: 7,
                                           icon: Icons.settings_outlined,
@@ -956,11 +1089,31 @@ class _HomeShellState extends State<HomeShell> {
                                     ),
                                   ];
 
+                                  final sidebarCategories = [
+                                    for (final cat in rawSidebarCategories)
+                                      _SidebarCategory(
+                                        title: cat.title,
+                                        items: cat.items
+                                            .where((item) =>
+                                                RolePermissionMatrix
+                                                    .canAccessTab(
+                                                        currentRole, item.keyId))
+                                            .toList(),
+                                      ),
+                                  ]
+                                      .where((cat) => cat.items.isNotEmpty)
+                                      .toList();
+
                                   final allNavItems = [
                                     homeNavItem,
                                     for (final cat in sidebarCategories)
                                       ...cat.items,
                                   ];
+                                  final effectiveTabIndex =
+                                      allNavItems.any(
+                                              (item) => item.index == _tabIndex)
+                                          ? _tabIndex
+                                          : 0;
                                   final navByKey = {
                                     for (final item in allNavItems)
                                       item.keyId: item,
@@ -1128,7 +1281,8 @@ class _HomeShellState extends State<HomeShell> {
 
                                   if (isDesktop) {
                                     final currentItem = allNavItems.firstWhere(
-                                      (item) => item.index == _tabIndex,
+                                      (item) =>
+                                          item.index == effectiveTabIndex,
                                       orElse: () => homeNavItem,
                                     );
                                     final currentTitle = currentItem.label;
@@ -1185,26 +1339,57 @@ class _HomeShellState extends State<HomeShell> {
                                                           fit: BoxFit.cover,
                                                         ),
                                                       ),
-                                                      if (_sidebarExpanded) ...[
-                                                        const SizedBox(
-                                                            width: 10),
-                                                        Expanded(
-                                                          child: Text(
-                                                            profile.brandName,
-                                                            maxLines: 1,
-                                                            overflow:
-                                                                TextOverflow
-                                                                    .ellipsis,
-                                                            style:
-                                                                const TextStyle(
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w800,
-                                                              fontSize: 15,
+                                                        if (_sidebarExpanded) ...[
+                                                          const SizedBox(
+                                                              width: 10),
+                                                          Expanded(
+                                                            child: Column(
+                                                              crossAxisAlignment:
+                                                                  CrossAxisAlignment
+                                                                      .start,
+                                                              mainAxisAlignment:
+                                                                  MainAxisAlignment
+                                                                      .center,
+                                                              children: [
+                                                                Text(
+                                                                  profile
+                                                                      .brandName,
+                                                                  maxLines: 1,
+                                                                  overflow:
+                                                                      TextOverflow
+                                                                          .ellipsis,
+                                                                  style:
+                                                                      const TextStyle(
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w800,
+                                                                    fontSize:
+                                                                        15,
+                                                                  ),
+                                                                ),
+                                                                if (roleAssignments
+                                                                    .isNotEmpty)
+                                                                  Text(
+                                                                    '${s.t('current_role_label')}: ${currentRole.toUpperCase()}',
+                                                                    maxLines: 1,
+                                                                    overflow:
+                                                                        TextOverflow
+                                                                            .ellipsis,
+                                                                    style:
+                                                                        TextStyle(
+                                                                      fontSize:
+                                                                          10,
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .w700,
+                                                                      color:
+                                                                          primary,
+                                                                    ),
+                                                                  ),
+                                                              ],
                                                             ),
                                                           ),
-                                                        ),
-                                                      ],
+                                                        ],
                                                       if (_sidebarExpanded)
                                                         IconButton(
                                                           tooltip: s.t(
@@ -1758,7 +1943,12 @@ class _HomeShellState extends State<HomeShell> {
                                                           ),
                                                         ),
                                                       ),
-                                                      if (_tabIndex != 2)
+                                                      if (effectiveTabIndex !=
+                                                              2 &&
+                                                          RolePermissionMatrix
+                                                              .canAccessTab(
+                                                                  currentRole,
+                                                                  'new_order'))
                                                         FilledButton.icon(
                                                           style: FilledButton
                                                               .styleFrom(
@@ -1783,8 +1973,8 @@ class _HomeShellState extends State<HomeShell> {
                                                       constraints:
                                                           const BoxConstraints(
                                                               maxWidth: 1200),
-                                                      child:
-                                                          allPages[_tabIndex],
+                                                      child: allPages[
+                                                          effectiveTabIndex],
                                                     ),
                                                   ),
                                                 ),
@@ -1937,7 +2127,9 @@ class _HomeShellState extends State<HomeShell> {
                         },
                       );
                     },
-                  ),
+                  );
+                },
+              ),
                 );
               },
             );

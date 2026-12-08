@@ -78,6 +78,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late String _defaultPayrollAccountId;
   late String _defaultPayrollPaymentMode;
 
+  // Phase 7 & 8 Enterprise Controls
+  late bool _blockCreditLimitExceeded;
+  late TextEditingController _lockedPeriodMonthCtrl;
+
   static const List<int> _presetColors = [
     0xFF0F766E,
     0xFF1D4ED8,
@@ -111,6 +115,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _flatCtrl = TextEditingController();
     _thresholdCtrl = TextEditingController();
     _belowCtrl = TextEditingController();
+    _lockedPeriodMonthCtrl = TextEditingController();
     _applyFromData(widget.profile, widget.rules);
   }
 
@@ -159,6 +164,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _autoLinkPayrollToCashBank = profile.autoLinkPayrollToCashBank;
     _defaultPayrollAccountId = profile.defaultPayrollAccountId;
     _defaultPayrollPaymentMode = profile.defaultPayrollPaymentMode;
+    _blockCreditLimitExceeded = profile.blockCreditLimitExceeded;
+    _lockedPeriodMonthCtrl.text = profile.lockedPeriodMonth;
   }
 
   @override
@@ -184,6 +191,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _flatCtrl.dispose();
     _thresholdCtrl.dispose();
     _belowCtrl.dispose();
+    _lockedPeriodMonthCtrl.dispose();
     for (final c in _customValueCtrls) {
       c.dispose();
     }
@@ -361,6 +369,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           autoLinkPayrollToCashBank: _autoLinkPayrollToCashBank,
           defaultPayrollAccountId: _defaultPayrollAccountId,
           defaultPayrollPaymentMode: _defaultPayrollPaymentMode,
+          blockCreditLimitExceeded: _blockCreditLimitExceeded,
+          lockedPeriodMonth: _lockedPeriodMonthCtrl.text.trim(),
         ),
       );
       await widget.service.saveDeliveryRules(
@@ -1134,6 +1144,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                       ),
                                     ),
                                   ],
+                                ),
+                                const Divider(height: 16),
+                                _sectionSubhead(s.t('tab_period_credit_policy')),
+                                SwitchListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  dense: true,
+                                  title: Text(
+                                    s.t('block_credit_limit_setting'),
+                                    style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600),
+                                  ),
+                                  subtitle: Text(
+                                    s.t('block_credit_limit_sub'),
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                  value: _blockCreditLimitExceeded,
+                                  onChanged: (v) => setState(
+                                      () => _blockCreditLimitExceeded = v),
+                                ),
+                                const SizedBox(height: 6),
+                                TextField(
+                                  controller: _lockedPeriodMonthCtrl,
+                                  decoration: InputDecoration(
+                                    labelText: s.t('period_lock_month'),
+                                    hintText: 'YYYY-MM',
+                                    helperText: s.t('period_lock_sub'),
+                                    helperMaxLines: 2,
+                                    isDense: true,
+                                    border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(10)),
+                                  ),
                                 ),
                                 const SizedBox(height: 10),
                                 SizedBox(

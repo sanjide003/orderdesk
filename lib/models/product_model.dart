@@ -3,6 +3,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 class ProductPack {
   final String label;
   final double price;
+  final double wholesalePrice;
+  final double distributorPrice;
+  final int wholesaleMinQty;
   final String taxNote;
   final double deliveryCharge;
   final double finishedStock;
@@ -11,15 +14,34 @@ class ProductPack {
   const ProductPack({
     required this.label,
     required this.price,
+    this.wholesalePrice = 0,
+    this.distributorPrice = 0,
+    this.wholesaleMinQty = 1,
     this.taxNote = '',
     this.deliveryCharge = 0,
     this.finishedStock = 0,
     this.unitCogs = 0,
   });
 
+  double effectivePriceFor(String tier, {int quantity = 1}) {
+    final normalized = tier.trim().toLowerCase();
+    if (normalized == 'distributor' && distributorPrice > 0) {
+      return distributorPrice;
+    }
+    if ((normalized == 'wholesale' ||
+            (wholesaleMinQty > 1 && quantity >= wholesaleMinQty)) &&
+        wholesalePrice > 0) {
+      return wholesalePrice;
+    }
+    return price;
+  }
+
   ProductPack copyWith({
     String? label,
     double? price,
+    double? wholesalePrice,
+    double? distributorPrice,
+    int? wholesaleMinQty,
     String? taxNote,
     double? deliveryCharge,
     double? finishedStock,
@@ -28,6 +50,9 @@ class ProductPack {
     return ProductPack(
       label: label ?? this.label,
       price: price ?? this.price,
+      wholesalePrice: wholesalePrice ?? this.wholesalePrice,
+      distributorPrice: distributorPrice ?? this.distributorPrice,
+      wholesaleMinQty: wholesaleMinQty ?? this.wholesaleMinQty,
       taxNote: taxNote ?? this.taxNote,
       deliveryCharge: deliveryCharge ?? this.deliveryCharge,
       finishedStock: finishedStock ?? this.finishedStock,
@@ -39,6 +64,9 @@ class ProductPack {
     return ProductPack(
       label: (map['label'] ?? '') as String,
       price: ((map['price'] ?? 0) as num).toDouble(),
+      wholesalePrice: ((map['wholesalePrice'] ?? 0) as num).toDouble(),
+      distributorPrice: ((map['distributorPrice'] ?? 0) as num).toDouble(),
+      wholesaleMinQty: (map['wholesaleMinQty'] ?? 1) as int,
       taxNote: (map['taxNote'] ?? '') as String,
       deliveryCharge: ((map['deliveryCharge'] ?? 0) as num).toDouble(),
       finishedStock: ((map['finishedStock'] ?? 0) as num).toDouble(),
@@ -49,6 +77,9 @@ class ProductPack {
   Map<String, dynamic> toMap() => {
         'label': label,
         'price': price,
+        'wholesalePrice': wholesalePrice,
+        'distributorPrice': distributorPrice,
+        'wholesaleMinQty': wholesaleMinQty,
         'taxNote': taxNote,
         'deliveryCharge': deliveryCharge,
         'finishedStock': finishedStock,

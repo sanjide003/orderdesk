@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import '../models/accounting_models.dart';
 import '../models/business_profile.dart';
+import '../models/enterprise_models.dart';
 import '../models/manufacturing_models.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
@@ -162,59 +163,72 @@ class _GstReportsScreenState extends State<GstReportsScreen>
                                       stream: widget.service.watchPayrollRuns(),
                                       builder: (context, runSnap) {
                                         final payrollRuns = runSnap.data ?? [];
-                                        final pnl =
-                                            AccountingService.buildPnlSummary(
-                                          orders: widget.orders,
-                                          entries: entries,
-                                          purchases: purchases,
-                                          products: widget.products,
-                                          rawMaterials: rawMaterials,
-                                          stockMovements: movements,
-                                          payrollRuns: payrollRuns,
-                                          start: start,
-                                          end: end,
-                                        );
-                                        final gstr1 =
-                                            AccountingService.buildGstr1Summary(
-                                          orders: widget.orders,
-                                          products: widget.products,
-                                          profile: widget.profile,
-                                          start: start,
-                                          end: end,
-                                        );
-                                        final itc = AccountingService
-                                            .buildPurchaseItcSummary(
-                                          purchases: purchases,
-                                          start: start,
-                                          end: end,
-                                        );
-                                        final gstr3b = AccountingService
-                                            .buildGstr3bSummary(
-                                          gstr1: gstr1,
-                                          pnl: pnl,
-                                          itc: itc,
-                                          includePurchaseItc: widget.profile
-                                              .autoIncludePurchaseItcInGstr3b,
-                                          isRegularGst:
-                                              widget.profile.gstRegime !=
-                                                  'composition',
-                                        );
-                                        final balanceSheet = AccountingService
-                                            .buildBalanceSheetSummary(
-                                          accounts: accounts,
-                                          orders: widget.orders,
-                                          entries: entries,
-                                          suppliers: suppliers,
-                                          purchases: purchases,
-                                          products: widget.products,
-                                          rawMaterials: rawMaterials,
-                                          stockMovements: movements,
-                                          staff: staff,
-                                          staffAdvances: staffAdvances,
-                                          payrollRuns: payrollRuns,
-                                          profile: widget.profile,
-                                          gstr3b: gstr3b,
-                                        );
+                                        return StreamBuilder<
+                                            List<CreditDebitNoteModel>>(
+                                          stream: widget.service
+                                              .watchCreditDebitNotes(),
+                                          builder: (context, cdnSnap) {
+                                            final notes = cdnSnap.data ?? [];
+                                            final pnl = AccountingService
+                                                .buildPnlSummary(
+                                              orders: widget.orders,
+                                              entries: entries,
+                                              purchases: purchases,
+                                              products: widget.products,
+                                              rawMaterials: rawMaterials,
+                                              stockMovements: movements,
+                                              payrollRuns: payrollRuns,
+                                              creditDebitNotes: notes,
+                                              start: start,
+                                              end: end,
+                                            );
+                                            final gstr1 = AccountingService
+                                                .buildGstr1Summary(
+                                              orders: widget.orders,
+                                              products: widget.products,
+                                              profile: widget.profile,
+                                              creditDebitNotes: notes,
+                                              start: start,
+                                              end: end,
+                                            );
+                                            final itc = AccountingService
+                                                .buildPurchaseItcSummary(
+                                              purchases: purchases,
+                                              start: start,
+                                              end: end,
+                                            );
+                                            final gstr3b = AccountingService
+                                                .buildGstr3bSummary(
+                                              gstr1: gstr1,
+                                              pnl: pnl,
+                                              itc: itc,
+                                              creditDebitNotes: notes,
+                                              start: start,
+                                              end: end,
+                                              includePurchaseItc: widget.profile
+                                                  .autoIncludePurchaseItcInGstr3b,
+                                              isRegularGst:
+                                                  widget.profile.gstRegime !=
+                                                      'composition',
+                                            );
+                                            final balanceSheet =
+                                                AccountingService
+                                                    .buildBalanceSheetSummary(
+                                              accounts: accounts,
+                                              orders: widget.orders,
+                                              entries: entries,
+                                              suppliers: suppliers,
+                                              purchases: purchases,
+                                              products: widget.products,
+                                              rawMaterials: rawMaterials,
+                                              stockMovements: movements,
+                                              staff: staff,
+                                              staffAdvances: staffAdvances,
+                                              payrollRuns: payrollRuns,
+                                              profile: widget.profile,
+                                              creditDebitNotes: notes,
+                                              gstr3b: gstr3b,
+                                            );
 
         final bodyContent = Column(
           children: [
@@ -356,6 +370,8 @@ class _GstReportsScreenState extends State<GstReportsScreen>
           ),
           body: bodyContent,
         );
+                                          },
+                                        );
                                       },
                                     );
                                   },
@@ -430,6 +446,19 @@ class _GstReportsScreenState extends State<GstReportsScreen>
                       s.t('staff_payroll_expense'),
                       '-${TemplateEngine.formatMoney(pnl.staffPayrollExpense)}',
                       color: Colors.red.shade700,
+                    ),
+                  if (pnl.creditNotesTaxable > 0)
+                    _metricRow(
+                      s.t('credit_note'),
+                      '-${TemplateEngine.formatMoney(pnl.creditNotesTaxable)}',
+                      color: Colors.red.shade700,
+                    ),
+                  if (pnl.rtoLogisticsLoss > 0 || pnl.rtoOrdersCount > 0)
+                    _metricRow(
+                      s.t('rto_freight_loss'),
+                      '-${TemplateEngine.formatMoney(pnl.rtoLogisticsLoss)}',
+                      sub: '${pnl.rtoOrdersCount} RTO',
+                      color: Colors.deepOrange.shade700,
                     ),
                   if (pnl.promoSampleCost > 0)
                     _metricRow(
@@ -541,15 +570,21 @@ class _GstReportsScreenState extends State<GstReportsScreen>
                     s.t('b2c_invoices'),
                     '${gstr1.b2cInvoices.length} · ${TemplateEngine.formatMoney(gstr1.b2cInvoices.fold(0.0, (a, b) => a + b.invoiceTotal))}',
                   ),
+                  if (gstr1.creditNotes.isNotEmpty)
+                    _metricRow(
+                      'CDNR (${s.t("credit_note")})',
+                      '${gstr1.creditNotes.length} · -${TemplateEngine.formatMoney(gstr1.creditNoteTotal)}',
+                      color: Colors.red.shade700,
+                    ),
                   const Divider(),
                   _metricRow('Taxable Value',
-                      TemplateEngine.formatMoney(gstr1.totalTaxable)),
+                      TemplateEngine.formatMoney(gstr1.netTaxableValue)),
                   _metricRow(
-                      'CGST', TemplateEngine.formatMoney(gstr1.totalCgst)),
+                      'CGST', TemplateEngine.formatMoney(gstr1.totalCgst - gstr1.creditNoteCgst)),
                   _metricRow(
-                      'SGST', TemplateEngine.formatMoney(gstr1.totalSgst)),
+                      'SGST', TemplateEngine.formatMoney(gstr1.totalSgst - gstr1.creditNoteSgst)),
                   _metricRow(
-                      'IGST', TemplateEngine.formatMoney(gstr1.totalIgst)),
+                      'IGST', TemplateEngine.formatMoney(gstr1.totalIgst - gstr1.creditNoteIgst)),
                   _metricRow(
                     'Total Output GST',
                     TemplateEngine.formatMoney(gstr1.totalOutputTax),

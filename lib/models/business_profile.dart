@@ -84,6 +84,10 @@ class BusinessProfile {
   ];
   final List<String> pinnedTabs;
 
+  // Phase 7 & 8 Enterprise Controls
+  final bool blockCreditLimitExceeded;
+  final String lockedPeriodMonth; // e.g. '2026-11' prevents edits on or before month
+
   const BusinessProfile({
     required this.brandName,
     this.legalName = '',
@@ -120,6 +124,8 @@ class BusinessProfile {
     this.defaultPayrollAccountId = 'acc_bank',
     this.defaultPayrollPaymentMode = 'Bank Transfer',
     this.pinnedTabs = defaultPinnedTabs,
+    this.blockCreditLimitExceeded = false,
+    this.lockedPeriodMonth = '',
   });
 
   factory BusinessProfile.fromMap(Map<String, dynamic> map) {
@@ -185,6 +191,9 @@ class BusinessProfile {
       defaultPayrollPaymentMode:
           (map['defaultPayrollPaymentMode'] ?? 'Bank Transfer') as String,
       pinnedTabs: parsedPinned,
+      blockCreditLimitExceeded:
+          (map['blockCreditLimitExceeded'] ?? false) as bool,
+      lockedPeriodMonth: (map['lockedPeriodMonth'] ?? '') as String,
     );
   }
 
@@ -224,6 +233,8 @@ class BusinessProfile {
         'defaultPayrollAccountId': defaultPayrollAccountId,
         'defaultPayrollPaymentMode': defaultPayrollPaymentMode,
         'pinnedTabs': pinnedTabs,
+        'blockCreditLimitExceeded': blockCreditLimitExceeded,
+        'lockedPeriodMonth': lockedPeriodMonth,
       };
 
   BusinessProfile copyWith({
@@ -262,6 +273,8 @@ class BusinessProfile {
     String? defaultPayrollAccountId,
     String? defaultPayrollPaymentMode,
     List<String>? pinnedTabs,
+    bool? blockCreditLimitExceeded,
+    String? lockedPeriodMonth,
   }) {
     return BusinessProfile(
       brandName: brandName ?? this.brandName,
@@ -311,6 +324,9 @@ class BusinessProfile {
       defaultPayrollPaymentMode:
           defaultPayrollPaymentMode ?? this.defaultPayrollPaymentMode,
       pinnedTabs: pinnedTabs ?? this.pinnedTabs,
+      blockCreditLimitExceeded:
+          blockCreditLimitExceeded ?? this.blockCreditLimitExceeded,
+      lockedPeriodMonth: lockedPeriodMonth ?? this.lockedPeriodMonth,
     );
   }
 }

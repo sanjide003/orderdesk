@@ -2,12 +2,17 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import '../models/business_profile.dart';
 import '../models/customer_model.dart';
+import '../models/enterprise_models.dart';
 import '../models/order_model.dart';
+import '../models/purchase_models.dart';
+import '../services/accounting_service.dart';
 import '../services/app_strings.dart';
 import '../services/excel_import_service.dart';
 import '../services/firestore_service.dart';
 import '../services/lakfa_seed_data.dart';
+import '../services/pdf_document_service.dart';
 import '../services/pincode_service.dart';
+import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
 import '../services/whatsapp_service.dart';
 import '../widgets/message_history_view.dart';
@@ -32,6 +37,8 @@ class _CustomersScreenState extends State<CustomersScreen> {
   final _searchCtrl = TextEditingController();
   String _query = '';
   bool _importing = false;
+  bool _showAging = false;
+  int _agingTab = 0; // 0 = Customer Receivables, 1 = Supplier Payables
 
   @override
   void dispose() {
@@ -60,6 +67,21 @@ class _CustomersScreenState extends State<CustomersScreen> {
     final pinCtrl = TextEditingController(text: existing?.pincode ?? '');
     final distCtrl = TextEditingController(text: existing?.district ?? '');
     final stateCtrl = TextEditingController(text: existing?.state ?? '');
+    final gstinCtrl =
+        TextEditingController(text: existing?.customerGstin ?? '');
+    String priceTier = CustomerModel.priceTiers.contains(existing?.priceTier)
+        ? existing!.priceTier
+        : 'retail';
+    final creditLimitCtrl = TextEditingController(
+      text: existing != null && existing.creditLimit > 0
+          ? existing.creditLimit.toStringAsFixed(0)
+          : '',
+    );
+    final termsCtrl = TextEditingController(
+      text: existing != null && existing.paymentTermsDays > 0
+          ? '${existing.paymentTermsDays}'
+          : '',
+    );
     final notesCtrl = TextEditingController(text: existing?.notes ?? '');
     bool lookingUpPin = false;
 
@@ -204,6 +226,80 @@ class _CustomersScreenState extends State<CustomersScreen> {
                       ),
                     ),
                     const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: gstinCtrl,
+                            textCapitalization: TextCapitalization.characters,
+                            decoration: InputDecoration(
+                              labelText: s.t('customer_gstin'),
+                              isDense: true,
+                              border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10)),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            initialValue: priceTier,
+                            isDense: true,
+                            decoration: InputDecoration(
+                              labelText: s.t('pricing_tier'),
+                              border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10)),
+                            ),
+                            items: [
+                              DropdownMenuItem(
+                                  value: 'retail',
+                                  child: Text(s.t('tier_retail'))),
+                              DropdownMenuItem(
+                                  value: 'wholesale',
+                                  child: Text(s.t('tier_wholesale'))),
+                              DropdownMenuItem(
+                                  value: 'distributor',
+                                  child: Text(s.t('tier_distributor'))),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) setModalState(() => priceTier = v);
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: creditLimitCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: InputDecoration(
+                              labelText: s.t('credit_limit'),
+                              prefixText: '₹',
+                              isDense: true,
+                              border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10)),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: termsCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: InputDecoration(
+                              labelText: s.t('payment_terms_days'),
+                              isDense: true,
+                              border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10)),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
                     TextField(
                       controller: notesCtrl,
                       decoration: InputDecoration(
@@ -254,6 +350,14 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                 pincode: pinCtrl.text.trim(),
                                 district: distCtrl.text.trim(),
                                 state: stateCtrl.text.trim(),
+                                customerGstin:
+                                    gstinCtrl.text.trim().toUpperCase(),
+                                priceTier: priceTier,
+                                creditLimit: double.tryParse(
+                                        creditLimitCtrl.text.trim()) ??
+                                    0,
+                                paymentTermsDays:
+                                    int.tryParse(termsCtrl.text.trim()) ?? 0,
                                 notes: notesCtrl.text.trim(),
                                 source: existing?.source ?? 'manual',
                                 createdAt: existing?.createdAt ?? now,
@@ -579,8 +683,85 @@ class _CustomersScreenState extends State<CustomersScreen> {
     }
   }
 
-  Widget _customerCard(BuildContext context, CustomerModel c, AppStrings s,
-      Color primary) {
+  Future<void> _downloadCustomerStatementPdf(
+    BuildContext context,
+    CustomerModel customer,
+    BusinessProfile profile,
+    AppStrings s,
+  ) async {
+    try {
+      final orders = await widget.service.watchOrders().first;
+      final notes = await widget.service.watchCreditDebitNotes().first;
+      final rows = AccountingService.buildCustomerStatementMovements(
+        customer: customer,
+        orders: orders,
+        creditNotes: notes,
+      );
+      final bytes = await PdfDocumentService.buildPartyStatementPdf(
+        partyName: customer.name,
+        partyPhone: customer.phone,
+        partyGstin: customer.customerGstin,
+        partyType: 'Customer',
+        rows: rows,
+        profile: profile,
+      );
+      await PdfDocumentService.downloadOrSharePdf(
+        bytes,
+        'statement_${customer.name.replaceAll(' ', '_')}.pdf',
+      );
+    } catch (_) {
+      if (context.mounted) {
+        UiHelpers.showFeedback(context, s.t('action_failed'), isError: true);
+      }
+    }
+  }
+
+  Future<void> _downloadSupplierStatementPdf(
+    BuildContext context,
+    SupplierModel supplier,
+    BusinessProfile profile,
+    AppStrings s,
+  ) async {
+    try {
+      final purchases = await widget.service.watchPurchases().first;
+      final notes = await widget.service.watchCreditDebitNotes().first;
+      final rows = AccountingService.buildSupplierStatementMovements(
+        supplier: supplier,
+        purchases: purchases,
+        debitNotes: notes,
+      );
+      final bytes = await PdfDocumentService.buildPartyStatementPdf(
+        partyName: supplier.name,
+        partyPhone: supplier.phone,
+        partyGstin: supplier.gstin,
+        partyType: 'Supplier',
+        rows: rows,
+        profile: profile,
+      );
+      await PdfDocumentService.downloadOrSharePdf(
+        bytes,
+        'supplier_statement_${supplier.name.replaceAll(' ', '_')}.pdf',
+      );
+    } catch (_) {
+      if (context.mounted) {
+        UiHelpers.showFeedback(context, s.t('action_failed'), isError: true);
+      }
+    }
+  }
+
+  String _tierLabel(AppStrings s, String tier) {
+    switch (tier) {
+      case 'wholesale':
+        return s.t('tier_wholesale');
+      case 'distributor':
+        return s.t('tier_distributor');
+      default:
+        return s.t('tier_retail');
+    }
+  }
+
+  Widget _customerCard(BuildContext context, CustomerModel c,
+      BusinessProfile profile, AppStrings s, Color primary) {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -680,6 +861,26 @@ class _CustomersScreenState extends State<CustomersScreen> {
               style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
             ),
           ],
+          if (c.priceTier != 'retail' ||
+              c.creditLimit > 0 ||
+              c.customerGstin.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              [
+                if (c.priceTier != 'retail') _tierLabel(s, c.priceTier),
+                if (c.creditLimit > 0)
+                  '${s.t("credit_limit")}: ${TemplateEngine.formatMoney(c.creditLimit)}',
+                if (c.customerGstin.isNotEmpty) 'GSTIN: ${c.customerGstin}',
+              ].join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                color: Colors.indigo.shade700,
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           Row(
             children: [
@@ -695,6 +896,14 @@ class _CustomersScreenState extends State<CustomersScreen> {
                   phone: c.phone,
                 ),
                 icon: const Icon(Icons.history_rounded, size: 16),
+              ),
+              const SizedBox(width: 4),
+              IconButton.outlined(
+                tooltip: s.t('party_statement_pdf'),
+                visualDensity: VisualDensity.compact,
+                onPressed: () =>
+                    _downloadCustomerStatementPdf(context, c, profile, s),
+                icon: const Icon(Icons.receipt_long_outlined, size: 16),
               ),
               const SizedBox(width: 6),
               Expanded(
@@ -786,159 +995,210 @@ class _CustomersScreenState extends State<CustomersScreen> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Wrap(
-                                    spacing: 10,
-                                    runSpacing: 10,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    children: [
-                                      SizedBox(
-                                        width: isWide
-                                            ? 360
-                                            : constraints.maxWidth - 32,
-                                        child: TextField(
-                                          controller: _searchCtrl,
-                                          onChanged: (v) =>
-                                              setState(() => _query = v.trim()),
-                                          decoration: InputDecoration(
-                                            labelText:
-                                                s.t('search_customers_label'),
-                                            hintText: s.t('search_customers'),
-                                            prefixIcon: const Icon(Icons.search,
-                                                size: 18),
-                                            suffixIcon: _query.isNotEmpty
-                                                ? IconButton(
-                                                    icon: const Icon(
-                                                        Icons.clear,
-                                                        size: 16),
-                                                    onPressed: () {
-                                                      _searchCtrl.clear();
-                                                      setState(
-                                                          () => _query = '');
-                                                    },
-                                                  )
-                                                : null,
-                                            isDense: true,
-                                            border: OutlineInputBorder(
-                                                borderRadius:
-                                                    BorderRadius.circular(10)),
+                                  SizedBox(
+                                    width: double.infinity,
+                                    child: SegmentedButton<bool>(
+                                      style: const ButtonStyle(
+                                          visualDensity: VisualDensity.compact),
+                                      segments: [
+                                        ButtonSegment(
+                                          value: false,
+                                          icon: const Icon(
+                                              Icons.people_alt_outlined,
+                                              size: 16),
+                                          label: Text(s.t('tile_customers'),
+                                              style: const TextStyle(
+                                                  fontSize: 11.5)),
+                                        ),
+                                        ButtonSegment(
+                                          value: true,
+                                          icon: const Icon(
+                                              Icons.hourglass_bottom_rounded,
+                                              size: 16),
+                                          label: Text(
+                                              s.t('tab_receivables_aging'),
+                                              style: const TextStyle(
+                                                  fontSize: 11.5)),
+                                        ),
+                                      ],
+                                      selected: {_showAging},
+                                      onSelectionChanged: (set) => setState(
+                                          () => _showAging = set.first),
+                                    ),
+                                  ),
+                                  if (!_showAging) ...[
+                                    const SizedBox(height: 10),
+                                    Wrap(
+                                      spacing: 10,
+                                      runSpacing: 10,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        SizedBox(
+                                          width: isWide
+                                              ? 360
+                                              : constraints.maxWidth - 32,
+                                          child: TextField(
+                                            controller: _searchCtrl,
+                                            onChanged: (v) => setState(
+                                                () => _query = v.trim()),
+                                            decoration: InputDecoration(
+                                              labelText:
+                                                  s.t('search_customers_label'),
+                                              hintText: s.t('search_customers'),
+                                              prefixIcon: const Icon(
+                                                  Icons.search,
+                                                  size: 18),
+                                              suffixIcon: _query.isNotEmpty
+                                                  ? IconButton(
+                                                      icon: const Icon(
+                                                          Icons.clear,
+                                                          size: 16),
+                                                      onPressed: () {
+                                                        _searchCtrl.clear();
+                                                        setState(
+                                                            () => _query = '');
+                                                      },
+                                                    )
+                                                  : null,
+                                              isDense: true,
+                                              border: OutlineInputBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                          10)),
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                      OutlinedButton.icon(
-                                        onPressed: () =>
-                                            _downloadTemplate(context, s),
-                                        icon: const Icon(Icons.download_rounded,
-                                            size: 17),
-                                        label:
-                                            Text(s.t('download_sample_excel')),
-                                      ),
-                                      FilledButton.tonalIcon(
-                                        onPressed: () =>
-                                            _handleExcelUpload(context, s),
-                                        icon: const Icon(
-                                            Icons.upload_file_rounded,
-                                            size: 17),
-                                        label: Text(s.t('upload_excel')),
-                                      ),
-                                      if (isWide)
-                                        FilledButton.icon(
-                                          style: FilledButton.styleFrom(
-                                              backgroundColor: primary),
+                                        OutlinedButton.icon(
                                           onPressed: () =>
-                                              _openCustomerEditor(context, s),
+                                              _downloadTemplate(context, s),
                                           icon: const Icon(
-                                              Icons.person_add_alt_1_rounded,
+                                              Icons.download_rounded,
                                               size: 17),
-                                          label: Text(s.t('add_customer')),
+                                          label: Text(
+                                              s.t('download_sample_excel')),
                                         ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    s.t('excel_columns_hint'),
-                                    style: TextStyle(
-                                        fontSize: 11,
-                                        color: Colors.grey.shade600),
-                                  ),
+                                        FilledButton.tonalIcon(
+                                          onPressed: () =>
+                                              _handleExcelUpload(context, s),
+                                          icon: const Icon(
+                                              Icons.upload_file_rounded,
+                                              size: 17),
+                                          label: Text(s.t('upload_excel')),
+                                        ),
+                                        if (isWide)
+                                          FilledButton.icon(
+                                            style: FilledButton.styleFrom(
+                                                backgroundColor: primary),
+                                            onPressed: () =>
+                                                _openCustomerEditor(context, s),
+                                            icon: const Icon(
+                                                Icons.person_add_alt_1_rounded,
+                                                size: 17),
+                                            label: Text(s.t('add_customer')),
+                                          ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      s.t('excel_columns_hint'),
+                                      style: TextStyle(
+                                          fontSize: 11,
+                                          color: Colors.grey.shade600),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),
                             const Divider(height: 1),
                             Expanded(
-                              child: filtered.isEmpty
-                                  ? Center(
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(24),
-                                        child: Column(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          children: [
-                                            Icon(Icons.people_outline_rounded,
-                                                size: 48,
-                                                color: Colors.grey.shade400),
-                                            const SizedBox(height: 10),
-                                            Text(s.t('no_customers'),
-                                                style: TextStyle(
-                                                    color: Colors.grey.shade600,
-                                                    fontWeight:
-                                                        FontWeight.w600)),
-                                            const SizedBox(height: 14),
-                                            Wrap(
-                                              spacing: 10,
-                                              runSpacing: 10,
-                                              alignment: WrapAlignment.center,
+                              child: _showAging
+                                  ? _buildAgingView(
+                                      context, customers, profile, s, primary)
+                                  : filtered.isEmpty
+                                      ? Center(
+                                          child: Padding(
+                                            padding: const EdgeInsets.all(24),
+                                            child: Column(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.center,
                                               children: [
-                                                OutlinedButton.icon(
-                                                  onPressed: () =>
-                                                      _downloadTemplate(
-                                                          context, s),
-                                                  icon: const Icon(
-                                                      Icons.download_rounded,
-                                                      size: 18),
-                                                  label: Text(s.t(
-                                                      'download_sample_excel')),
-                                                ),
-                                                FilledButton.icon(
-                                                  onPressed: () =>
-                                                      _handleExcelUpload(
-                                                          context, s),
-                                                  icon: const Icon(
-                                                      Icons.upload_file_rounded,
-                                                      size: 18),
-                                                  label:
-                                                      Text(s.t('upload_excel')),
+                                                Icon(
+                                                    Icons
+                                                        .people_outline_rounded,
+                                                    size: 48,
+                                                    color:
+                                                        Colors.grey.shade400),
+                                                const SizedBox(height: 10),
+                                                Text(s.t('no_customers'),
+                                                    style: TextStyle(
+                                                        color: Colors
+                                                            .grey.shade600,
+                                                        fontWeight:
+                                                            FontWeight.w600)),
+                                                const SizedBox(height: 14),
+                                                Wrap(
+                                                  spacing: 10,
+                                                  runSpacing: 10,
+                                                  alignment:
+                                                      WrapAlignment.center,
+                                                  children: [
+                                                    OutlinedButton.icon(
+                                                      onPressed: () =>
+                                                          _downloadTemplate(
+                                                              context, s),
+                                                      icon: const Icon(
+                                                          Icons
+                                                              .download_rounded,
+                                                          size: 18),
+                                                      label: Text(s.t(
+                                                          'download_sample_excel')),
+                                                    ),
+                                                    FilledButton.icon(
+                                                      onPressed: () =>
+                                                          _handleExcelUpload(
+                                                              context, s),
+                                                      icon: const Icon(
+                                                          Icons
+                                                              .upload_file_rounded,
+                                                          size: 18),
+                                                      label: Text(
+                                                          s.t('upload_excel')),
+                                                    ),
+                                                  ],
                                                 ),
                                               ],
                                             ),
-                                          ],
-                                        ),
-                                      ),
-                                    )
-                                  : isWide
-                                      ? GridView.builder(
-                                          padding: const EdgeInsets.fromLTRB(
-                                              16, 16, 16, 80),
-                                          gridDelegate:
-                                              const SliverGridDelegateWithMaxCrossAxisExtent(
-                                            maxCrossAxisExtent: 420,
-                                            mainAxisSpacing: 10,
-                                            crossAxisSpacing: 10,
-                                            mainAxisExtent: 158,
                                           ),
-                                          itemCount: filtered.length,
-                                          itemBuilder: (ctx, i) => _customerCard(
-                                              ctx, filtered[i], s, primary),
                                         )
-                                      : ListView.separated(
-                                          padding: const EdgeInsets.fromLTRB(
-                                              12, 10, 12, 80),
-                                          itemCount: filtered.length,
-                                          separatorBuilder: (_, __) =>
-                                              const SizedBox(height: 8),
-                                          itemBuilder: (ctx, i) => _customerCard(
-                                              ctx, filtered[i], s, primary),
-                                        ),
+                                      : isWide
+                                          ? GridView.builder(
+                                              padding:
+                                                  const EdgeInsets.fromLTRB(
+                                                      16, 16, 16, 80),
+                                              gridDelegate:
+                                                  const SliverGridDelegateWithMaxCrossAxisExtent(
+                                                maxCrossAxisExtent: 420,
+                                                mainAxisSpacing: 10,
+                                                crossAxisSpacing: 10,
+                                                mainAxisExtent: 184,
+                                              ),
+                                              itemCount: filtered.length,
+                                              itemBuilder: (ctx, i) =>
+                                                  _customerCard(ctx,
+                                                      filtered[i], profile, s, primary),
+                                            )
+                                          : ListView.separated(
+                                              padding:
+                                                  const EdgeInsets.fromLTRB(
+                                                      12, 10, 12, 80),
+                                              itemCount: filtered.length,
+                                              separatorBuilder: (_, __) =>
+                                                  const SizedBox(height: 8),
+                                              itemBuilder: (ctx, i) =>
+                                                  _customerCard(ctx,
+                                                      filtered[i], profile, s, primary),
+                                            ),
                             ),
                           ],
                         );
@@ -991,6 +1251,374 @@ class _CustomersScreenState extends State<CustomersScreen> {
           },
         );
       },
+    );
+  }
+  Widget _buildAgingView(
+    BuildContext context,
+    List<CustomerModel> customers,
+    BusinessProfile profile,
+    AppStrings s,
+    Color primary,
+  ) {
+    return StreamBuilder<List<OrderModel>>(
+      stream: widget.service.watchOrders(),
+      builder: (context, ordSnap) {
+        final orders = ordSnap.data ?? [];
+        return StreamBuilder<List<CreditDebitNoteModel>>(
+          stream: widget.service.watchCreditDebitNotes(),
+          builder: (context, noteSnap) {
+            final notes = noteSnap.data ?? [];
+            return StreamBuilder<List<SupplierModel>>(
+              stream: widget.service.watchSuppliers(),
+              builder: (context, supSnap) {
+                final suppliers = supSnap.data ?? [];
+                return StreamBuilder<List<PurchaseModel>>(
+                  stream: widget.service.watchPurchases(),
+                  builder: (context, purSnap) {
+                    final purchases = purSnap.data ?? [];
+                    final receivables =
+                        AccountingService.buildCustomerReceivablesAging(
+                      customers: customers,
+                      orders: orders,
+                      creditNotes: notes,
+                    ).where((r) => r.totalDue > 0 || r.customer.creditLimit > 0).toList();
+
+                    final payables =
+                        AccountingService.buildSupplierPayablesAging(
+                      suppliers: suppliers,
+                      purchases: purchases,
+                      debitNotes: notes,
+                    ).where((r) => r.totalDue > 0).toList();
+
+                    final totalRec = receivables.fold<double>(
+                        0, (sum, r) => sum + r.totalDue);
+                    final totalPay =
+                        payables.fold<double>(0, (sum, r) => sum + r.totalDue);
+
+                    return ListView(
+                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 48),
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: ChoiceChip(
+                                selected: _agingTab == 0,
+                                selectedColor: primary,
+                                label: SizedBox(
+                                  width: double.infinity,
+                                  child: Text(
+                                    '${s.t("receivables_aging")} (${TemplateEngine.formatMoney(totalRec)})',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: _agingTab == 0
+                                          ? Colors.white
+                                          : Colors.black87,
+                                    ),
+                                  ),
+                                ),
+                                onSelected: (_) =>
+                                    setState(() => _agingTab = 0),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: ChoiceChip(
+                                selected: _agingTab == 1,
+                                selectedColor: primary,
+                                label: SizedBox(
+                                  width: double.infinity,
+                                  child: Text(
+                                    '${s.t("payables_aging")} (${TemplateEngine.formatMoney(totalPay)})',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: _agingTab == 1
+                                          ? Colors.white
+                                          : Colors.black87,
+                                    ),
+                                  ),
+                                ),
+                                onSelected: (_) =>
+                                    setState(() => _agingTab = 1),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        if (_agingTab == 0) ...[
+                          if (receivables.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Center(
+                                child: Text(
+                                  s.t('no_customers'),
+                                  style: TextStyle(color: Colors.grey.shade600),
+                                ),
+                              ),
+                            )
+                          else
+                            for (final r in receivables)
+                              Container(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: r.overLimit
+                                      ? Colors.red.shade50
+                                      : Colors.white,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: r.overLimit
+                                        ? Colors.red.shade300
+                                        : Colors.black12,
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            '${r.customer.name} (${r.unpaidCount} bills)',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 13.5,
+                                            ),
+                                          ),
+                                        ),
+                                        Text(
+                                          TemplateEngine.formatMoney(
+                                              r.totalDue),
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 14,
+                                            color: r.overLimit
+                                                ? Colors.red.shade800
+                                                : primary,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures()
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 4,
+                                      children: [
+                                        _agingBucketBadge(
+                                          s.t('bucket_0_30'),
+                                          r.bucket0To30,
+                                          Colors.teal.shade700,
+                                        ),
+                                        _agingBucketBadge(
+                                          s.t('bucket_31_60'),
+                                          r.bucket31To60,
+                                          Colors.amber.shade800,
+                                        ),
+                                        _agingBucketBadge(
+                                          s.t('bucket_61_plus'),
+                                          r.bucket61Plus,
+                                          Colors.red.shade700,
+                                        ),
+                                        if (r.customer.creditLimit > 0)
+                                          _agingBucketBadge(
+                                            s.t('credit_limit'),
+                                            r.customer.creditLimit,
+                                            r.overLimit
+                                                ? Colors.red.shade800
+                                                : Colors.indigo.shade700,
+                                          ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Row(
+                                      children: [
+                                        OutlinedButton.icon(
+                                          style: OutlinedButton.styleFrom(
+                                              visualDensity:
+                                                  VisualDensity.compact),
+                                          onPressed: () =>
+                                              _downloadCustomerStatementPdf(
+                                                  context,
+                                                  r.customer,
+                                                  profile,
+                                                  s),
+                                          icon: const Icon(
+                                              Icons.picture_as_pdf_outlined,
+                                              size: 14),
+                                          label: Text(
+                                            s.t('party_statement_pdf'),
+                                            style:
+                                                const TextStyle(fontSize: 11),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        if (r.customer.phone
+                                                .trim()
+                                                .isNotEmpty &&
+                                            r.totalDue > 0)
+                                          FilledButton.icon(
+                                            style: FilledButton.styleFrom(
+                                              backgroundColor:
+                                                  const Color(0xFF16A34A),
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                            ),
+                                            onPressed: () {
+                                              final msg =
+                                                  'Hello ${r.customer.name}, gentle payment reminder from ${profile.brandName}. Your outstanding balance is ${TemplateEngine.formatMoney(r.totalDue)}. Please remit at your earliest convenience.';
+                                              WhatsAppService.openDirectChat(
+                                                phone: r.customer.phone,
+                                                message: msg,
+                                                logMeta: WhatsAppLogMeta(
+                                                  recipientName:
+                                                      r.customer.name,
+                                                  customerId: r.customer.id,
+                                                  mode: 'due_reminder',
+                                                ),
+                                              );
+                                            },
+                                            icon: const Icon(
+                                                Icons.send_rounded,
+                                                size: 14),
+                                            label: Text(
+                                              s.t('send_due_reminder'),
+                                              style:
+                                                  const TextStyle(fontSize: 11),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                        ] else ...[
+                          if (payables.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Center(
+                                child: Text(
+                                  s.t('no_suppliers_yet'),
+                                  style: TextStyle(color: Colors.grey.shade600),
+                                ),
+                              ),
+                            )
+                          else
+                            for (final p in payables)
+                              Container(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: Colors.black12),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            '${p.supplier.name} (${p.unpaidCount} bills)',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 13.5,
+                                            ),
+                                          ),
+                                        ),
+                                        Text(
+                                          TemplateEngine.formatMoney(
+                                              p.totalDue),
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 14,
+                                            color: Colors.red.shade700,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures()
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 4,
+                                      children: [
+                                        _agingBucketBadge(
+                                          s.t('bucket_0_30'),
+                                          p.bucket0To30,
+                                          Colors.teal.shade700,
+                                        ),
+                                        _agingBucketBadge(
+                                          s.t('bucket_31_60'),
+                                          p.bucket31To60,
+                                          Colors.amber.shade800,
+                                        ),
+                                        _agingBucketBadge(
+                                          s.t('bucket_61_plus'),
+                                          p.bucket61Plus,
+                                          Colors.red.shade700,
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                          visualDensity: VisualDensity.compact),
+                                      onPressed: () =>
+                                          _downloadSupplierStatementPdf(
+                                              context,
+                                              p.supplier,
+                                              profile,
+                                              s),
+                                      icon: const Icon(
+                                          Icons.picture_as_pdf_outlined,
+                                          size: 14),
+                                      label: Text(
+                                        s.t('party_statement_pdf'),
+                                        style: const TextStyle(fontSize: 11),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                        ],
+                      ],
+                    );
+                  },
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _agingBucketBadge(String label, double amount, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Text(
+        '$label: ${TemplateEngine.formatMoney(amount)}',
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          color: color,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
     );
   }
 }

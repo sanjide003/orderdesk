@@ -56,6 +56,19 @@ class ProductsScreen extends StatelessWidget {
     final priceC = TextEditingController(
       text: existingPack != null ? '${existingPack.price.toInt()}' : '',
     );
+    final wholesaleC = TextEditingController(
+      text: existingPack != null && existingPack.wholesalePrice > 0
+          ? '${existingPack.wholesalePrice.toInt()}'
+          : '',
+    );
+    final distributorC = TextEditingController(
+      text: existingPack != null && existingPack.distributorPrice > 0
+          ? '${existingPack.distributorPrice.toInt()}'
+          : '',
+    );
+    final minQtyC = TextEditingController(
+      text: existingPack != null ? '${existingPack.wholesaleMinQty}' : '1',
+    );
     final taxC = TextEditingController(
       text: existingPack?.taxNote ?? '5% GST incl.',
     );
@@ -86,7 +99,50 @@ class ProductsScreen extends StatelessWidget {
                 controller: priceC,
                 keyboardType: TextInputType.number,
                 decoration: InputDecoration(
-                  labelText: s.t('price_inr'),
+                  labelText: '${s.t('price_inr')} (${s.t('tier_retail')})',
+                  isDense: true,
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: wholesaleC,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: s.t('wholesale_price'),
+                        prefixText: '₹',
+                        isDense: true,
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: minQtyC,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: s.t('wholesale_min_qty'),
+                        isDense: true,
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: distributorC,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: s.t('distributor_price'),
+                  prefixText: '₹',
                   isDense: true,
                   border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(10)),
@@ -127,6 +183,10 @@ class ProductsScreen extends StatelessWidget {
               ProductPack(
                 label: labelC.text.trim(),
                 price: double.tryParse(priceC.text) ?? 0,
+                wholesalePrice: double.tryParse(wholesaleC.text) ?? 0,
+                distributorPrice: double.tryParse(distributorC.text) ?? 0,
+                wholesaleMinQty:
+                    (int.tryParse(minQtyC.text) ?? 1).clamp(1, 10000),
                 taxNote: taxC.text.trim(),
                 deliveryCharge: double.tryParse(delC.text) ?? 0,
                 finishedStock: existingPack?.finishedStock ?? 0,
@@ -301,7 +361,14 @@ class ProductsScreen extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            '${p.label} • ${TemplateEngine.formatMoney(p.price)} (${p.deliveryCharge <= 0 ? s.t("free_delivery") : "+₹${p.deliveryCharge.toInt()}"})',
+                            [
+                              '${p.label} • ${TemplateEngine.formatMoney(p.price)}',
+                              if (p.wholesalePrice > 0)
+                                'W:${TemplateEngine.formatMoney(p.wholesalePrice)}${p.wholesaleMinQty > 1 ? " (${p.wholesaleMinQty}+)" : ""}',
+                              if (p.distributorPrice > 0)
+                                'D:${TemplateEngine.formatMoney(p.distributorPrice)}',
+                              '(${p.deliveryCharge <= 0 ? s.t("free_delivery") : "+₹${p.deliveryCharge.toInt()}"})',
+                            ].join(' · '),
                             style: const TextStyle(fontSize: 12),
                           ),
                         ),
@@ -540,7 +607,13 @@ class ProductsScreen extends StatelessWidget {
                                       borderRadius: BorderRadius.circular(8),
                                     ),
                                     child: Text(
-                                      '${pk.label} • ${TemplateEngine.formatMoney(pk.price)}',
+                                      [
+                                        '${pk.label} • ${TemplateEngine.formatMoney(pk.price)}',
+                                        if (pk.wholesalePrice > 0)
+                                          'W:${TemplateEngine.formatMoney(pk.wholesalePrice)}',
+                                        if (pk.distributorPrice > 0)
+                                          'D:${TemplateEngine.formatMoney(pk.distributorPrice)}',
+                                      ].join(' | '),
                                       style: const TextStyle(
                                           fontSize: 11,
                                           fontWeight: FontWeight.w600),
@@ -634,7 +707,7 @@ class ProductsScreen extends StatelessWidget {
                                               maxCrossAxisExtent: 460,
                                               mainAxisSpacing: 10,
                                               crossAxisSpacing: 10,
-                                              mainAxisExtent: 142,
+                                              mainAxisExtent: 156,
                                             ),
                                             itemCount: products.length,
                                             itemBuilder: (ctx, i) =>

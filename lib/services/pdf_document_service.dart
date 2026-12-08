@@ -7,6 +7,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import '../models/business_profile.dart';
+import '../models/enterprise_models.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
 import '../models/staff_models.dart';
@@ -2521,6 +2522,369 @@ class PdfDocumentService {
       ),
     );
 
+    return pdf.save();
+  }
+
+  /// Builds pure Black & White A4 Quotation / Estimate PDF.
+  static Future<Uint8List> buildQuotationPdf({
+    required QuotationModel quotation,
+    required BusinessProfile profile,
+  }) async {
+    final fonts = await _loadFonts();
+    final malCache = <String, _RenderedTextImg>{};
+    final sellerTitle = profile.legalName.trim().isNotEmpty
+        ? profile.legalName.trim()
+        : profile.brandName;
+    final sellerAddr = _formatSellerAddress(profile);
+    final df = DateFormat('dd MMM yyyy');
+    String m(double v) => _money(v, fonts.supportsRupee);
+
+    await _warmCache(malCache, fonts, [
+      (text: sellerTitle, fontSize: 15, bold: true, maxWidth: 280, align: pw.TextAlign.left),
+      (text: quotation.customerName, fontSize: 11, bold: true, maxWidth: 260, align: pw.TextAlign.left),
+      (text: quotation.address, fontSize: 9, bold: false, maxWidth: 260, align: pw.TextAlign.left),
+      for (final item in quotation.items)
+        (text: '${item.productName} (${item.packLabel})', fontSize: 8.5, bold: false, maxWidth: 200, align: pw.TextAlign.left),
+    ]);
+
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(
+        base: fonts.regular,
+        bold: fonts.bold,
+        fontFallback: fonts.fallback,
+      ),
+    );
+
+    pdf.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(24),
+        build: (_) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Expanded(
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      _pdfText(sellerTitle, fonts: fonts, malCache: malCache, fontSize: 15, bold: true, maxWidth: 280),
+                      if (sellerAddr.isNotEmpty)
+                        pw.Padding(
+                          padding: const pw.EdgeInsets.only(top: 3),
+                          child: _pdfText(sellerAddr, fonts: fonts, malCache: malCache, fontSize: 8.8, maxWidth: 280),
+                        ),
+                      if (profile.gstin.trim().isNotEmpty)
+                        pw.Text('GSTIN: ${profile.gstin.trim().toUpperCase()}', style: const pw.TextStyle(fontSize: 8.5, color: _black)),
+                    ],
+                  ),
+                ),
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.end,
+                  children: [
+                    pw.Text('QUOTATION / ESTIMATE', style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold, color: _black)),
+                    pw.SizedBox(height: 4),
+                    pw.Text('Quote No: ${quotation.displayQuoteNumber}', style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: _black)),
+                    pw.Text('Date: ${df.format(quotation.createdAt)}', style: const pw.TextStyle(fontSize: 8.8, color: _black)),
+                    pw.Text('Valid Until: ${df.format(quotation.validUntil)}', style: const pw.TextStyle(fontSize: 8.8, color: _black)),
+                    pw.Text('Tier: ${quotation.pricingTier.toUpperCase()}', style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: _black)),
+                  ],
+                ),
+              ],
+            ),
+            pw.Divider(color: _black, thickness: 0.9),
+            pw.SizedBox(height: 6),
+            pw.Text('PREPARED FOR:', style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: _black)),
+            pw.SizedBox(height: 2),
+            _pdfText(quotation.customerName, fonts: fonts, malCache: malCache, fontSize: 10.5, bold: true, maxWidth: 260),
+            if (quotation.phone.isNotEmpty)
+              pw.Text('Ph: ${quotation.phone}', style: const pw.TextStyle(fontSize: 8.8, color: _black)),
+            if (quotation.address.isNotEmpty)
+              _pdfText(quotation.address, fonts: fonts, malCache: malCache, fontSize: 8.8, maxWidth: 260),
+            if (quotation.customerGstin.trim().isNotEmpty)
+              pw.Text('Customer GSTIN: ${quotation.customerGstin.trim().toUpperCase()}', style: const pw.TextStyle(fontSize: 8.5, color: _black)),
+            pw.SizedBox(height: 10),
+            pw.Table(
+              border: pw.TableBorder.all(color: _black, width: 0.7),
+              columnWidths: const {
+                0: pw.FixedColumnWidth(24),
+                1: pw.FlexColumnWidth(3),
+                2: pw.FixedColumnWidth(46),
+                3: pw.FixedColumnWidth(32),
+                4: pw.FixedColumnWidth(58),
+                5: pw.FixedColumnWidth(44),
+                6: pw.FixedColumnWidth(64),
+              },
+              children: [
+                pw.TableRow(
+                  children: [
+                    _th('#'),
+                    _th('Item & Pack', align: pw.TextAlign.left),
+                    _th('HSN'),
+                    _th('Qty'),
+                    _th('Rate', align: pw.TextAlign.right),
+                    _th('GST%', align: pw.TextAlign.right),
+                    _th('Amount', align: pw.TextAlign.right),
+                  ],
+                ),
+                ...quotation.items.asMap().entries.map((e) {
+                  final it = e.value;
+                  return pw.TableRow(
+                    children: [
+                      _td('${e.key + 1}', align: pw.TextAlign.center),
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 5),
+                        child: _pdfText('${it.productName} (${it.packLabel})', fonts: fonts, malCache: malCache, fontSize: 8.2, maxWidth: 200),
+                      ),
+                      _td(it.hsnCode.isEmpty ? '-' : it.hsnCode, align: pw.TextAlign.center),
+                      _td('${it.quantity}', align: pw.TextAlign.center),
+                      _td(m(it.unitPrice), align: pw.TextAlign.right),
+                      _td('${it.gstPercent.toStringAsFixed(0)}%', align: pw.TextAlign.right),
+                      _td(m(it.lineSubtotal), align: pw.TextAlign.right, bold: true),
+                    ],
+                  );
+                }),
+              ],
+            ),
+            pw.SizedBox(height: 12),
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.end,
+              children: [
+                pw.SizedBox(
+                  width: 220,
+                  child: pw.Column(
+                    children: [
+                      _totalRow('Taxable Value', m(quotation.taxableSubtotal)),
+                      _totalRow('Total GST', m(quotation.totalTax)),
+                      if (quotation.discountAmount > 0)
+                        _totalRow('Discount', '-${m(quotation.discountAmount)}'),
+                      _totalRow('Delivery', quotation.deliveryCharge <= 0 ? 'FREE' : m(quotation.deliveryCharge)),
+                      pw.Divider(color: _black, thickness: 1),
+                      _totalRow('Estimated Total', m(quotation.totalAmount), bold: true, fontSize: 11),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (quotation.notes.trim().isNotEmpty) ...[
+              pw.SizedBox(height: 10),
+              pw.Text('Notes: ${quotation.notes.trim()}', style: const pw.TextStyle(fontSize: 8.5, color: _black)),
+            ],
+            pw.Spacer(),
+            pw.Divider(color: _black, thickness: 0.7),
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text('Valid until ${df.format(quotation.validUntil)}. Subject to stock availability.', style: const pw.TextStyle(fontSize: 8, color: _black)),
+                pw.Text('For $sellerTitle', style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: _black)),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    return pdf.save();
+  }
+
+  /// Builds pure Black & White A4 Credit / Debit Note PDF.
+  static Future<Uint8List> buildCreditDebitNotePdf({
+    required CreditDebitNoteModel note,
+    required BusinessProfile profile,
+  }) async {
+    final fonts = await _loadFonts();
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(
+        base: fonts.regular,
+        bold: fonts.bold,
+      ),
+    );
+    final sellerTitle = profile.legalName.trim().isNotEmpty
+        ? profile.legalName.trim()
+        : profile.brandName;
+    final df = DateFormat('dd MMM yyyy');
+    String m(double v) => _money(v, fonts.supportsRupee);
+    final title = note.isCreditNote ? 'GST CREDIT NOTE' : 'GST DEBIT NOTE';
+
+    pdf.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(24),
+        build: (_) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(sellerTitle, style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold, color: _black)),
+                    if (profile.gstin.trim().isNotEmpty)
+                      pw.Text('GSTIN: ${profile.gstin.trim().toUpperCase()}', style: const pw.TextStyle(fontSize: 8.8, color: _black)),
+                  ],
+                ),
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.end,
+                  children: [
+                    pw.Text(title, style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold, color: _black)),
+                    pw.Text('Note No: ${note.noteNumber}', style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: _black)),
+                    pw.Text('Date: ${df.format(note.date)}', style: const pw.TextStyle(fontSize: 8.8, color: _black)),
+                    if (note.referenceNumber.isNotEmpty)
+                      pw.Text('Ref Doc: ${note.referenceNumber}', style: const pw.TextStyle(fontSize: 8.5, color: _black)),
+                  ],
+                ),
+              ],
+            ),
+            pw.Divider(color: _black, thickness: 0.9),
+            pw.SizedBox(height: 6),
+            pw.Text('PARTY: ${note.partyName}', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: _black)),
+            if (note.partyGstin.trim().isNotEmpty)
+              pw.Text('Party GSTIN: ${note.partyGstin.trim().toUpperCase()}', style: const pw.TextStyle(fontSize: 8.5, color: _black)),
+            pw.Text('Reason: ${note.reason}  |  Place of Supply: ${note.placeOfSupply.isEmpty ? "-" : note.placeOfSupply}', style: const pw.TextStyle(fontSize: 8.5, color: _black)),
+            pw.SizedBox(height: 10),
+            if (note.items.isNotEmpty)
+              pw.Table(
+                border: pw.TableBorder.all(color: _black, width: 0.7),
+                children: [
+                  pw.TableRow(children: [
+                    _th('#'),
+                    _th('Item', align: pw.TextAlign.left),
+                    _th('Qty', align: pw.TextAlign.center),
+                    _th('Rate', align: pw.TextAlign.right),
+                    _th('Taxable', align: pw.TextAlign.right),
+                    _th('GST', align: pw.TextAlign.right),
+                  ]),
+                  ...note.items.asMap().entries.map((e) {
+                    final it = e.value;
+                    return pw.TableRow(children: [
+                      _td('${e.key + 1}', align: pw.TextAlign.center),
+                      _td(it.packLabel.isNotEmpty ? '${it.itemName} (${it.packLabel})' : it.itemName),
+                      _td('${it.qty} ${it.unit}', align: pw.TextAlign.center),
+                      _td(m(it.rate), align: pw.TextAlign.right),
+                      _td(m(it.taxableAmount), align: pw.TextAlign.right),
+                      _td(m(it.taxAmount), align: pw.TextAlign.right),
+                    ]);
+                  }),
+                ],
+              ),
+            pw.SizedBox(height: 14),
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.end,
+              children: [
+                pw.SizedBox(
+                  width: 220,
+                  child: pw.Column(
+                    children: [
+                      _totalRow('Taxable Value', m(note.subtotalTaxable)),
+                      if (note.isInterState)
+                        _totalRow('IGST', m(note.igstTotal))
+                      else ...[
+                        _totalRow('CGST', m(note.cgstTotal)),
+                        _totalRow('SGST', m(note.sgstTotal)),
+                      ],
+                      pw.Divider(color: _black, thickness: 1),
+                      _totalRow('Total Note Value', m(note.totalAmount), bold: true, fontSize: 11),
+                      _totalRow('Settlement', note.settledViaCash ? 'Paid (${note.paymentMode})' : 'Adjusted in Ledger'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            pw.Spacer(),
+            pw.Divider(color: _black, thickness: 0.7),
+            pw.Text('Authorized Signatory ($sellerTitle)', style: const pw.TextStyle(fontSize: 8.5, color: _black)),
+          ],
+        ),
+      ),
+    );
+    return pdf.save();
+  }
+
+  /// Builds pure Black & White A4 Party Statement of Account PDF.
+  static Future<Uint8List> buildPartyStatementPdf({
+    required String partyName,
+    String partyPhone = '',
+    String partyGstin = '',
+    required String partyType, // 'Customer' | 'Supplier'
+    required List<PartyStatementRow> rows,
+    required BusinessProfile profile,
+  }) async {
+    final fonts = await _loadFonts();
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(
+        base: fonts.regular,
+        bold: fonts.bold,
+      ),
+    );
+    final sellerTitle = profile.legalName.trim().isNotEmpty
+        ? profile.legalName.trim()
+        : profile.brandName;
+    final df = DateFormat('dd MMM yyyy');
+    String m(double v) => _money(v, fonts.supportsRupee);
+    final closing = rows.isNotEmpty ? rows.last.runningBalance : 0.0;
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(24),
+        build: (_) => [
+          pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(sellerTitle, style: pw.TextStyle(fontSize: 14.5, fontWeight: pw.FontWeight.bold, color: _black)),
+                  pw.Text('$partyType Statement: $partyName', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: _black)),
+                  if (partyPhone.isNotEmpty || partyGstin.isNotEmpty)
+                    pw.Text(
+                      [
+                        if (partyPhone.isNotEmpty) 'Ph: $partyPhone',
+                        if (partyGstin.isNotEmpty) 'GSTIN: $partyGstin',
+                      ].join('  |  '),
+                      style: const pw.TextStyle(fontSize: 8.5, color: _black),
+                    ),
+                ],
+              ),
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.end,
+                children: [
+                  pw.Text('LEDGER STATEMENT', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, color: _black)),
+                  pw.Text('As of: ${df.format(DateTime.now())}', style: const pw.TextStyle(fontSize: 8.5, color: _black)),
+                  pw.Text('Closing Balance: ${m(closing)}', style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: _black)),
+                ],
+              ),
+            ],
+          ),
+          pw.SizedBox(height: 10),
+          pw.Table(
+            border: pw.TableBorder.all(color: _black, width: 0.7),
+            children: [
+              pw.TableRow(children: [
+                _th('Date', align: pw.TextAlign.left),
+                _th('Ref No', align: pw.TextAlign.left),
+                _th('Particulars', align: pw.TextAlign.left),
+                _th('Debit', align: pw.TextAlign.right),
+                _th('Credit', align: pw.TextAlign.right),
+                _th('Balance', align: pw.TextAlign.right),
+              ]),
+              ...rows.map((r) => pw.TableRow(children: [
+                    _td(df.format(r.date)),
+                    _td(r.refNo),
+                    _td(r.description),
+                    _td(r.debit > 0 ? m(r.debit) : '-', align: pw.TextAlign.right),
+                    _td(r.credit > 0 ? m(r.credit) : '-', align: pw.TextAlign.right),
+                    _td(m(r.runningBalance), align: pw.TextAlign.right, bold: true),
+                  ])),
+            ],
+          ),
+        ],
+      ),
+    );
     return pdf.save();
   }
 

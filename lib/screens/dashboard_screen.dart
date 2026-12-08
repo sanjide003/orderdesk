@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../models/business_profile.dart';
+import '../models/enterprise_models.dart';
 import '../models/order_model.dart';
 import '../services/app_strings.dart';
 import '../services/app_version_service.dart';
@@ -30,6 +31,10 @@ class DashboardScreen extends StatefulWidget {
   final VoidCallback onOpenProduction;
   final VoidCallback onOpenStockLedger;
   final VoidCallback onOpenStaffPayroll;
+  final VoidCallback? onOpenQuotationsReturns;
+  final VoidCallback? onOpenGovernance;
+  final VoidCallback? onOpenAnalyticsBackup;
+  final String currentRole;
   final void Function(String keyId)? onTogglePin;
 
   const DashboardScreen({
@@ -54,6 +59,10 @@ class DashboardScreen extends StatefulWidget {
     required this.onOpenProduction,
     required this.onOpenStockLedger,
     required this.onOpenStaffPayroll,
+    this.onOpenQuotationsReturns,
+    this.onOpenGovernance,
+    this.onOpenAnalyticsBackup,
+    this.currentRole = 'owner',
     this.onTogglePin,
   });
 
@@ -213,7 +222,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     _MiniBadge(label: s.t('pending_pay'), count: pendingPay),
                   ],
                 )
-              else
+              else if (RolePermissionMatrix.canAccessTab(
+                  widget.currentRole, 'new_order'))
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
                     backgroundColor: Colors.white,
@@ -465,6 +475,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
             title: s.t('tile_orders'),
             onTap: () => widget.onNavigateTab(3),
           ),
+          if (widget.onOpenQuotationsReturns != null)
+            _DashboardModuleDef(
+              keyId: 'quotations_returns',
+              icon: Icons.assignment_return_rounded,
+              color: Colors.deepOrange.shade600,
+              title: s.t('tile_quotations_returns'),
+              onTap: widget.onOpenQuotationsReturns!,
+            ),
           _DashboardModuleDef(
             keyId: 'bills',
             icon: Icons.picture_as_pdf_rounded,
@@ -479,7 +497,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
             title: s.t('tile_products'),
             onTap: widget.onOpenProducts,
           ),
-        ];
+        ]
+            .where((m) =>
+                RolePermissionMatrix.canAccessTab(widget.currentRole, m.keyId))
+            .toList();
 
         final purchaseMfgModules = [
           _DashboardModuleDef(
@@ -510,7 +531,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
             title: s.t('tile_stock_ledger'),
             onTap: widget.onOpenStockLedger,
           ),
-        ];
+        ]
+            .where((m) =>
+                RolePermissionMatrix.canAccessTab(widget.currentRole, m.keyId))
+            .toList();
 
         final accountsGstModules = [
           _DashboardModuleDef(
@@ -541,7 +565,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
             title: s.t('tile_gst_reports'),
             onTap: widget.onOpenGstReports,
           ),
-        ];
+          if (widget.onOpenAnalyticsBackup != null)
+            _DashboardModuleDef(
+              keyId: 'analytics_backup',
+              icon: Icons.insights_rounded,
+              color: Colors.teal.shade800,
+              title: s.t('tile_analytics_backup'),
+              onTap: widget.onOpenAnalyticsBackup!,
+            ),
+        ]
+            .where((m) =>
+                RolePermissionMatrix.canAccessTab(widget.currentRole, m.keyId))
+            .toList();
 
         final customersWaModules = [
           _DashboardModuleDef(
@@ -572,7 +607,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
             title: s.t('tile_message_logs'),
             onTap: widget.onOpenMessageHistory,
           ),
-        ];
+        ]
+            .where((m) =>
+                RolePermissionMatrix.canAccessTab(widget.currentRole, m.keyId))
+            .toList();
 
         final systemModules = [
           _DashboardModuleDef(
@@ -582,6 +620,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
             title: s.t('tile_erp_plan'),
             onTap: widget.onOpenErpPlan,
           ),
+          if (widget.onOpenGovernance != null)
+            _DashboardModuleDef(
+              keyId: 'governance',
+              icon: Icons.admin_panel_settings_rounded,
+              color: Colors.indigo.shade700,
+              title: s.t('tile_governance'),
+              onTap: widget.onOpenGovernance!,
+            ),
           _DashboardModuleDef(
             keyId: 'settings',
             icon: Icons.tune_rounded,
@@ -596,7 +642,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
             title: s.t('tile_bin'),
             onTap: widget.onOpenBin,
           ),
-        ];
+        ]
+            .where((m) =>
+                RolePermissionMatrix.canAccessTab(widget.currentRole, m.keyId))
+            .toList();
 
         final allModulesMap = <String, _DashboardModuleDef>{
           for (final m in [
@@ -753,30 +802,39 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               const SizedBox(height: 10),
             ],
-            workspaceSection(
-              s.t('ws_sales_billing'),
-              salesModules.map(buildModuleTile).toList(),
-            ),
-            const SizedBox(height: 10),
-            workspaceSection(
-              s.t('ws_purchase_manufacturing'),
-              purchaseMfgModules.map(buildModuleTile).toList(),
-            ),
-            const SizedBox(height: 10),
-            workspaceSection(
-              s.t('ws_accounts_gst'),
-              accountsGstModules.map(buildModuleTile).toList(),
-            ),
-            const SizedBox(height: 10),
-            workspaceSection(
-              s.t('ws_customers_whatsapp'),
-              customersWaModules.map(buildModuleTile).toList(),
-            ),
-            const SizedBox(height: 10),
-            workspaceSection(
-              s.t('ws_system_settings'),
-              systemModules.map(buildModuleTile).toList(),
-            ),
+            if (salesModules.isNotEmpty) ...[
+              workspaceSection(
+                s.t('ws_sales_billing'),
+                salesModules.map(buildModuleTile).toList(),
+              ),
+              const SizedBox(height: 10),
+            ],
+            if (purchaseMfgModules.isNotEmpty) ...[
+              workspaceSection(
+                s.t('ws_purchase_manufacturing'),
+                purchaseMfgModules.map(buildModuleTile).toList(),
+              ),
+              const SizedBox(height: 10),
+            ],
+            if (accountsGstModules.isNotEmpty) ...[
+              workspaceSection(
+                s.t('ws_accounts_gst'),
+                accountsGstModules.map(buildModuleTile).toList(),
+              ),
+              const SizedBox(height: 10),
+            ],
+            if (customersWaModules.isNotEmpty) ...[
+              workspaceSection(
+                s.t('ws_customers_whatsapp'),
+                customersWaModules.map(buildModuleTile).toList(),
+              ),
+              const SizedBox(height: 10),
+            ],
+            if (systemModules.isNotEmpty)
+              workspaceSection(
+                s.t('ws_system_settings'),
+                systemModules.map(buildModuleTile).toList(),
+              ),
           ],
         );
 

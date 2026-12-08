@@ -8,12 +8,18 @@ class CustomerModel {
   final String pincode;
   final String district;
   final String state;
+  final String customerGstin;
+  final String priceTier; // 'retail' | 'wholesale' | 'distributor'
+  final double creditLimit;
+  final int paymentTermsDays;
   final String notes;
   final String source; // 'manual' | 'excel' | 'order'
   final bool isDeleted;
   final DateTime createdAt;
   final DateTime updatedAt;
   final DateTime? deletedAt;
+
+  static const List<String> priceTiers = ['retail', 'wholesale', 'distributor'];
 
   const CustomerModel({
     required this.id,
@@ -23,6 +29,10 @@ class CustomerModel {
     this.pincode = '',
     this.district = '',
     this.state = '',
+    this.customerGstin = '',
+    this.priceTier = 'retail',
+    this.creditLimit = 0,
+    this.paymentTermsDays = 0,
     this.notes = '',
     this.source = 'manual',
     this.isDeleted = false,
@@ -39,6 +49,10 @@ class CustomerModel {
     String? pincode,
     String? district,
     String? state,
+    String? customerGstin,
+    String? priceTier,
+    double? creditLimit,
+    int? paymentTermsDays,
     String? notes,
     String? source,
     bool? isDeleted,
@@ -54,6 +68,10 @@ class CustomerModel {
       pincode: pincode ?? this.pincode,
       district: district ?? this.district,
       state: state ?? this.state,
+      customerGstin: customerGstin ?? this.customerGstin,
+      priceTier: priceTier ?? this.priceTier,
+      creditLimit: creditLimit ?? this.creditLimit,
+      paymentTermsDays: paymentTermsDays ?? this.paymentTermsDays,
       notes: notes ?? this.notes,
       source: source ?? this.source,
       isDeleted: isDeleted ?? this.isDeleted,
@@ -76,6 +94,7 @@ class CustomerModel {
       return null;
     }
 
+    final rawTier = (map['priceTier'] ?? 'retail') as String;
     return CustomerModel(
       id: id,
       name: (map['name'] ?? '') as String,
@@ -84,6 +103,10 @@ class CustomerModel {
       pincode: (map['pincode'] ?? '') as String,
       district: (map['district'] ?? '') as String,
       state: (map['state'] ?? '') as String,
+      customerGstin: (map['customerGstin'] ?? '') as String,
+      priceTier: priceTiers.contains(rawTier) ? rawTier : 'retail',
+      creditLimit: ((map['creditLimit'] ?? 0) as num).toDouble(),
+      paymentTermsDays: (map['paymentTermsDays'] ?? 0) as int,
       notes: (map['notes'] ?? '') as String,
       source: (map['source'] ?? 'manual') as String,
       isDeleted: (map['isDeleted'] ?? false) as bool,
@@ -100,6 +123,10 @@ class CustomerModel {
         'pincode': pincode,
         'district': district,
         'state': state,
+        'customerGstin': customerGstin,
+        'priceTier': priceTier,
+        'creditLimit': creditLimit,
+        'paymentTermsDays': paymentTermsDays,
         'notes': notes,
         'source': source,
         'isDeleted': isDeleted,

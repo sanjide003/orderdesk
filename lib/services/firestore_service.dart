@@ -1,9 +1,12 @@
+import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import '../models/accounting_models.dart';
 import '../models/business_profile.dart';
 import '../models/customer_model.dart';
 import '../models/delivery_rules.dart';
+import '../models/enterprise_models.dart';
 import '../models/manufacturing_models.dart';
 import '../models/message_log_model.dart';
 import '../models/order_model.dart';
@@ -1536,5 +1539,435 @@ class FirestoreService {
       batch.set(_db.collection('templates').doc(t.id), t.toMap());
     }
     await batch.commit();
+  }
+
+  // -------------------- Phase 6B: Quotations, Credit/Debit Notes, COD & RTO --------------------
+
+  Stream<List<QuotationModel>> watchQuotations() {
+    return _db
+        .collection('quotations')
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs
+            .map((d) => QuotationModel.fromMap(d.id, d.data()))
+            .where((q) => !q.isDeleted)
+            .toList());
+  }
+
+  Future<String> saveQuotation(QuotationModel quotation) async {
+    final doc = quotation.id.isEmpty
+        ? _db.collection('quotations').doc()
+        : _db.collection('quotations').doc(quotation.id);
+    final quoteNo = quotation.quoteNumber.trim().isNotEmpty
+        ? quotation.quoteNumber.trim()
+        : 'QTN-${doc.id.substring(0, 6).toUpperCase()}';
+    final next = quotation.copyWith(id: doc.id, quoteNumber: quoteNo);
+    await doc.set(next.toMap(), SetOptions(merge: true));
+    return doc.id;
+  }
+
+  Future<void> softDeleteQuotation(String id) {
+    return _db.collection('quotations').doc(id).set(
+      {'isDeleted': true, 'deletedAt': Timestamp.fromDate(DateTime.now())},
+      SetOptions(merge: true),
+    );
+  }
+
+  Future<String> convertQuotationToOrder({
+    required QuotationModel quotation,
+    required bool autoDeductStock,
+    String targetStatus = 'Confirmed',
+  }) async {
+    final orderRef = _db.collection('orders').doc();
+    final invNo = 'INV-${orderRef.id.substring(0, 6).toUpperCase()}';
+    final order = OrderModel(
+      id: orderRef.id,
+      customerName: quotation.customerName,
+      phone: quotation.phone,
+      address: quotation.address,
+      pincode: quotation.pincode,
+      district: quotation.district,
+      customerGstin: quotation.customerGstin,
+      placeOfSupply: quotation.placeOfSupply,
+      isInterState: quotation.isInterState,
+      invoiceNumber: invNo,
+      items: quotation.items,
+      subtotal: quotation.subtotal,
+      taxableSubtotal: quotation.taxableSubtotal,
+      totalTax: quotation.totalTax,
+      discountPercent: quotation.discountPercent,
+      discountAmount: quotation.discountAmount,
+      deliveryCharge: quotation.deliveryCharge,
+      totalAmount: quotation.totalAmount,
+      status: targetStatus,
+      paymentStatus: 'Pending',
+      pricingTier: quotation.pricingTier,
+      quotationId: quotation.id,
+      notes: quotation.notes,
+      createdAt: DateTime.now(),
+    );
+
+    final batch = _db.batch();
+    batch.set(orderRef, order.toMap());
+    batch.set(
+      _db.collection('quotations').doc(quotation.id),
+      {'status': 'Converted', 'convertedOrderId': orderRef.id},
+      SetOptions(merge: true),
+    );
+    await batch.commit();
+
+    if (autoDeductStock && OrderModel.isStockTriggerStatus(targetStatus)) {
+      await syncOrderFinishedStock(
+        orderId: orderRef.id,
+        autoDeductEnabled: true,
+      );
+    }
+    await logAudit(
+      action: 'CONVERT_QUOTE',
+      entityType: 'quotation',
+      entityId: quotation.id,
+      summary: 'Converted ${quotation.displayQuoteNumber} -> Order $invNo',
+    );
+    return orderRef.id;
+  }
+
+  Stream<List<CreditDebitNoteModel>> watchCreditDebitNotes() {
+    return _db
+        .collection('credit_debit_notes')
+        .orderBy('date', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs
+            .map((d) => CreditDebitNoteModel.fromMap(d.id, d.data()))
+            .where((n) => !n.isDeleted)
+            .toList());
+  }
+
+  Future<String> saveCreditDebitNoteWithStock(CreditDebitNoteModel note) async {
+    await ensureDefaultCashAccountsSeeded();
+    final doc = note.id.isEmpty
+        ? _db.collection('credit_debit_notes').doc()
+        : _db.collection('credit_debit_notes').doc(note.id);
+    final resolvedNo = note.noteNumber.trim().isNotEmpty
+        ? note.noteNumber.trim()
+        : '${note.isCreditNote ? "CN" : "DN"}-${doc.id.substring(0, 6).toUpperCase()}';
+
+    var finalNote = note.copyWith(id: doc.id, noteNumber: resolvedNo);
+
+    if (!note.stockSynced && note.items.isNotEmpty) {
+      final writeBatch = _db.batch();
+      bool touchedStock = false;
+
+      if (note.isCreditNote) {
+        // Restore returned finished packs back into inventory
+        for (final it in note.items) {
+          if (!it.restoreToStock || it.itemId.isEmpty || it.qty <= 0) continue;
+          final pSnap = await _db.collection('products').doc(it.itemId).get();
+          if (!pSnap.exists) continue;
+          final prod = ProductModel.fromMap(pSnap.id, pSnap.data()!);
+          double unitCogs = 0;
+          final nextPacks = prod.packs.map((pk) {
+            if (pk.label.trim().toLowerCase() ==
+                it.packLabel.trim().toLowerCase()) {
+              unitCogs = pk.unitCogs;
+              final nextStock =
+                  ((pk.finishedStock + it.qty) * 100).roundToDouble() / 100.0;
+              return pk.copyWith(finishedStock: nextStock);
+            }
+            return pk;
+          }).toList();
+          writeBatch.set(
+            _db.collection('products').doc(prod.id),
+            {'packs': nextPacks.map((e) => e.toMap()).toList()},
+            SetOptions(merge: true),
+          );
+          final mvRef = _db.collection('stock_movements').doc();
+          writeBatch.set(
+            mvRef,
+            StockMovementModel(
+              id: mvRef.id,
+              itemType: 'finished',
+              itemId: prod.id,
+              itemName: prod.name,
+              packLabel: it.packLabel,
+              direction: 'IN',
+              qty: it.qty,
+              unit: 'packs',
+              unitCost: unitCogs,
+              totalValue: ((it.qty * unitCogs) * 100).roundToDouble() / 100.0,
+              sourceType: 'credit_note_return',
+              sourceId: doc.id,
+              date: note.date,
+              notes: 'Credit Note $resolvedNo (${note.partyName})',
+            ).toMap(),
+          );
+          touchedStock = true;
+        }
+      } else {
+        // Debit Note (Purchase Return): reduce raw material stock
+        for (final it in note.items) {
+          if (!it.restoreToStock || it.itemId.isEmpty || it.qty <= 0) continue;
+          final rSnap =
+              await _db.collection('raw_materials').doc(it.itemId).get();
+          if (!rSnap.exists) continue;
+          final mat = RawMaterialModel.fromMap(rSnap.id, rSnap.data()!);
+          final qtyInBase =
+              InventoryService.convertUnitQty(it.qty, it.unit, mat.unit);
+          final nextStock =
+              ((mat.currentStock - qtyInBase) * 10000).roundToDouble() /
+                  10000.0;
+          writeBatch.set(
+            _db.collection('raw_materials').doc(mat.id),
+            {
+              'currentStock': nextStock,
+              'updatedAt': Timestamp.fromDate(DateTime.now()),
+            },
+            SetOptions(merge: true),
+          );
+          final mvRef = _db.collection('stock_movements').doc();
+          writeBatch.set(
+            mvRef,
+            StockMovementModel(
+              id: mvRef.id,
+              itemType: 'raw',
+              itemId: mat.id,
+              itemName: mat.name,
+              direction: 'OUT',
+              qty: qtyInBase,
+              unit: mat.unit,
+              unitCost: mat.weightedAvgCost,
+              totalValue:
+                  ((qtyInBase * mat.weightedAvgCost) * 100).roundToDouble() /
+                      100.0,
+              sourceType: 'debit_note_return',
+              sourceId: doc.id,
+              date: note.date,
+              notes: 'Debit Note $resolvedNo (${note.partyName})',
+            ).toMap(),
+          );
+          touchedStock = true;
+        }
+      }
+
+      if (touchedStock) {
+        finalNote = finalNote.copyWith(stockSynced: true);
+        writeBatch.set(doc, finalNote.toMap(), SetOptions(merge: true));
+        await writeBatch.commit();
+        await logAudit(
+          action: 'CREATE_NOTE',
+          entityType: note.noteType,
+          entityId: doc.id,
+          summary: '$resolvedNo · ${note.partyName} · ₹${note.totalAmount.toStringAsFixed(0)}',
+        );
+        return doc.id;
+      }
+    }
+
+    await doc.set(finalNote.toMap(), SetOptions(merge: true));
+    await logAudit(
+      action: 'SAVE_NOTE',
+      entityType: note.noteType,
+      entityId: doc.id,
+      summary: '$resolvedNo · ${note.partyName} · ₹${note.totalAmount.toStringAsFixed(0)}',
+    );
+    return doc.id;
+  }
+
+  Future<void> softDeleteCreditDebitNote(String id) {
+    return _db.collection('credit_debit_notes').doc(id).set(
+      {'isDeleted': true, 'deletedAt': Timestamp.fromDate(DateTime.now())},
+      SetOptions(merge: true),
+    );
+  }
+
+  Future<void> markCodOrdersRemitted(
+    List<OrderModel> orders, {
+    required String paymentMode,
+  }) async {
+    if (orders.isEmpty) return;
+    final batch = _db.batch();
+    final now = Timestamp.fromDate(DateTime.now());
+    for (final o in orders) {
+      batch.set(
+        _db.collection('orders').doc(o.id),
+        {
+          'codRemitted': true,
+          'paymentStatus': 'Paid',
+          'paidAmount': o.totalAmount,
+          'paidAt': now,
+          'paymentMode': paymentMode,
+        },
+        SetOptions(merge: true),
+      );
+    }
+    await batch.commit();
+    await logAudit(
+      action: 'COD_REMITTANCE',
+      entityType: 'order',
+      summary: 'Settled ${orders.length} COD order(s) via $paymentMode',
+    );
+  }
+
+  Future<void> recordRtoOrder(
+    OrderModel order, {
+    required double rtoLossCharge,
+    required bool restoreStock,
+  }) async {
+    await _db.collection('orders').doc(order.id).set(
+      {
+        'status': 'RTO',
+        'rtoLossCharge': rtoLossCharge,
+        'paymentStatus': 'Pending',
+        'paidAmount': 0.0,
+      },
+      SetOptions(merge: true),
+    );
+    if (restoreStock) {
+      await syncOrderFinishedStock(
+        orderId: order.id,
+        autoDeductEnabled: true,
+      );
+    }
+    await logAudit(
+      action: 'MARK_RTO',
+      entityType: 'order',
+      entityId: order.id,
+      summary:
+          'Marked ${order.displayInvoiceNumber} as RTO (Freight Loss ₹${rtoLossCharge.toStringAsFixed(0)})',
+    );
+  }
+
+  // -------------------- Phase 8: Staff RBAC Roles & Audit Trail --------------------
+
+  Stream<List<StaffRoleAccess>> watchStaffRoles() {
+    return _db.collection('staff_roles').snapshots().map((snap) {
+      final list = snap.docs
+          .map((d) => StaffRoleAccess.fromMap(d.id, d.data()))
+          .toList();
+      list.sort((a, b) => a.email.compareTo(b.email));
+      return list;
+    });
+  }
+
+  Future<void> saveStaffRole(StaffRoleAccess roleAccess) async {
+    final docId = StaffRoleAccess.normalizeEmailId(roleAccess.email);
+    if (docId.isEmpty) return;
+    await _db.collection('staff_roles').doc(docId).set(
+          roleAccess.copyWith(id: docId, updatedAt: DateTime.now()).toMap(),
+          SetOptions(merge: true),
+        );
+    await logAudit(
+      action: 'SAVE_ROLE',
+      entityType: 'staff_role',
+      entityId: docId,
+      summary: '${roleAccess.email} assigned role ${roleAccess.role}',
+    );
+  }
+
+  Future<void> deleteStaffRole(String docId) async {
+    await _db.collection('staff_roles').doc(docId).delete();
+    await logAudit(
+      action: 'DELETE_ROLE',
+      entityType: 'staff_role',
+      entityId: docId,
+      summary: 'Removed role assignment $docId',
+    );
+  }
+
+  Stream<List<AuditLogEntry>> watchAuditLogs({int limit = 150}) {
+    return _db
+        .collection('audit_logs')
+        .orderBy('timestamp', descending: true)
+        .limit(limit)
+        .snapshots()
+        .map((snap) => snap.docs
+            .map((d) => AuditLogEntry.fromMap(d.id, d.data()))
+            .toList());
+  }
+
+  Future<void> logAudit({
+    required String action,
+    required String entityType,
+    String entityId = '',
+    required String summary,
+    String role = 'owner',
+  }) async {
+    try {
+      final userEmail = FirebaseAuth.instance.currentUser?.email ?? 'system';
+      final ref = _db.collection('audit_logs').doc();
+      await ref.set(AuditLogEntry(
+        id: ref.id,
+        actorEmail: userEmail,
+        actorRole: role,
+        action: action,
+        entityType: entityType,
+        entityId: entityId,
+        summary: summary,
+        timestamp: DateTime.now(),
+      ).toMap());
+    } catch (_) {
+      // Never block primary business actions if audit write fails offline
+    }
+  }
+
+  // -------------------- Phase 9: Full JSON Cloud Backup Export --------------------
+
+  static dynamic _jsonSafeValue(dynamic val) {
+    if (val is Timestamp) return val.toDate().toIso8601String();
+    if (val is DateTime) return val.toIso8601String();
+    if (val is Map) {
+      return val.map((k, v) => MapEntry('$k', _jsonSafeValue(v)));
+    }
+    if (val is List) return val.map(_jsonSafeValue).toList();
+    return val;
+  }
+
+  Future<String> exportFullBackupJson() async {
+    const collections = [
+      'settings',
+      'products',
+      'customers',
+      'orders',
+      'quotations',
+      'credit_debit_notes',
+      'templates',
+      'suppliers',
+      'purchases',
+      'raw_materials',
+      'product_boms',
+      'production_batches',
+      'stock_movements',
+      'cash_accounts',
+      'ledger_entries',
+      'staff',
+      'staff_advances',
+      'payroll_runs',
+      'staff_roles',
+    ];
+
+    final exportMap = <String, dynamic>{
+      'exportedAt': DateTime.now().toIso8601String(),
+      'app': 'OrderDesk ERP',
+      'schemaVersion': 9,
+      'collections': <String, dynamic>{},
+    };
+
+    final colTarget = exportMap['collections'] as Map<String, dynamic>;
+    for (final col in collections) {
+      final snap = await _db.collection(col).get();
+      colTarget[col] = snap.docs
+          .map((d) => {
+                'id': d.id,
+                ...Map<String, dynamic>.from(_jsonSafeValue(d.data()) as Map),
+              })
+          .toList();
+    }
+
+    await logAudit(
+      action: 'EXPORT_BACKUP',
+      entityType: 'system',
+      summary: 'Exported full Firestore JSON backup (${collections.length} collections)',
+    );
+
+    return const JsonEncoder.withIndent('  ').convert(exportMap);
   }
 }

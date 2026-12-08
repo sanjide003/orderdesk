@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:orderdesk/models/accounting_models.dart';
 import 'package:orderdesk/models/business_profile.dart';
+import 'package:orderdesk/models/customer_model.dart';
 import 'package:orderdesk/models/delivery_rules.dart';
+import 'package:orderdesk/models/enterprise_models.dart';
 import 'package:orderdesk/models/manufacturing_models.dart';
 import 'package:orderdesk/models/order_model.dart';
 import 'package:orderdesk/models/product_model.dart';
@@ -1606,6 +1608,479 @@ void main() {
         ),
         isFalse,
       );
+    });
+
+    test('Phase 6B: RTO freight loss, Credit/Debit Notes in P&L, GSTR-1 CDNR, GSTR-3B & PDFs', () async {
+      final salesOrder = OrderModel(
+        id: 'ord_s1',
+        invoiceNumber: 'INV-261110-01',
+        customerName: 'Metro Mart',
+        customerGstin: '33AABCU9603R1ZM',
+        phone: '9840000001',
+        address: 'Chennai',
+        placeOfSupply: 'Tamil Nadu',
+        isInterState: true,
+        paymentStatus: 'Pending',
+        paymentMode: 'Bank Transfer',
+        items: const [
+          OrderItem(
+            productId: 'p_excl',
+            productName: 'Gift Box',
+            packLabel: '1kg',
+            unitPrice: 1000,
+            packDeliveryCharge: 0,
+            quantity: 2,
+            hsnCode: '2008',
+            gstPercent: 12,
+            gstInclusive: false,
+            taxableAmount: 2000,
+            taxAmount: 240,
+          ),
+        ],
+        subtotal: 2000,
+        taxableSubtotal: 2000,
+        totalTax: 240,
+        deliveryCharge: 0,
+        totalAmount: 2240,
+        createdAt: DateTime(2026, 11, 10),
+      );
+      final rtoOrder = OrderModel(
+        id: 'ord_rto1',
+        invoiceNumber: 'INV-261111-02',
+        customerName: 'RTO Buyer',
+        phone: '9840000002',
+        address: 'Kochi',
+        placeOfSupply: 'Kerala',
+        status: 'RTO',
+        rtoLossCharge: 120,
+        items: const [],
+        subtotal: 500,
+        taxableSubtotal: 476.19,
+        totalTax: 23.81,
+        deliveryCharge: 0,
+        totalAmount: 500,
+        createdAt: DateTime(2026, 11, 11),
+      );
+
+      final creditNote = CreditDebitNoteModel(
+        id: 'cn_1',
+        noteNumber: 'CN-261115-01',
+        noteType: 'credit_note',
+        referenceId: 'ord_s1',
+        referenceNumber: 'INV-261110-01',
+        partyName: 'Metro Mart',
+        partyGstin: '33AABCU9603R1ZM',
+        placeOfSupply: 'Tamil Nadu',
+        isInterState: true,
+        reason: 'Sales Return',
+        items: const [
+          NoteReturnItem(
+            itemId: 'p_excl',
+            itemName: 'Gift Box',
+            packLabel: '1kg',
+            qty: 1,
+            rate: 1000,
+            gstPercent: 12,
+            taxableAmount: 1000,
+            taxAmount: 120,
+          ),
+        ],
+        subtotalTaxable: 1000,
+        igstTotal: 120,
+        totalTax: 120,
+        totalAmount: 1120,
+        settledViaCash: false,
+        date: DateTime(2026, 11, 15),
+        createdAt: DateTime(2026, 11, 15),
+      );
+
+      final debitNote = CreditDebitNoteModel(
+        id: 'dn_1',
+        noteNumber: 'DN-261116-01',
+        noteType: 'debit_note',
+        partyName: 'Spice Source',
+        reason: 'Purchase Return',
+        subtotalTaxable: 500,
+        cgstTotal: 12.5,
+        sgstTotal: 12.5,
+        totalTax: 25,
+        totalAmount: 525,
+        settledViaCash: false,
+        date: DateTime(2026, 11, 16),
+        createdAt: DateTime(2026, 11, 16),
+      );
+
+      final purchase = PurchaseModel(
+        id: 'pur_1',
+        supplierId: 'sup_1',
+        supplierName: 'Spice Source',
+        supplierGstin: '32AABCS1234R1Z5',
+        billNumber: 'PB-101',
+        billDate: DateTime(2026, 11, 5),
+        items: const [
+          PurchaseItem(
+            itemName: 'Pepper',
+            qty: 10,
+            unit: 'kg',
+            rate: 200,
+            gstPercent: 5,
+            taxableAmount: 2000,
+            taxAmount: 100,
+            lineTotal: 2100,
+          ),
+        ],
+        subtotalTaxable: 2000,
+        cgstTotal: 50,
+        sgstTotal: 50,
+        totalTax: 100,
+        grandTotal: 2100,
+        paymentStatus: 'Unpaid',
+        createdAt: DateTime(2026, 11, 5),
+      );
+
+      final pnl = AccountingService.buildPnlSummary(
+        orders: [salesOrder, rtoOrder],
+        entries: const [],
+        purchases: [purchase],
+        creditDebitNotes: [creditNote, debitNote],
+      );
+      expect(pnl.billableOrdersCount, 1);
+      expect(pnl.rtoOrdersCount, 1);
+      expect(pnl.rtoLogisticsLoss, 120.0);
+      expect(pnl.creditNotesTaxable, 1000.0);
+
+      final gstr1 = AccountingService.buildGstr1Summary(
+        orders: [salesOrder, rtoOrder],
+        products: testProducts,
+        profile: testProfile,
+        creditDebitNotes: [creditNote],
+      );
+      expect(gstr1.totalBillableInvoices, 1);
+      expect(gstr1.creditNotes.length, 1);
+      expect(gstr1.netTaxableValue, 1000.0);
+      expect(gstr1.totalOutputTax, 120.0);
+
+      final gstr1Json = jsonDecode(
+        AccountingService.buildGstr1Json(
+          summary: gstr1,
+          profile: testProfile,
+          fp: '112026',
+        ),
+      ) as Map<String, dynamic>;
+      expect((gstr1Json['cdnr'] as List).length, 1);
+
+      final itc = AccountingService.buildPurchaseItcSummary(purchases: [purchase]);
+      final gstr3b = AccountingService.buildGstr3bSummary(
+        gstr1: gstr1,
+        pnl: pnl,
+        itc: itc,
+        creditDebitNotes: [creditNote, debitNote],
+      );
+      // Purchase ITC 100 - Debit Note ITC 25 = 75 eligible ITC; Output 120 -> Net 45
+      expect(gstr3b.purchaseItcTotal, 75.0);
+      expect(gstr3b.netTaxPayable, 45.0);
+
+      final quotation = QuotationModel(
+        id: 'q_1',
+        quoteNumber: 'QT-261101-01',
+        customerName: 'Metro Mart',
+        phone: '9840000001',
+        placeOfSupply: 'Tamil Nadu',
+        isInterState: true,
+        items: salesOrder.items,
+        subtotal: 2000,
+        taxableSubtotal: 2000,
+        totalTax: 240,
+        totalAmount: 2240,
+        validUntil: DateTime(2026, 11, 20),
+        createdAt: DateTime(2026, 11, 1),
+      );
+      final quotePdf = await PdfDocumentService.buildQuotationPdf(
+        quotation: quotation,
+        profile: testProfile,
+      );
+      expect(ascii.decode(quotePdf.take(5).toList()), '%PDF-');
+
+      final notePdf = await PdfDocumentService.buildCreditDebitNotePdf(
+        note: creditNote,
+        profile: testProfile,
+      );
+      expect(ascii.decode(notePdf.take(5).toList()), '%PDF-');
+    });
+
+    test('Phase 7: Multi-tier B2B pricing, receivables/payables aging & statement PDF', () async {
+      const pack = ProductPack(
+        label: '1kg',
+        price: 1000,
+        wholesalePrice: 820,
+        distributorPrice: 740,
+        wholesaleMinQty: 5,
+      );
+      expect(pack.effectivePriceFor('retail', quantity: 2), 1000);
+      expect(pack.effectivePriceFor('retail', quantity: 5), 820); // MOQ slab
+      expect(pack.effectivePriceFor('wholesale', quantity: 1), 820);
+      expect(pack.effectivePriceFor('distributor', quantity: 1), 740);
+
+      final customer = CustomerModel(
+        id: 'cust_b2b',
+        name: 'Metro Mart',
+        phone: '9840000001',
+        customerGstin: '33AABCU9603R1ZM',
+        priceTier: 'wholesale',
+        creditLimit: 5000,
+        paymentTermsDays: 30,
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: DateTime(2026, 1, 1),
+      );
+      final oldOrder = OrderModel(
+        id: 'ord_old',
+        invoiceNumber: 'INV-260901-01',
+        customerName: 'Metro Mart',
+        phone: '9840000001',
+        address: 'Chennai',
+        paymentStatus: 'Pending',
+        items: const [],
+        subtotal: 4500,
+        deliveryCharge: 0,
+        totalAmount: 4500,
+        createdAt: DateTime(2026, 9, 1), // >60 days old vs 2026-11-20
+      );
+      final recentOrder = OrderModel(
+        id: 'ord_new',
+        invoiceNumber: 'INV-261110-02',
+        customerName: 'Metro Mart',
+        phone: '9840000001',
+        address: 'Chennai',
+        paymentStatus: 'Pending',
+        items: const [],
+        subtotal: 1500,
+        deliveryCharge: 0,
+        totalAmount: 1500,
+        createdAt: DateTime(2026, 11, 10),
+      );
+
+      final aging = AccountingService.buildCustomerReceivablesAging(
+        customers: [customer],
+        orders: [oldOrder, recentOrder],
+        asOfDate: DateTime(2026, 11, 20),
+      );
+      expect(aging.length, 1);
+      expect(aging.first.bucket0To30, 1500.0);
+      expect(aging.first.bucket61Plus, 4500.0);
+      expect(aging.first.totalDue, 6000.0);
+      expect(aging.first.overLimit, isTrue);
+
+      final movements = AccountingService.buildCustomerStatementMovements(
+        customer: customer,
+        orders: [oldOrder, recentOrder],
+      );
+      expect(movements.length, 2);
+      expect(movements.last.runningBalance, 6000.0);
+
+      final stmtPdf = await PdfDocumentService.buildPartyStatementPdf(
+        partyName: customer.name,
+        partyPhone: customer.phone,
+        partyGstin: customer.customerGstin,
+        partyType: 'Customer',
+        rows: movements,
+        profile: testProfile,
+      );
+      expect(ascii.decode(stmtPdf.take(5).toList()), '%PDF-');
+    });
+
+    test('Phase 8 & 9: RBAC matrix, GST month lock, SKU margin, expiry/reorder & E-Way Bill JSON', () {
+      final assignments = [
+        StaffRoleAccess(
+          id: 'owner@test.com',
+          email: 'owner@test.com',
+          role: 'owner',
+          updatedAt: DateTime(2026, 11, 1),
+        ),
+        StaffRoleAccess(
+          id: 'sales@test.com',
+          email: 'sales@test.com',
+          role: 'sales',
+          updatedAt: DateTime(2026, 11, 1),
+        ),
+      ];
+      expect(
+        RolePermissionMatrix.resolveUserRole(
+          userEmail: 'owner@test.com',
+          roleAssignments: assignments,
+        ),
+        'owner',
+      );
+      expect(
+        RolePermissionMatrix.resolveUserRole(
+          userEmail: 'sales@test.com',
+          roleAssignments: assignments,
+        ),
+        'sales',
+      );
+      expect(RolePermissionMatrix.canAccessTab('sales', 'new_order'), isTrue);
+      expect(RolePermissionMatrix.canAccessTab('sales', 'gst_reports'), isFalse);
+      expect(RolePermissionMatrix.canManageGovernance('sales'), isFalse);
+      expect(RolePermissionMatrix.canDeletePermanent('owner'), isTrue);
+
+      expect(AccountingService.isDateLocked(DateTime(2026, 10, 15), '2026-10'), isTrue);
+      expect(AccountingService.isDateLocked(DateTime(2026, 9, 25), '2026-10'), isTrue);
+      expect(AccountingService.isDateLocked(DateTime(2026, 11, 1), '2026-10'), isFalse);
+      expect(AccountingService.isValidGstin('32AABCU9603R1ZM'), isTrue);
+      expect(AccountingService.isValidGstin('INVALIDGST'), isFalse);
+
+      final costedProducts = [
+        const ProductModel(
+          id: 'p_excl',
+          name: 'Gift Box',
+          hsnCode: '2008',
+          gstPercent: 12,
+          gstInclusive: false,
+          packs: [ProductPack(label: '1kg', price: 1000, unitCogs: 600)],
+        ),
+      ];
+      final order = OrderModel(
+        id: 'ord_eway',
+        invoiceNumber: 'INV-261118-01',
+        customerName: 'Metro Mart',
+        customerGstin: '33AABCU9603R1ZM',
+        phone: '9840000001',
+        address: 'Chennai',
+        pincode: '600001',
+        placeOfSupply: 'Tamil Nadu',
+        isInterState: true,
+        paymentStatus: 'Paid',
+        paymentMode: 'UPI',
+        paidAmount: 67200,
+        items: const [
+          OrderItem(
+            productId: 'p_excl',
+            productName: 'Gift Box',
+            packLabel: '1kg',
+            unitPrice: 1000,
+            packDeliveryCharge: 0,
+            quantity: 60,
+            hsnCode: '2008',
+            gstPercent: 12,
+            gstInclusive: false,
+            taxableAmount: 60000,
+            taxAmount: 7200,
+          ),
+        ],
+        subtotal: 60000,
+        taxableSubtotal: 60000,
+        totalTax: 7200,
+        deliveryCharge: 0,
+        totalAmount: 67200,
+        createdAt: DateTime(2026, 11, 18),
+      );
+
+      final skuRows = AccountingService.buildSkuProfitability(
+        orders: [order],
+        products: costedProducts,
+      );
+      expect(skuRows.length, 1);
+      expect(skuRows.first.grossSales, 60000.0);
+      expect(skuRows.first.totalCogs, 36000.0);
+      expect(skuRows.first.grossProfit, 24000.0);
+      expect(skuRows.first.marginPercent, 40.0);
+
+      final split = AccountingService.buildPaymentModeSplit(orders: [order]);
+      expect(split.first.mode, 'UPI');
+      expect(split.first.collectedAmount, 67200.0);
+
+      final batches = [
+        ProductionBatchModel(
+          id: 'b_exp',
+          batchNumber: 'B-101',
+          productId: 'p_excl',
+          productName: 'Gift Box',
+          packLabel: '1kg',
+          plannedQty: 10,
+          producedQty: 10,
+          productionDate: DateTime(2026, 10, 1),
+          expiryDate: DateTime(2026, 11, 25),
+          createdAt: DateTime(2026, 10, 1),
+        ),
+      ];
+      final rawMats = [
+        RawMaterialModel(
+          id: 'rm_1',
+          name: 'Dry Ginger',
+          unit: 'kg',
+          currentStock: 2,
+          minStockAlert: 10,
+          createdAt: DateTime(2026, 10, 1),
+          updatedAt: DateTime(2026, 10, 1),
+        ),
+      ];
+      final alerts = AccountingService.buildExpiryAndReorderAlerts(
+        batches: batches,
+        rawMaterials: rawMats,
+        stockMovements: const [],
+        asOfDate: DateTime(2026, 11, 18),
+      );
+      expect(alerts.expiryAlerts.length, 1);
+      expect(alerts.expiryAlerts.first.daysRemaining, 7);
+      expect(alerts.reorderSuggestions.length, 1);
+
+      final eway = jsonDecode(
+        AccountingService.buildEwayBillJson(
+          order: order,
+          profile: testProfile,
+          products: costedProducts,
+          vehicleNo: 'KL07AB1234',
+        ),
+      ) as Map<String, dynamic>;
+      expect(eway['docNo'], 'INV-261118-01');
+      expect(eway['toStateCode'], 33);
+      expect(eway['vehicleNo'], 'KL07AB1234');
+      expect(eway['totInvValue'], 67200.0);
+
+      final closing = AccountingService.buildYearEndClosingSummary(
+        pnl: const PnlSummary(
+          billableOrdersCount: 1,
+          promoOrdersCount: 0,
+          salesTaxable: 60000,
+          salesGst: 7200,
+          salesBilledTotal: 67200,
+          salesCollected: 67200,
+          salesPending: 0,
+          otherIncome: 0,
+          totalExpenses: 0,
+          expenseGstInput: 0,
+          expenseByCategory: {},
+          incomeByCategory: {},
+        ),
+        balanceSheet: const BalanceSheetSummary(
+          cashAndBankTotal: 50000,
+          customerReceivables: 5000,
+          rawInventoryValue: 0,
+          finishedInventoryValue: 0,
+          staffAdvancesReceivable: 0,
+          gstItcCredit: 0,
+          supplierPayables: 0,
+          unpaidPayrollLiability: 0,
+          gstPayableLiability: 1200,
+        ),
+        gstr3b: const Gstr3bSummary(
+          isRegularGst: true,
+          outputCgst: 0,
+          outputSgst: 0,
+          outputIgst: 1200,
+          outputTotal: 1200,
+          purchaseItcCgst: 0,
+          purchaseItcSgst: 0,
+          purchaseItcIgst: 0,
+          purchaseItcTotal: 0,
+          expenseGstInput: 0,
+          totalEligibleItc: 0,
+          netTaxPayable: 1200,
+          itcCarryForward: 0,
+        ),
+        asOfDate: DateTime(2026, 11, 18),
+      );
+      expect(closing.fiscalLabel, 'FY 2026-27');
+      expect(closing.gstNetPosition, 1200.0);
     });
   });
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../models/business_profile.dart';
 import '../models/customer_model.dart';
+import '../models/enterprise_models.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
 import '../models/template_model.dart';
@@ -14,8 +15,14 @@ import '../services/ui_helpers.dart';
 class BinScreen extends StatefulWidget {
   final FirestoreService service;
   final bool embedded;
+  final String currentRole;
 
-  const BinScreen({super.key, required this.service, this.embedded = false});
+  const BinScreen({
+    super.key,
+    required this.service,
+    this.embedded = false,
+    this.currentRole = 'owner',
+  });
 
   @override
   State<BinScreen> createState() => _BinScreenState();
@@ -57,6 +64,9 @@ class _BinScreenState extends State<BinScreen> {
                                 products.length +
                                 templates.length +
                                 customers.length;
+                            final canDeletePermanent =
+                                RolePermissionMatrix.canDeletePermanent(
+                                    widget.currentRole);
 
                             Future<void> handleEmptyBin() async {
                               final ok = await UiHelpers.confirmDialog(
@@ -99,7 +109,8 @@ class _BinScreenState extends State<BinScreen> {
                                       backgroundColor: primary,
                                       foregroundColor: Colors.white,
                                       actions: [
-                                        if (totalCount > 0)
+                                        if (canDeletePermanent &&
+                                            totalCount > 0)
                                           TextButton.icon(
                                             onPressed: handleEmptyBin,
                                             icon: const Icon(
@@ -162,6 +173,7 @@ class _BinScreenState extends State<BinScreen> {
                                               ),
                                             ),
                                             if (widget.embedded &&
+                                                canDeletePermanent &&
                                                 totalCount > 0)
                                               OutlinedButton.icon(
                                                 style: OutlinedButton.styleFrom(
@@ -423,41 +435,43 @@ class _BinScreenState extends State<BinScreen> {
                       style: TextStyle(color: primary, fontSize: 12)),
                 ),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.red.shade600,
-                    foregroundColor: Colors.white,
+              if (RolePermissionMatrix.canDeletePermanent(widget.currentRole)) ...[
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Colors.red.shade600,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: () async {
+                      final ok = await UiHelpers.confirmDialog(
+                        context,
+                        title: s.t('delete_forever'),
+                        message: s.t('delete_forever_q'),
+                        confirmLabel: s.t('delete_forever'),
+                        cancelLabel: s.t('cancel'),
+                        isDestructive: true,
+                      );
+                      if (!ok) return;
+                      try {
+                        await onDeleteForever();
+                        if (context.mounted) {
+                          UiHelpers.showFeedback(
+                              context, s.t('deleted_forever_msg'));
+                        }
+                      } catch (_) {
+                        if (context.mounted) {
+                          UiHelpers.showFeedback(context, s.t('action_failed'),
+                              isError: true);
+                        }
+                      }
+                    },
+                    icon: const Icon(Icons.delete_forever_outlined, size: 16),
+                    label: Text(s.t('delete_forever'),
+                        style: const TextStyle(fontSize: 12)),
                   ),
-                  onPressed: () async {
-                    final ok = await UiHelpers.confirmDialog(
-                      context,
-                      title: s.t('delete_forever'),
-                      message: s.t('delete_forever_q'),
-                      confirmLabel: s.t('delete_forever'),
-                      cancelLabel: s.t('cancel'),
-                      isDestructive: true,
-                    );
-                    if (!ok) return;
-                    try {
-                      await onDeleteForever();
-                      if (context.mounted) {
-                        UiHelpers.showFeedback(
-                            context, s.t('deleted_forever_msg'));
-                      }
-                    } catch (_) {
-                      if (context.mounted) {
-                        UiHelpers.showFeedback(context, s.t('action_failed'),
-                            isError: true);
-                      }
-                    }
-                  },
-                  icon: const Icon(Icons.delete_forever_outlined, size: 16),
-                  label: Text(s.t('delete_forever'),
-                      style: const TextStyle(fontSize: 12)),
                 ),
-              ),
+              ],
             ],
           ),
         ],

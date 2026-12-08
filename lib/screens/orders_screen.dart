@@ -5,6 +5,7 @@ import '../models/delivery_rules.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
 import '../models/template_model.dart';
+import '../services/accounting_service.dart';
 import '../services/app_strings.dart';
 import '../services/delivery_calculator.dart';
 import '../services/firestore_service.dart';
@@ -82,12 +83,26 @@ class _OrdersScreenState extends State<OrdersScreen> {
     return '${s.t('shortage_blocked')} [$detail]';
   }
 
+  bool _checkPeriodLocked(OrderModel order) {
+    if (AccountingService.isDateLocked(
+        order.createdAt, widget.profile.lockedPeriodMonth)) {
+      UiHelpers.showFeedback(context, widget.s.t('period_locked_error'),
+          isError: true);
+      return true;
+    }
+    return false;
+  }
+
   Future<void> _openStatusDialog(OrderModel order) async {
+    if (_checkPeriodLocked(order)) return;
     final s = widget.s;
     String selectedStatus = OrderModel.statuses.contains(order.status)
         ? order.status
         : OrderModel.statuses.first;
     final trackingCtrl = TextEditingController(text: order.trackingId);
+    final rtoLossCtrl = TextEditingController(
+      text: order.rtoLossCharge > 0 ? order.rtoLossCharge.toStringAsFixed(0) : '',
+    );
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -128,6 +143,22 @@ class _OrdersScreenState extends State<OrdersScreen> {
                         borderRadius: BorderRadius.circular(10)),
                   ),
                 ),
+                if (selectedStatus == 'RTO') ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: rtoLossCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      labelText: s.t('rto_freight_loss'),
+                      prefixText: '₹',
+                      hintText: '0',
+                      isDense: true,
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 8),
                 Text(
                   s.t('change_status_q'),
@@ -151,6 +182,35 @@ class _OrdersScreenState extends State<OrdersScreen> {
     );
 
     if (confirmed == true) {
+      if (selectedStatus == 'RTO') {
+        try {
+          final loss = double.tryParse(rtoLossCtrl.text.trim()) ?? 0;
+          await widget.service.recordRtoOrder(
+            order,
+            rtoLossCharge: loss,
+            restoreStock: widget.profile.autoDeductStockOnOrderConfirm,
+          );
+          await widget.service.logAudit(
+            action: 'MARK_RTO',
+            entityType: 'order',
+            entityId: order.id,
+            summary:
+                '${order.displayInvoiceNumber} -> RTO (Freight loss ₹${loss.toStringAsFixed(0)})',
+          );
+          if (mounted) {
+            UiHelpers.showFeedback(context, s.t('rto_recorded'));
+          }
+        } catch (_) {
+          if (mounted) {
+            UiHelpers.showFeedback(context, s.t('action_failed'),
+                isError: true);
+          }
+        }
+        rtoLossCtrl.dispose();
+        trackingCtrl.dispose();
+        return;
+      }
+
       final shortages = _checkShortagesFor(
         order,
         targetStatus: selectedStatus,
@@ -164,6 +224,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
             isError: true,
           );
         }
+        rtoLossCtrl.dispose();
+        trackingCtrl.dispose();
         return;
       }
       try {
@@ -175,6 +237,12 @@ class _OrdersScreenState extends State<OrdersScreen> {
         await widget.service.syncOrderFinishedStock(
           orderId: order.id,
           autoDeductEnabled: widget.profile.autoDeductStockOnOrderConfirm,
+        );
+        await widget.service.logAudit(
+          action: 'UPDATE_STATUS',
+          entityType: 'order',
+          entityId: order.id,
+          summary: '${order.displayInvoiceNumber} -> $selectedStatus',
         );
         if (mounted) {
           final msg = shortages.isNotEmpty
@@ -188,9 +256,12 @@ class _OrdersScreenState extends State<OrdersScreen> {
         }
       }
     }
+    rtoLossCtrl.dispose();
+    trackingCtrl.dispose();
   }
 
   Future<void> _openPaymentDialog(OrderModel order) async {
+    if (_checkPeriodLocked(order)) return;
     final s = widget.s;
     String selectedPay = OrderModel.paymentStatuses.contains(order.paymentStatus)
         ? order.paymentStatus
@@ -308,6 +379,13 @@ class _OrdersScreenState extends State<OrdersScreen> {
           paidAmount: paidAmt,
           paymentMode: selectedMode,
         );
+        await widget.service.logAudit(
+          action: 'UPDATE_PAYMENT',
+          entityType: 'order',
+          entityId: order.id,
+          summary:
+              '${order.displayInvoiceNumber} · $selectedPay ($selectedMode) ₹${paidAmt.toStringAsFixed(0)}',
+        );
         if (mounted) {
           UiHelpers.showFeedback(context, s.t('payment_updated'));
         }
@@ -320,6 +398,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }
 
   Future<void> _openEditOrderSheet(OrderModel order) async {
+    if (_checkPeriodLocked(order)) return;
     final s = widget.s;
     final nameCtrl = TextEditingController(text: order.customerName);
     final phoneCtrl = TextEditingController(text: order.phone);
@@ -1196,6 +1275,13 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                 autoDeductEnabled:
                                     widget.profile.autoDeductStockOnOrderConfirm,
                               );
+                              await widget.service.logAudit(
+                                action: 'UPDATE_ORDER',
+                                entityType: 'order',
+                                entityId: order.id,
+                                summary:
+                                    '${order.displayInvoiceNumber} · ${nameCtrl.text.trim()} · ₹${finalTotal.toStringAsFixed(0)}',
+                              );
                               if (ctx.mounted) Navigator.pop(ctx);
                               if (mounted) {
                                 final msg = shortages.isNotEmpty
@@ -1352,6 +1438,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }
 
   Future<void> _quickMarkPaid(OrderModel order) async {
+    if (_checkPeriodLocked(order)) return;
     final s = widget.s;
     final ok = await UiHelpers.confirmDialog(
       context,
@@ -1367,6 +1454,13 @@ class _OrdersScreenState extends State<OrdersScreen> {
         paymentStatus: 'Paid',
         paidAmount: order.totalAmount,
       );
+      await widget.service.logAudit(
+        action: 'MARK_PAID',
+        entityType: 'order',
+        entityId: order.id,
+        summary:
+            '${order.displayInvoiceNumber} · Paid ₹${order.totalAmount.toStringAsFixed(0)}',
+      );
       if (mounted) {
         UiHelpers.showFeedback(context, s.t('payment_updated'));
       }
@@ -1379,6 +1473,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }
 
   Future<void> _quickDispatch(OrderModel order) async {
+    if (_checkPeriodLocked(order)) return;
     final s = widget.s;
     final trackingCtrl = TextEditingController(text: order.trackingId);
     final confirmed = await showDialog<bool>(
@@ -1443,6 +1538,12 @@ class _OrdersScreenState extends State<OrdersScreen> {
         orderId: order.id,
         autoDeductEnabled: widget.profile.autoDeductStockOnOrderConfirm,
       );
+      await widget.service.logAudit(
+        action: 'DISPATCH_ORDER',
+        entityType: 'order',
+        entityId: order.id,
+        summary: '${order.displayInvoiceNumber} -> Dispatched ($trackingId)',
+      );
       if (mounted) {
         final msg = shortages.isNotEmpty
             ? '${s.t('status_updated')} — ${s.t('shortage_warning')}'
@@ -1462,6 +1563,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }
 
   Future<void> _quickSendReview(OrderModel order) async {
+    if (_checkPeriodLocked(order)) return;
     final s = widget.s;
     final ok = await UiHelpers.confirmDialog(
       context,
@@ -1496,6 +1598,12 @@ class _OrdersScreenState extends State<OrdersScreen> {
         orderId: order.id,
         autoDeductEnabled: widget.profile.autoDeductStockOnOrderConfirm,
       );
+      await widget.service.logAudit(
+        action: 'REVIEW_SENT',
+        entityType: 'order',
+        entityId: order.id,
+        summary: '${order.displayInvoiceNumber} -> Review Sent',
+      );
       if (mounted) {
         final msg = shortages.isNotEmpty
             ? '${s.t('status_updated')} — ${s.t('shortage_warning')}'
@@ -1520,6 +1628,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
         return Colors.green;
       case 'Review Sent':
         return Colors.teal;
+      case 'RTO':
+        return Colors.deepOrange.shade800;
       default:
         return Colors.orange.shade800;
     }
@@ -2180,6 +2290,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                           label: s.t('btn_delete'),
                                           color: Colors.red.shade700,
                                           onTap: () async {
+                                            if (_checkPeriodLocked(order)) return;
                                             final confirm =
                                                 await UiHelpers.confirmDialog(
                                               context,
@@ -2198,6 +2309,13 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                                 orderId: order.id,
                                                 autoDeductEnabled: widget.profile
                                                     .autoDeductStockOnOrderConfirm,
+                                              );
+                                              await widget.service.logAudit(
+                                                action: 'DELETE_ORDER',
+                                                entityType: 'order',
+                                                entityId: order.id,
+                                                summary:
+                                                    'Moved ${order.displayInvoiceNumber} (${order.customerName}) to bin',
                                               );
                                               if (context.mounted) {
                                                 UiHelpers.showFeedback(context,

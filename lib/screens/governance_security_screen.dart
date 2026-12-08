@@ -1,0 +1,493 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import '../models/business_profile.dart';
+import '../models/enterprise_models.dart';
+import '../services/app_strings.dart';
+import '../services/firestore_service.dart';
+import '../services/ui_helpers.dart';
+
+class GovernanceSecurityScreen extends StatefulWidget {
+  final FirestoreService service;
+  final BusinessProfile profile;
+  final AppStrings s;
+  final String currentRole;
+  final bool embedded;
+
+  const GovernanceSecurityScreen({
+    super.key,
+    required this.service,
+    required this.profile,
+    required this.s,
+    this.currentRole = 'owner',
+    this.embedded = false,
+  });
+
+  @override
+  State<GovernanceSecurityScreen> createState() =>
+      _GovernanceSecurityScreenState();
+}
+
+class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
+    with SingleTickerProviderStateMixin {
+  late TabController _tabCtrl;
+  final TextEditingController _auditSearchCtrl = TextEditingController();
+  late TextEditingController _lockMonthCtrl;
+  late bool _blockOverCreditLimit;
+  bool _savingPolicy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabCtrl = TabController(length: 3, vsync: this);
+    _lockMonthCtrl = TextEditingController(text: widget.profile.lockedPeriodMonth);
+    _blockOverCreditLimit = widget.profile.blockCreditLimitExceeded;
+  }
+
+  @override
+  void didUpdateWidget(covariant GovernanceSecurityScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.profile.lockedPeriodMonth != widget.profile.lockedPeriodMonth) {
+      _lockMonthCtrl.text = widget.profile.lockedPeriodMonth;
+    }
+    if (oldWidget.profile.blockCreditLimitExceeded !=
+        widget.profile.blockCreditLimitExceeded) {
+      _blockOverCreditLimit = widget.profile.blockCreditLimitExceeded;
+    }
+  }
+
+  @override
+  void dispose() {
+    _tabCtrl.dispose();
+    _auditSearchCtrl.dispose();
+    _lockMonthCtrl.dispose();
+    super.dispose();
+  }
+
+  String _roleLabel(String role) {
+    final s = widget.s;
+    switch (role) {
+      case 'owner':
+        return s.t('role_owner');
+      case 'accountant':
+        return s.t('role_accountant');
+      case 'warehouse':
+        return s.t('role_warehouse');
+      default:
+        return s.t('role_sales');
+    }
+  }
+
+  Future<void> _openRoleDialog({StaffRoleAccess? existing}) async {
+    final s = widget.s;
+    final emailCtrl = TextEditingController(text: existing?.email ?? '');
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    String role = existing?.role ?? 'sales';
+    bool active = existing?.active ?? true;
+    bool saving = false;
+
+    await showDialog(
+      context: context,
+      builder: (dCtx) => StatefulBuilder(
+        builder: (dCtx, setDlg) => AlertDialog(
+          title: Text(s.t('add_staff_role')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: emailCtrl,
+                enabled: existing == null,
+                keyboardType: TextInputType.emailAddress,
+                decoration: InputDecoration(
+                  labelText: s.t('staff_email'),
+                  isDense: true,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: nameCtrl,
+                decoration: InputDecoration(
+                  labelText: s.t('staff_name'),
+                  isDense: true,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: role,
+                isDense: true,
+                decoration: InputDecoration(
+                  labelText: s.t('current_role_label'),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                items: StaffRoleAccess.roles
+                    .map((r) => DropdownMenuItem(value: r, child: Text(_roleLabel(r))))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setDlg(() => role = v);
+                },
+              ),
+              SwitchListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text(s.t('active_staff')),
+                value: active,
+                onChanged: (v) => setDlg(() => active = v),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dCtx),
+              child: Text(s.t('cancel')),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (!emailCtrl.text.contains('@')) {
+                        UiHelpers.showFeedback(dCtx, s.t('fill_required_fields'),
+                            isError: true);
+                        return;
+                      }
+                      setDlg(() => saving = true);
+                      try {
+                        await widget.service.saveStaffRole(StaffRoleAccess(
+                          id: StaffRoleAccess.normalizeEmailId(emailCtrl.text),
+                          email: emailCtrl.text.trim().toLowerCase(),
+                          name: nameCtrl.text.trim(),
+                          role: role,
+                          active: active,
+                          updatedAt: DateTime.now(),
+                        ));
+                        if (dCtx.mounted) Navigator.pop(dCtx);
+                      } catch (_) {
+                        if (mounted) {
+                          UiHelpers.showFeedback(context, s.t('action_failed'),
+                              isError: true);
+                        }
+                      }
+                    },
+              child: Text(saving ? '...' : s.t('save')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.s;
+    final primary = Color(widget.profile.primaryColorHex);
+    final isOwner = RolePermissionMatrix.canManageGovernance(widget.currentRole);
+    final df = DateFormat('dd MMM yy HH:mm');
+
+    final body = Column(
+      children: [
+        Container(
+          color: Colors.white,
+          child: TabBar(
+            controller: _tabCtrl,
+            labelColor: primary,
+            indicatorColor: primary,
+            tabs: [
+              Tab(text: s.t('tab_team_roles')),
+              Tab(text: s.t('tab_audit_log')),
+              Tab(text: s.t('tab_period_credit_policy')),
+            ],
+          ),
+        ),
+        Expanded(
+          child: TabBarView(
+            controller: _tabCtrl,
+            children: [
+              // Tab 1: Team RBAC Roles
+              StreamBuilder<List<StaffRoleAccess>>(
+                stream: widget.service.watchStaffRoles(),
+                builder: (context, snap) {
+                  final roles = snap.data ?? [];
+                  return ListView(
+                    padding: const EdgeInsets.all(14),
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.black12),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.verified_user_outlined, color: primary),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                '${s.t('current_role_label')}: ${_roleLabel(widget.currentRole)} · ${s.t('owner_only_notice')}',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                            if (isOwner)
+                              FilledButton.icon(
+                                onPressed: () => _openRoleDialog(),
+                                icon: const Icon(Icons.person_add_outlined, size: 17),
+                                label: Text(s.t('add_staff_role')),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      if (roles.isEmpty)
+                        Container(
+                          padding: const EdgeInsets.all(18),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: Colors.black12),
+                          ),
+                          child: const Text(
+                            'No staff role assignments yet. By default, signed-in admin email acts as Owner.',
+                            style: TextStyle(fontSize: 12.5),
+                          ),
+                        )
+                      else
+                        ...roles.map((r) => Card(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              child: ListTile(
+                                leading: CircleAvatar(
+                                  backgroundColor: primary.withValues(alpha: 0.12),
+                                  child: Icon(Icons.badge_outlined, color: primary),
+                                ),
+                                title: Text(
+                                  r.name.isEmpty ? r.email : '${r.name} (${r.email})',
+                                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                                ),
+                                subtitle: Text('${_roleLabel(r.role)} · ${r.active ? "Active" : "Disabled"}'),
+                                trailing: isOwner
+                                    ? Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          IconButton(
+                                            icon: const Icon(Icons.edit_outlined, size: 19),
+                                            onPressed: () => _openRoleDialog(existing: r),
+                                          ),
+                                          IconButton(
+                                            icon: const Icon(Icons.delete_outline,
+                                                color: Colors.red, size: 19),
+                                            onPressed: () =>
+                                                widget.service.deleteStaffRole(r.id),
+                                          ),
+                                        ],
+                                      )
+                                    : null,
+                              ),
+                            )),
+                    ],
+                  );
+                },
+              ),
+
+              // Tab 2: Audit Trail
+              StreamBuilder<List<AuditLogEntry>>(
+                stream: widget.service.watchAuditLogs(),
+                builder: (context, snap) {
+                  final q = _auditSearchCtrl.text.trim().toLowerCase();
+                  final logs = (snap.data ?? []).where((l) {
+                    if (q.isEmpty) return true;
+                    return l.summary.toLowerCase().contains(q) ||
+                        l.action.toLowerCase().contains(q) ||
+                        l.actorEmail.toLowerCase().contains(q) ||
+                        l.entityType.toLowerCase().contains(q);
+                  }).toList();
+
+                  return Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+                        child: TextField(
+                          controller: _auditSearchCtrl,
+                          onChanged: (_) => setState(() {}),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            filled: true,
+                            fillColor: Colors.white,
+                            prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                            hintText: s.t('search'),
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: logs.isEmpty
+                            ? const Center(child: Text('No audit events recorded yet'))
+                            : ListView.separated(
+                                padding: const EdgeInsets.all(14),
+                                itemCount: logs.length,
+                                separatorBuilder: (_, __) => const SizedBox(height: 6),
+                                itemBuilder: (_, i) {
+                                  final log = logs[i];
+                                  return Container(
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(color: Colors.black12),
+                                    ),
+                                    child: Row(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 8, vertical: 4),
+                                          decoration: BoxDecoration(
+                                            color: primary.withValues(alpha: 0.1),
+                                            borderRadius: BorderRadius.circular(6),
+                                          ),
+                                          child: Text(
+                                            log.action,
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: primary,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(log.summary,
+                                                  style: const TextStyle(
+                                                      fontSize: 12.5,
+                                                      fontWeight: FontWeight.w600)),
+                                              Text(
+                                                '${log.actorEmail} (${log.actorRole}) · ${df.format(log.timestamp)}',
+                                                style: TextStyle(
+                                                    fontSize: 11,
+                                                    color: Colors.grey.shade600),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+
+              // Tab 3: Period Lock & Credit Control Policy
+              ListView(
+                padding: const EdgeInsets.all(14),
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.black12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(s.t('period_lock_month'),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w800, fontSize: 14)),
+                        const SizedBox(height: 4),
+                        Text(s.t('period_lock_sub'),
+                            style: TextStyle(
+                                fontSize: 12, color: Colors.grey.shade700)),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _lockMonthCtrl,
+                                enabled: isOwner,
+                                decoration: InputDecoration(
+                                  hintText: 'YYYY-MM (e.g. 2026-10)',
+                                  isDense: true,
+                                  border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(10)),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton(
+                              onPressed: !isOwner
+                                  ? null
+                                  : () => setState(() => _lockMonthCtrl.clear()),
+                              child: Text(s.t('clear_lock')),
+                            ),
+                          ],
+                        ),
+                        const Divider(height: 24),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(s.t('block_credit_limit_setting'),
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w700, fontSize: 13.5)),
+                          subtitle: Text(s.t('block_credit_limit_sub'),
+                              style: const TextStyle(fontSize: 12)),
+                          value: _blockOverCreditLimit,
+                          onChanged: isOwner
+                              ? (v) => setState(() => _blockOverCreditLimit = v)
+                              : null,
+                        ),
+                        const SizedBox(height: 12),
+                        FilledButton.icon(
+                          onPressed: !isOwner || _savingPolicy
+                              ? null
+                              : () async {
+                                  setState(() => _savingPolicy = true);
+                                  try {
+                                    final nextProfile = widget.profile.copyWith(
+                                      lockedPeriodMonth: _lockMonthCtrl.text.trim(),
+                                      blockCreditLimitExceeded:
+                                          _blockOverCreditLimit,
+                                    );
+                                    await widget.service
+                                        .saveBusinessProfile(nextProfile);
+                                    await widget.service.logAudit(
+                                      action: 'UPDATE_POLICY',
+                                      entityType: 'settings',
+                                      summary:
+                                          'Period lock="${_lockMonthCtrl.text.trim()}", BlockOverCredit=$_blockOverCreditLimit',
+                                      role: widget.currentRole,
+                                    );
+                                    if (mounted) {
+                                      UiHelpers.showFeedback(context, s.t('saved'));
+                                    }
+                                  } finally {
+                                    if (mounted) {
+                                      setState(() => _savingPolicy = false);
+                                    }
+                                  }
+                                },
+                          icon: const Icon(Icons.save_outlined, size: 18),
+                          label: Text(_savingPolicy ? '...' : s.t('save')),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    if (widget.embedded) return body;
+    return Scaffold(
+      appBar: AppBar(title: Text(s.t('governance_title'))),
+      body: body,
+    );
+  }
+}
