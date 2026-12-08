@@ -660,6 +660,10 @@ class AppStrings {
     'pin_item': 'Pin to top',
     'unpin_item': 'Unpin',
     'pinned_empty_hint': 'Pin frequently used modules from the left sidebar to access them here.',
+    'search_tabs_hint': 'Search tabs...',
+    'search_tabs_tooltip': 'Search tabs (Ctrl+K)',
+    'no_matching_tabs': 'No matching tabs found',
+    'clear_search': 'Clear search',
   };
 
   static const Map<String, String> _ml = {
@@ -1313,5 +1317,9 @@ class AppStrings {
     'pin_item': 'മുകളിലേക്ക് പിൻ ചെയ്യുക',
     'unpin_item': 'പിൻ ഒഴിവാക്കുക',
     'pinned_empty_hint': 'സ്ഥിരമായി ഉപയോഗിക്കുന്നവ ഇടതുവശത്തെ മെനുവിൽ നിന്ന് പിൻ ചെയ്താൽ ഇവിടെ കാണാം.',
+    'search_tabs_hint': 'ടാബുകൾ തിരയുക...',
+    'search_tabs_tooltip': 'ടാബുകൾ തിരയുക (Ctrl+K)',
+    'no_matching_tabs': 'യോജിച്ച ടാബുകൾ കണ്ടെത്തിയില്ല',
+    'clear_search': 'സെർച്ച് മാറ്റുക',
   };
 }

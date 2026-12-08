@@ -14,6 +14,7 @@ import 'package:orderdesk/services/inventory_service.dart';
 import 'package:orderdesk/services/lakfa_seed_data.dart';
 import 'package:orderdesk/services/pdf_document_service.dart';
 import 'package:orderdesk/services/pincode_service.dart';
+import 'package:orderdesk/services/sidebar_search_service.dart';
 import 'package:orderdesk/services/template_engine.dart';
 
 void main() {
@@ -1562,6 +1563,49 @@ void main() {
       final emptyPins = testProfile.copyWith(pinnedTabs: []);
       final restoredEmpty = BusinessProfile.fromMap(emptyPins.toMap());
       expect(restoredEmpty.pinnedTabs, isEmpty);
+    });
+
+    test('SidebarSearchService matches bilingual English, Malayalam, and keyword aliases', () {
+      expect(
+        SidebarSearchService.matches(
+          query: '',
+          keyId: 'orders',
+          label: 'Orders CRM',
+        ),
+        isTrue,
+      );
+      expect(
+        SidebarSearchService.matches(
+          query: 'balance sheet',
+          keyId: 'gst_reports',
+          label: 'GST & P&L',
+        ),
+        isTrue,
+      );
+      expect(
+        SidebarSearchService.matches(
+          query: 'ശമ്പളം',
+          keyId: 'staff_payroll',
+          label: 'Staff & Payroll',
+        ),
+        isTrue,
+      );
+      expect(
+        SidebarSearchService.matches(
+          query: 'wa bulk',
+          keyId: 'bulk_whatsapp',
+          label: 'Bulk WhatsApp',
+        ),
+        isTrue,
+      );
+      expect(
+        SidebarSearchService.matches(
+          query: 'payroll',
+          keyId: 'raw_materials',
+          label: 'Raw Materials',
+        ),
+        isFalse,
+      );
     });
   });
 }

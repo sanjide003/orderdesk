@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/business_profile.dart';
 import '../models/customer_model.dart';
 import '../models/delivery_rules.dart';
@@ -11,6 +12,7 @@ import '../services/app_strings.dart';
 import '../services/app_version_service.dart';
 import '../services/firestore_service.dart';
 import '../services/lakfa_seed_data.dart';
+import '../services/sidebar_search_service.dart';
 import '../services/ui_helpers.dart';
 import '../widgets/update_dialog.dart';
 import 'bills_screen.dart';
@@ -48,6 +50,9 @@ class _HomeShellState extends State<HomeShell> {
   DateTime? _lastBackPressedAt;
   Timer? _backExitTimer;
   bool _sidebarExpanded = true;
+  final TextEditingController _sidebarSearchCtrl = TextEditingController();
+  final FocusNode _sidebarSearchFocusNode = FocusNode();
+  String _sidebarSearchQuery = '';
   CustomerModel? _prefilledCustomer;
   bool _checkedStartupUpdate = false;
 
@@ -60,7 +65,37 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void dispose() {
     _backExitTimer?.cancel();
+    _sidebarSearchCtrl.dispose();
+    _sidebarSearchFocusNode.dispose();
     super.dispose();
+  }
+
+  void _activateSidebarSearch() {
+    if (!_sidebarExpanded) {
+      setState(() => _sidebarExpanded = true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _sidebarSearchFocusNode.requestFocus();
+        _sidebarSearchCtrl.selection = TextSelection(
+          baseOffset: 0,
+          extentOffset: _sidebarSearchCtrl.text.length,
+        );
+      });
+    } else {
+      _sidebarSearchFocusNode.requestFocus();
+      _sidebarSearchCtrl.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: _sidebarSearchCtrl.text.length,
+      );
+    }
+  }
+
+  void _clearSidebarSearch({bool unfocus = false}) {
+    _sidebarSearchCtrl.clear();
+    setState(() => _sidebarSearchQuery = '');
+    if (unfocus) {
+      _sidebarSearchFocusNode.unfocus();
+    }
   }
 
   Future<void> _checkStartupUpdate() async {
@@ -937,8 +972,49 @@ class _HomeShellState extends State<HomeShell> {
                                       .where((i) => i.pinnable)
                                       .toList();
 
+                                  final isSearching =
+                                      _sidebarSearchQuery.trim().isNotEmpty;
+                                  final homeMatches = !isSearching ||
+                                      SidebarSearchService.matches(
+                                        query: _sidebarSearchQuery,
+                                        keyId: homeNavItem.keyId,
+                                        label: homeNavItem.label,
+                                      );
+                                  final filteredCategories = [
+                                    for (final cat in sidebarCategories)
+                                      _SidebarCategory(
+                                        title: cat.title,
+                                        items: isSearching
+                                            ? cat.items
+                                                .where((item) =>
+                                                    SidebarSearchService.matches(
+                                                      query:
+                                                          _sidebarSearchQuery,
+                                                      keyId: item.keyId,
+                                                      label: item.label,
+                                                      categoryTitle: cat.title,
+                                                    ))
+                                                .toList()
+                                            : cat.items,
+                                      ),
+                                  ]
+                                      .where((c) => c.items.isNotEmpty)
+                                      .toList();
+
+                                  final matchedItems = <_SidebarItem>[
+                                    if (homeMatches) homeNavItem,
+                                    for (final cat in filteredCategories)
+                                      ...cat.items,
+                                  ];
+                                  final topMatchKeyId =
+                                      isSearching && matchedItems.isNotEmpty
+                                          ? matchedItems.first.keyId
+                                          : null;
+
                                   Widget buildSidebarRow(_SidebarItem item) {
                                     final selected = _tabIndex == item.index;
+                                    final isTopMatch =
+                                        topMatchKeyId == item.keyId;
                                     final isPinned =
                                         pinnedSet.contains(item.keyId);
                                     return Padding(
@@ -960,7 +1036,16 @@ class _HomeShellState extends State<HomeShell> {
                                               color: selected
                                                   ? primary.withValues(
                                                       alpha: 0.12)
-                                                  : Colors.transparent,
+                                                  : (isTopMatch
+                                                      ? primary.withValues(
+                                                          alpha: 0.06)
+                                                      : Colors.transparent),
+                                              border: isTopMatch && !selected
+                                                  ? Border.all(
+                                                      color: primary.withValues(
+                                                          alpha: 0.28),
+                                                    )
+                                                  : null,
                                               borderRadius:
                                                   BorderRadius.circular(10),
                                             ),
@@ -976,7 +1061,7 @@ class _HomeShellState extends State<HomeShell> {
                                                       ? item.selectedIcon
                                                       : item.icon,
                                                   size: 20,
-                                                  color: selected
+                                                  color: selected || isTopMatch
                                                       ? primary
                                                       : Colors.grey.shade700,
                                                 ),
@@ -990,7 +1075,8 @@ class _HomeShellState extends State<HomeShell> {
                                                           TextOverflow.ellipsis,
                                                       style: TextStyle(
                                                         fontSize: 13,
-                                                        fontWeight: selected
+                                                        fontWeight: selected ||
+                                                                isTopMatch
                                                             ? FontWeight.w700
                                                             : FontWeight.w500,
                                                         color: selected
@@ -1046,7 +1132,19 @@ class _HomeShellState extends State<HomeShell> {
                                       orElse: () => homeNavItem,
                                     );
                                     final currentTitle = currentItem.label;
-                                    return PopScope(
+                                    return CallbackShortcuts(
+                                      bindings: <ShortcutActivator,
+                                          VoidCallback>{
+                                        const SingleActivator(
+                                          LogicalKeyboardKey.keyK,
+                                          control: true,
+                                        ): _activateSidebarSearch,
+                                        const SingleActivator(
+                                          LogicalKeyboardKey.keyK,
+                                          meta: true,
+                                        ): _activateSidebarSearch,
+                                      },
+                                      child: PopScope(
                                       canPop: canExitNow,
                                       onPopInvokedWithResult: (didPop, _) =>
                                           handleShellBack(didPop),
@@ -1126,7 +1224,7 @@ class _HomeShellState extends State<HomeShell> {
                                                     ],
                                                   ),
                                                 ),
-                                                if (!_sidebarExpanded)
+                                                if (!_sidebarExpanded) ...[
                                                   IconButton(
                                                     tooltip:
                                                         s.t('expand_sidebar'),
@@ -1137,17 +1235,247 @@ class _HomeShellState extends State<HomeShell> {
                                                         Icons.menu_rounded,
                                                         size: 20),
                                                   ),
+                                                  IconButton(
+                                                    tooltip: s.t(
+                                                        'search_tabs_tooltip'),
+                                                    onPressed:
+                                                        _activateSidebarSearch,
+                                                    icon: const Icon(
+                                                        Icons.search_rounded,
+                                                        size: 20),
+                                                  ),
+                                                ],
                                                 const Divider(height: 1),
-                                                Expanded(
-                                                  child: ListView(
+                                                if (_sidebarExpanded)
+                                                  Padding(
                                                     padding:
-                                                        const EdgeInsets.all(
-                                                            10),
+                                                        const EdgeInsets.fromLTRB(
+                                                            10, 10, 10, 6),
+                                                    child: CallbackShortcuts(
+                                                      bindings: <
+                                                          ShortcutActivator,
+                                                          VoidCallback>{
+                                                        const SingleActivator(
+                                                          LogicalKeyboardKey
+                                                              .escape,
+                                                        ): () =>
+                                                            _clearSidebarSearch(
+                                                          unfocus:
+                                                              _sidebarSearchQuery
+                                                                  .isEmpty,
+                                                        ),
+                                                      },
+                                                      child: TextField(
+                                                        controller:
+                                                            _sidebarSearchCtrl,
+                                                        focusNode:
+                                                            _sidebarSearchFocusNode,
+                                                        onChanged: (v) =>
+                                                            setState(() =>
+                                                                _sidebarSearchQuery =
+                                                                    v),
+                                                        onSubmitted: (_) {
+                                                          if (matchedItems
+                                                              .isNotEmpty) {
+                                                            selectTab(
+                                                                matchedItems
+                                                                    .first
+                                                                    .index);
+                                                          }
+                                                        },
+                                                        textInputAction:
+                                                            TextInputAction.go,
+                                                        style: const TextStyle(
+                                                          fontSize: 13,
+                                                          color:
+                                                              Color(0xFF0F172A),
+                                                        ),
+                                                        decoration:
+                                                            InputDecoration(
+                                                          isDense: true,
+                                                          filled: true,
+                                                          fillColor:
+                                                              const Color(
+                                                                  0xFFF8FAFC),
+                                                          hintText: s.t(
+                                                              'search_tabs_hint'),
+                                                          hintStyle: TextStyle(
+                                                            fontSize: 12.5,
+                                                            color: Colors
+                                                                .grey.shade500,
+                                                          ),
+                                                          prefixIcon: Icon(
+                                                            Icons
+                                                                .search_rounded,
+                                                            size: 17,
+                                                            color: Colors
+                                                                .grey.shade500,
+                                                          ),
+                                                          prefixIconConstraints:
+                                                              const BoxConstraints(
+                                                            minWidth: 34,
+                                                            minHeight: 36,
+                                                          ),
+                                                          suffixIcon: isSearching
+                                                              ? IconButton(
+                                                                  tooltip: s.t(
+                                                                      'clear_search'),
+                                                                  visualDensity:
+                                                                      VisualDensity
+                                                                          .compact,
+                                                                  padding:
+                                                                      EdgeInsets
+                                                                          .zero,
+                                                                  icon: Icon(
+                                                                    Icons
+                                                                        .close_rounded,
+                                                                    size: 16,
+                                                                    color: Colors
+                                                                        .grey
+                                                                        .shade600,
+                                                                  ),
+                                                                  onPressed: () =>
+                                                                      _clearSidebarSearch(),
+                                                                )
+                                                              : Padding(
+                                                                  padding:
+                                                                      const EdgeInsets
+                                                                          .only(
+                                                                          right:
+                                                                              10),
+                                                                  child: Center(
+                                                                    widthFactor:
+                                                                        1,
+                                                                    child: Text(
+                                                                      'Ctrl+K',
+                                                                      style:
+                                                                          TextStyle(
+                                                                        fontFamily:
+                                                                            'monospace',
+                                                                        fontSize:
+                                                                            10.5,
+                                                                        fontWeight:
+                                                                            FontWeight.w600,
+                                                                        color: Colors
+                                                                            .grey
+                                                                            .shade500,
+                                                                      ),
+                                                                    ),
+                                                                  ),
+                                                                ),
+                                                          suffixIconConstraints:
+                                                              const BoxConstraints(
+                                                            minWidth: 28,
+                                                            minHeight: 36,
+                                                          ),
+                                                          contentPadding:
+                                                              const EdgeInsets
+                                                                  .symmetric(
+                                                            horizontal: 10,
+                                                            vertical: 8,
+                                                          ),
+                                                          enabledBorder:
+                                                              OutlineInputBorder(
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                                        9),
+                                                            borderSide:
+                                                                BorderSide(
+                                                              color: Colors.grey
+                                                                  .shade200,
+                                                            ),
+                                                          ),
+                                                          focusedBorder:
+                                                              OutlineInputBorder(
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                                        9),
+                                                            borderSide:
+                                                                BorderSide(
+                                                              color: primary,
+                                                              width: 1.3,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                Expanded(
+                                                  child: isSearching &&
+                                                          matchedItems.isEmpty
+                                                      ? Center(
+                                                          child: Padding(
+                                                            padding:
+                                                                const EdgeInsets
+                                                                    .all(16),
+                                                            child: Column(
+                                                              mainAxisSize:
+                                                                  MainAxisSize
+                                                                      .min,
+                                                              children: [
+                                                                Icon(
+                                                                  Icons
+                                                                      .search_off_rounded,
+                                                                  size: 26,
+                                                                  color: Colors
+                                                                      .grey
+                                                                      .shade400,
+                                                                ),
+                                                                const SizedBox(
+                                                                    height: 8),
+                                                                Text(
+                                                                  s.t('no_matching_tabs'),
+                                                                  textAlign:
+                                                                      TextAlign
+                                                                          .center,
+                                                                  style:
+                                                                      TextStyle(
+                                                                    fontSize:
+                                                                        12.5,
+                                                                    color: Colors
+                                                                        .grey
+                                                                        .shade600,
+                                                                  ),
+                                                                ),
+                                                                const SizedBox(
+                                                                    height: 6),
+                                                                TextButton(
+                                                                  onPressed: () =>
+                                                                      _clearSidebarSearch(),
+                                                                  child: Text(
+                                                                    s.t('clear_search'),
+                                                                    style: TextStyle(
+                                                                      fontSize:
+                                                                          12,
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .w700,
+                                                                      color:
+                                                                          primary,
+                                                                    ),
+                                                                  ),
+                                                                ),
+                                                              ],
+                                                            ),
+                                                          ),
+                                                        )
+                                                      : ListView(
+                                                    padding:
+                                                        EdgeInsets.fromLTRB(
+                                                      10,
+                                                      _sidebarExpanded ? 4 : 10,
+                                                      10,
+                                                      10,
+                                                    ),
                                                     children: [
-                                                      buildSidebarRow(
-                                                          homeNavItem),
-                                                      if (pinnedSidebarItems
-                                                          .isNotEmpty) ...[
+                                                      if (homeMatches)
+                                                        buildSidebarRow(
+                                                            homeNavItem),
+                                                      if (!isSearching &&
+                                                          pinnedSidebarItems
+                                                              .isNotEmpty) ...[
                                                         if (_sidebarExpanded)
                                                           Padding(
                                                             padding:
@@ -1203,14 +1531,19 @@ class _HomeShellState extends State<HomeShell> {
                                                                 buildSidebarRow),
                                                       ],
                                                       for (final cat
-                                                          in sidebarCategories) ...[
+                                                          in filteredCategories) ...[
                                                         if (_sidebarExpanded) ...[
-                                                          Divider(
-                                                            height: 14,
-                                                            thickness: 1,
-                                                            color: Colors
-                                                                .grey.shade200,
-                                                          ),
+                                                          if (homeMatches ||
+                                                              !isSearching ||
+                                                              cat !=
+                                                                  filteredCategories
+                                                                      .first)
+                                                            Divider(
+                                                              height: 14,
+                                                              thickness: 1,
+                                                              color: Colors.grey
+                                                                  .shade200,
+                                                            ),
                                                           Padding(
                                                             padding:
                                                                 const EdgeInsets
@@ -1460,6 +1793,7 @@ class _HomeShellState extends State<HomeShell> {
                                           ),
                                         ],
                                       ),
+                                    ),
                                     ),
                                     );
                                   }

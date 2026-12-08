@@ -12,13 +12,17 @@
 | **Phase 2** | Income & Expense Ledger, Cash & Bank Accounts, Live P&L & GSTR-1 Sales | ✅ **Completed** |
 | **Phase 3** | Suppliers, Purchase Bills, Accounts Payable, GST ITC & ERP Settings | ✅ **Completed** |
 | **Phase 4** | Raw Materials, BOM Recipes, Batch Production & Auto-Stock Deduction | ✅ **Completed** |
-| **Phase 5** | Staff Management, Advances, Monthly Payroll (No Attendance) & Balance Sheet / GSTR-1 JSON | ✅ **Completed (Live Now)** |
+| **Phase 5** | Staff Management, Advances, Monthly Payroll (No Attendance) & Balance Sheet / GSTR-1 JSON | ✅ **Completed** |
+| **Phase 6** | **Desktop Quick Search (`Ctrl+K`) + Quotations, Sales/Purchase Returns (CDNR) & Courier RTO** | 🟡 **6A Live (Search) / 6B Planned** |
+| **Phase 7** | **B2B Wholesale Price Tiers, Customer Credit Limits & Aging Statements** | 🔵 **Planned Roadmap** |
+| **Phase 8** | **Staff Logins, Role-Based Permissions (RBAC), Audit Logs & GST Month Lock** | 🔵 **Planned Roadmap** |
+| **Phase 9** | **SKU Margin Analytics, Batch Expiry / Reorder Alerts, E-Way Bill JSON & Full Backup** | 🔵 **Planned Roadmap** |
 
 ---
 
 ## പ്രായോഗിക നിർമ്മാണ ക്രമം (Practical Execution Order)
 
-ഒരു കമ്പനിയുടെ ഫിനാൻഷ്യൽ & മാനുഫാക്ചറിംഗ് ERP കൃത്യമായി പ്രവർത്തിക്കാൻ, പരസ്പര ആശ്രിതത്വം (Dependencies) കണക്കിലെടുത്ത് താഴെ പറയുന്ന 5 ഘട്ടങ്ങളിലായാണ് കോഡ് നിർമ്മിക്കേണ്ടത്:
+ഒരു കമ്പനിയുടെ ഫിനാൻഷ്യൽ & മാനുഫാക്ചറിംഗ് ERP കൃത്യമായി പ്രവർത്തിക്കാൻ, പരസ്പര ആശ്രിതത്വം (Dependencies) കണക്കിലെടുത്ത് ആദ്യം Phases 1–5 നിർമ്മിച്ചു. ഇനി ആപ്പിനെ സമ്പൂർണ്ണ എന്റർപ്രൈസ് ലെവലിലേക്ക് (OrderDesk Enterprise Suite) ഉയർത്താൻ Phases 6 മുതൽ 9 വരെയുള്ള ഘട്ടങ്ങളാണ് അടുത്തതായി നിർമ്മിക്കേണ്ടത്:
 
 ---
 
@@ -75,7 +79,7 @@
 
 ---
 
-### Phase 4: Raw Materials, BOM Recipes, Manufacturing Batches & Auto-Stock ✅ (Completed — Live Now)
+### Phase 4: Raw Materials, BOM Recipes, Manufacturing Batches & Auto-Stock ✅ (Completed)
 എന്തുകൊണ്ട് മൂന്നാമത്? Phase 3 വഴി പർച്ചേസ് ബില്ലുകൾ വരുന്നതോടെ റോ മെറ്റീരിയൽ സ്റ്റോക്കും വിലയും തനിയെ അപ്ഡേറ്റ് ആകും. അതിന് മുകളിൽ മാനുഫാക്ചറിംഗ് ബാച്ചുകളും ഓട്ടോ-സ്റ്റോക്ക് കുറയ്ക്കലും കെട്ടിപ്പടുത്തു.
 
 #### 4.1 നടപ്പിലാക്കിയ മോഡലുകളും സ്ക്രീനുകളും (`Implemented Modules`)
@@ -98,8 +102,8 @@
 
 ---
 
-### Phase 5: Staff Management, Advances, Monthly Payroll & Balance Sheet / GSTR-1 JSON ✅ (Completed — Live Now)
-എന്തുകൊണ്ട് അവസാനം? കമ്പനിയുടെ മുഴുവൻ സ്റ്റാഫ് ശമ്പളവും (Payroll) + സെയിൽസ് Output GST (Phase 2) + പർച്ചേസ് Input ITC (Phase 3) + നിർമ്മാണ ചെലവ് COGS (Phase 4) എന്നിവയും ഒത്തുചേരുന്നതോടെ സമ്പൂർണ്ണ **Profit & Loss**, **Balance Sheet**, **GSTR-1 JSON**, **GSTR-3B Net Tax Filing Pack** എന്നിവ 100% കൃത്യതയോടെ ലഭിക്കും. *(ഉപയോക്താവിന്റെ നിർദ്ദേശപ്രകാരം ദൈനംദിന ഹാജർ ഒഴിവാക്കി ഫിക്സ്ഡ് പ്രതിമാസ ശമ്പള + ഓവർടൈം/ബോണസ്/കിഴിവ് രീതിയാണ് നടപ്പിലാക്കിയത്.)*
+### Phase 5: Staff Management, Advances, Monthly Payroll & Balance Sheet / GSTR-1 JSON ✅ (Completed)
+എന്തുകൊണ്ട് അഞ്ചാമത്? കമ്പനിയുടെ മുഴുവൻ സ്റ്റാഫ് ശമ്പളവും (Payroll) + സെയിൽസ് Output GST (Phase 2) + പർച്ചേസ് Input ITC (Phase 3) + നിർമ്മാണ ചെലവ് COGS (Phase 4) എന്നിവയും ഒത്തുചേരുന്നതോടെ സമ്പൂർണ്ണ **Profit & Loss**, **Balance Sheet**, **GSTR-1 JSON**, **GSTR-3B Net Tax Filing Pack** എന്നിവ 100% കൃത്യതയോടെ ലഭിക്കും. *(ഉപയോക്താവിന്റെ നിർദ്ദേശപ്രകാരം ദൈനംദിന ഹാജർ ഒഴിവാക്കി ഫിക്സ്ഡ് പ്രതിമാസ ശമ്പള + ഓവർടൈം/ബോണസ്/കിഴിവ് രീതിയാണ് നടപ്പിലാക്കിയത്.)*
 
 #### 5.1 നടപ്പിലാക്കിയ സ്റ്റാഫ് & പേറോൾ മോഡ്യൂളുകൾ (`StaffPayrollScreen`)
 - **`staff` (`StaffModel`):** `id`, `name`, `phone`, `role`, `baseSalary` (Monthly Fixed Salary), `joiningDate`, `upiOrBank`, `active`, `notes`.
@@ -118,9 +122,78 @@
 
 ---
 
+## പൂർണ്ണമായ അഡ്വാൻസ്ഡ് കൺസെപ്റ്റ്: "OrderDesk Enterprise Suite" (Phases 6–9)
+
+Phases 1–5 പൂർത്തിയായതോടെ OrderDesk ഇപ്പോൾ മികച്ചൊരു അക്കൗണ്ടിംഗ്-മാനുഫാക്ചറിംഗ്-GST പ്ലാറ്റ്‌ഫോമായി മാറിക്കഴിഞ്ഞു. ആപ്പിനെ ഒരു **100% എന്റർപ്രൈസ് D2C + B2B + മാനുഫാക്ചറിംഗ് ERP** ആക്കി മാറ്റാൻ ബാക്കിയുള്ള 4 പ്രധാന ഘട്ടങ്ങൾ താഴെ നൽകുന്നു:
+
+---
+
+### Phase 6: Desktop Quick Search, Quotations, Sales/Purchase Returns (CDNR) & RTO Logistics
+*(6A Desktop Search ലൈവാണ്; 6B Commercial Corrections & Logistics)*
+എന്തുകൊണ്ട്? നിലവിൽ ഓർഡർ എടുക്കാനും ബിൽ നൽകാനും മാത്രമേ സൗകര്യമുള്ളൂ; എന്നാൽ യഥാർത്ഥ ബിസിനസ്സിൽ **ക്വട്ടേഷനുകൾ (Estimates)**, കസ്റ്റമർ തിരിച്ചയക്കുന്ന സാധനങ്ങളുടെ **സെയിൽസ് റിട്ടേൺ / ക്രെഡിറ്റ് നോട്ട് (Credit Note)**, സപ്ലയർമാർക്ക് തിരിച്ചയക്കുന്ന **ഡെബിറ്റ് നോട്ട് (Debit Note)**, കൊറിയർ **RTO (Return to Origin)** നഷ്ടവും COD സെറ്റിൽമെന്റും കൃത്യമായി ട്രാക്ക് ചെയ്താലേ ടാക്സും സ്റ്റോക്കും 100% ശരിയാകൂ.
+
+- **6A ✅ Live Now — Desktop Sidebar Search (`Ctrl+K`):**
+  - ഡെസ്ക്ടോപ്പ് സൈഡ് മെനു ബാറിൽ മുകളിൽ ഇംഗ്ലീഷ് + മലയാളം + കീവേഡ് സെർച്ച് ബാർ, `Ctrl+K` / `Cmd+K` ഷോർട്ട്കട്ട്, `Enter` വഴി ആദ്യ ടാബിലേക്കുള്ള ജമ്പ്.
+- **6B Planned — Quotations, Returns (CDNR) & RTO Reconciliation:**
+  - **`quotations` (`QuotationModel`):** വാലിഡിറ്റി തീയതിയുള്ള Proforma / Estimate PDF തയ്യാറാക്കാം, വാട്സാപ്പിൽ അയക്കാം, കസ്റ്റമർ സമ്മതിക്കുമ്പോൾ **1 ക്ലിക്കിൽ Confirmed Order + Tax Invoice** ആക്കി മാറ്റാം.
+  - **`credit_debit_notes` (`CreditNoteModel` / `DebitNoteModel`):**
+    - **Sales Return (Credit Note):** തിരിച്ചുവന്ന നല്ല സാധനങ്ങൾ തിരികെ ഫിനിഷ്ഡ് സ്റ്റോക്കിലേക്ക് ചേർക്കുകയോ ഡാമേജ്ഡ് ആണെങ്കിൽ വേസ്റ്റേജിലേക്ക് മാറ്റുകയോ ചെയ്യാം; Cash/Bank റിഫണ്ട് + GSTR-1 `CDNR` സെക്ഷനിൽ ടാക്സ് കുറവ് സ്വയം രേഖപ്പെടുത്തും.
+    - **Purchase Return (Debit Note):** സപ്ലയർക്ക് തിരിച്ചയക്കുന്ന റോ മെറ്റീരിയലുകൾ സ്റ്റോക്കിൽ നിന്ന് കുറയ്ക്കുകയും, സപ്ലയർ ബാക്കി തുകയും GSTR-3B ITC ക്രെഡിറ്റും കുറയ്ക്കുകയും ചെയ്യും.
+  - **Courier RTO & COD Settlement:** തിരിച്ചുവന്ന RTO പാർസലുകൾക്ക് വെവ്വേറെ സ്റ്റാറ്റസ്, നഷ്ടമായ കൊറിയർ ചാർജ് ചെലവിലേക്ക് മാറ്റൽ, കൊറിയർ കമ്പനി അയക്കുന്ന ബൾക്ക് COD പണം `Cash & Bank` അക്കൗണ്ടുമായി മാച്ച് ചെയ്യൽ.
+
+---
+
+### Phase 7: B2B Wholesale Engine, Credit Control & Receivables/Payables Aging
+എന്തുകൊണ്ട്? റീട്ടെയിൽ D2C-യ്‌ക്കൊപ്പം കടകൾക്കും ഡിസ്ട്രിബ്യൂട്ടർമാർക്കും ഹോൾസെയിലായി സാധനങ്ങൾ നൽകുമ്പോൾ വ്യത്യസ്ത വിലകളും കടം നൽകുന്ന പരിധിയും (Credit Limit) ബിൽ കുടിശ്ശിക റിമൈൻഡറുകളും അനിവാര്യമാണ്.
+
+- **Multi-Tier Pricing (`Retail` / `Wholesale` / `Distributor` + MOQ Slabs):**
+  - പ്രോഡക്റ്റ് പാക്കുകളിൽ ഹോൾസെയിൽ നിരക്കും മിനിമം അളവും സെറ്റ് ചെയ്യാം; `CustomerModel`-ലെ ടയർ അനുസരിച്ച് `New Order`-ൽ വില സ്വയം വരും.
+- **Customer Credit Limits & Net Payment Terms:**
+  - ഓരോ B2B കസ്റ്റമറിനും പരമാവധി ക്രെഡിറ്റ് പരിധി (ഉദാ: ₹25,000), `Net 15 / Net 30 Days` എന്നിവ നിശ്ചയിക്കാം; പരിധി കവിഞ്ഞാൽ മുന്നറിയിപ്പോ ബ്ലോക്കോ കാണിക്കും.
+- **Bill-Wise Aging & Statement PDF (`0–30`, `31–60`, `61–90+` Days):**
+  - ആരിൽ നിന്നൊക്കെ എത്ര ദിവസമായി പണം വരാനുണ്ടെന്നും, സപ്ലയർമാർക്ക് നൽകാനുള്ള പഴയ ബില്ലുകളും കൃത്യമായി കാണാം.
+  - **Customer / Supplier Ledger Statement A4 PDF + One-Tap WhatsApp Due Reminder** (UPI വിവരങ്ങളോടെ).
+
+---
+
+### Phase 8: Team Governance, Role-Based Staff Logins (RBAC) & Audit Security
+എന്തുകൊണ്ട്? ബിസിനസ്സ് വലുതാകുമ്പോൾ ഒന്നിലധികം സ്റ്റാഫുകൾ ആപ്പ് ഉപയോഗിക്കും. അപ്പോൾ എല്ലാവർക്കും ലാഭ-നഷ്ടക്കണക്കും ശമ്പള വിവരങ്ങളും ഡിലീറ്റ് അധികാരവും നൽകുന്നത് സുരക്ഷിതമല്ല.
+
+- **Role-Based Access Control (`users_roles`):**
+  - **Owner / Super Admin:** സമ്പൂർണ്ണ അധികാരം, Settings, Bin Permanent Delete, ലാഭം & ശമ്പളം.
+  - **Accountant:** Cash & Bank, Purchases, GST Reports, Balance Sheet, Payroll (പ്രോഡക്റ്റ്/ടെംപ്ലേറ്റ് ഡിലീറ്റ് പരിമിതി).
+  - **Sales & CRM Staff:** New Order, Quotations, Orders CRM, Customers, WhatsApp (P&L, Bank Balance, Payroll എന്നിവ മറയ്ക്കും).
+  - **Warehouse & Production Staff:** Raw Materials, BOM & Production Batches, Packing Slips, Pick Lists (സാമ്പത്തിക വിവരങ്ങൾ കാണില്ല).
+- **Immutable Action Audit Logs (`audit_logs`):**
+  - വില മാറ്റിയത്, ബിൽ ഡിലീറ്റ് ചെയ്തത്, ശമ്പളം Paid ആക്കിയത്, സ്റ്റോക്ക് തിരുത്തിയത് തുടങ്ങിയവ **ആര്, എപ്പോൾ, പഴയ വില → പുതിയ വില** സഹിതം മാറ്റാൻ കഴിയാത്ത ലോഗായി സൂക്ഷിക്കും.
+- **GST Financial Period Lock:**
+  - GSTR-1/3B ഫയൽ ചെയ്തു കഴിഞ്ഞ മാസങ്ങൾ **Lock** ചെയ്താൽ പിന്നീട് ആ മാസത്തെ പഴയ ബില്ലുകളിൽ അബദ്ധത്തിൽ മാറ്റം വരുത്തുന്നത് തടയും.
+
+---
+
+### Phase 9: Executive Analytics, Batch Expiry / Reorder Alerts, E-Way Bill & Backup
+എന്തുകൊണ്ട് അവസാനം? മുഴുവൻ ഡാറ്റയും കൃത്യമായ ശേഷം, ബിസിനസ്സ് വളർത്താനുള്ള സ്മാർട്ട് തീരുമാനങ്ങൾക്കും (Decision Intelligence) ദീർഘകാല ഡാറ്റാ സുരക്ഷയ്ക്കും വേണ്ടിയാണ് അവസാന ഘട്ടം.
+
+- **SKU Profitability & Customer Intelligence:**
+  - ഓരോ ഉൽപ്പന്നത്തിനും പാക്കിനും എത്ര ലാഭം ലഭിച്ചു (`Net Sales - BOM COGS - Discounts - RTO Loss`), ഏറ്റവും കൂടുതൽ വാങ്ങുന്ന ടോപ് കസ്റ്റമർമാർ, UPI vs COD vs B2B വിഭജനം എന്നിവയുടെ ഗ്രാഫുകൾ.
+- **FEFO Batch Expiry & Smart Reorder Suggestions:**
+  - കാലാവധി അടുക്കുന്ന പ്രൊഡക്ഷൻ ബാച്ചുകളുടെ മുന്നറിയിപ്പ്; കഴിഞ്ഞ 30 ദിവസത്തെ ഉപയോഗവേഗം കണക്കാക്കി ഇനി എത്ര കിലോ റോ മെറ്റീരിയൽ വാങ്ങണം എന്ന ഓട്ടോ-സജഷൻ.
+- **E-Way Bill JSON & Compliance Check:**
+  - ₹50,000-ന് മുകളിലുള്ള അന്തർസംസ്ഥാന (Inter-state) ബില്ലുകൾക്ക് പോർട്ടലിൽ അപ്‌ലോഡ് ചെയ്യാവുന്ന **E-Way Bill JSON** + GSTIN/HSN വാലിഡേഷൻ.
+- **Full Cloud Backup & Fiscal Year Closing Utility:**
+  - ആപ്പിലെ മുഴുവൻ കളക്ഷനുകളും ഒറ്റ ക്ലിക്കിൽ **JSON/CSV Backup** ആയി ഡൗൺലോഡ് ചെയ്യാനും, പുതിയ സാമ്പത്തിക വർഷം (April 1) തുടങ്ങുമ്പോൾ ക്ലോസിംഗ് ബാലൻസുകൾ സുരക്ഷിതമായി ക്യാരി-ഫോർവേഡ് ചെയ്യാനുമുള്ള സൗകര്യം.
+
+---
+
 ## ചെക്ക്‌ലിസ്റ്റ് (Developer Implementation Checklist)
 - [x] **Phase 1:** Workspace Coming Soon sections + roadmap preview sheet
 - [x] **Phase 2:** `CashAccount` & `LedgerEntry` models + `AccountingService` + `GstReportService` + `IncomeExpenseScreen` + `CashBankScreen` + `GstReportsScreen` + In-App `.md` Plan Viewer
 - [x] **Phase 3:** `SupplierModel` & `PurchaseModel` + Configurable GST Modes + `PurchasesScreen` (Bills, Suppliers & Payables, ITC Register CSV) + Cash/Bank & GSTR-3B Link + `ERP, Purchase & GST Settings`
 - [x] **Phase 4:** `RawMaterialModel`, `ProductBomModel`, `ProductionBatchModel`, `StockMovementModel` + `RawMaterialsScreen`, `ProductionScreen`, `StockLedgerScreen` + Purchase-to-Raw-Stock & Auto-Stock Deduction inside Order Create/Edit/Delete/Restore
 - [x] **Phase 5:** `StaffModel`, `StaffAdvanceModel`, `PayrollRunModel` + `StaffPayrollScreen` + Salary Payslip PDF + Flexible Cash/Bank & P&L Link + Live Balance Sheet Tab/PDF + GSTR-1 JSON Export
+- [x] **Phase 6A:** Desktop Sidebar Quick Search Bar (`Ctrl+K`, Bilingual EN/ML + Aliases, Collapsed Icon Trigger)
+- [ ] **Phase 6B:** Quotations/Estimates -> 1-Click Invoice + Sales/Purchase Returns (GST Credit/Debit Notes `CDNR`) + Courier RTO & COD Reconciliation
+- [ ] **Phase 7:** B2B Wholesale Price Tiers + Customer Credit Limits & Terms + Bill-wise Aging (`0-30/31-60/61-90+`) + Ledger Statement PDF & WhatsApp Reminders
+- [ ] **Phase 8:** Individual Staff Auth & Role-Based Permissions (RBAC) + Immutable Audit Trail + Closed GST Month Lock
+- [ ] **Phase 9:** SKU Margin & Profitability Analytics + FEFO Batch Expiry / Smart Reorder Alerts + E-Way Bill JSON + Full JSON/CSV Backup & Year-End Closing
+
