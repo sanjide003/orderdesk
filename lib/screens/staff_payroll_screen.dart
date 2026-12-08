@@ -13,6 +13,7 @@ import '../services/pdf_document_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
 import '../services/whatsapp_service.dart';
+import '../widgets/compact_ui.dart';
 
 class StaffPayrollScreen extends StatefulWidget {
   final FirestoreService service;
@@ -1282,91 +1283,95 @@ class _StaffPayrollScreenState extends State<StaffPayrollScreen>
                                 ],
                               ),
                               const SizedBox(height: 6),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: TabBar(
-                                      controller: _tabCtrl,
-                                      labelColor: primary,
-                                      unselectedLabelColor:
-                                          Colors.grey.shade700,
-                                      indicatorColor: primary,
-                                      labelStyle: const TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w800),
-                                      tabs: [
-                                        Tab(text: s.t('tab_staff')),
-                                        Tab(text: s.t('tab_advances')),
-                                        Tab(text: s.t('tab_payroll_runs')),
-                                      ],
+                              SizedBox(
+                                height: 40,
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: TabBar(
+                                        controller: _tabCtrl,
+                                        isScrollable: true,
+                                        tabAlignment: TabAlignment.start,
+                                        labelColor: primary,
+                                        unselectedLabelColor:
+                                            Colors.grey.shade700,
+                                        indicatorColor: primary,
+                                        labelPadding:
+                                            const EdgeInsets.symmetric(
+                                                horizontal: 12),
+                                        labelStyle: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w800),
+                                        tabs: [
+                                          Tab(text: s.t('tab_staff')),
+                                          Tab(text: s.t('tab_advances')),
+                                          Tab(text: s.t('tab_payroll_runs')),
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                  PopupMenuButton<String>(
-                                    tooltip: s.t('export_pdf'),
-                                    icon: Icon(Icons.download_rounded,
-                                        color: primary),
-                                    onSelected: (choice) async {
-                                      if (choice == 'xlsx') {
-                                        final bytes = ExcelExportService
-                                            .buildPayrollRegisterXlsx(
-                                          monthKey: _monthKey,
-                                          staffSummaries: summaries,
-                                          runs: monthRuns,
-                                          advances: advances,
-                                        );
-                                        if (!context.mounted) return;
-                                        await FileExportBridge.saveOrShareExport(
-                                          context,
-                                          bytes: bytes,
-                                          filename:
-                                              'orderdesk_payroll_$_monthKey.xlsx',
-                                          mimeType: FileExportBridge.xlsxMime,
-                                          title:
-                                              '${s.t("staff_payroll_title")} ($_monthKey)',
-                                          s: s,
-                                        );
-                                      } else if (choice == 'pdf') {
-                                        final bytes = await PdfDocumentService
-                                            .buildPayrollRegisterPdf(
-                                          monthKey: _monthKey,
-                                          staffSummaries: summaries,
-                                          runs: monthRuns,
-                                          profile: widget.profile,
-                                        );
-                                        if (!context.mounted) return;
-                                        await FileExportBridge.presentPdfActions(
-                                          context,
-                                          bytes: bytes,
-                                          filename:
-                                              'orderdesk_payroll_$_monthKey.pdf',
-                                          title:
-                                              '${s.t("staff_payroll_title")} ($_monthKey)',
-                                          s: s,
-                                        );
-                                      }
-                                    },
-                                    itemBuilder: (_) => [
-                                      PopupMenuItem(
-                                        value: 'xlsx',
-                                        child: ListTile(
-                                          dense: true,
-                                          leading: const Icon(
-                                              Icons.table_view_outlined),
-                                          title: Text(s.t('export_excel')),
+                                    const SizedBox(width: 6),
+                                    CompactExportMenu<String>(
+                                      label: s.t('export_menu'),
+                                      tooltip: s.t('export_menu'),
+                                      primaryColor: primary,
+                                      items: [
+                                        CompactExportEntry(
+                                          value: 'xlsx',
+                                          icon: Icons.table_view_outlined,
+                                          label: s.t('export_excel'),
                                         ),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'pdf',
-                                        child: ListTile(
-                                          dense: true,
-                                          leading: const Icon(
-                                              Icons.picture_as_pdf_outlined),
-                                          title: Text(s.t('export_pdf')),
+                                        CompactExportEntry(
+                                          value: 'pdf',
+                                          icon: Icons.picture_as_pdf_outlined,
+                                          label: s.t('export_pdf'),
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
+                                      ],
+                                      onSelected: (choice) async {
+                                        if (choice == 'xlsx') {
+                                          final bytes = ExcelExportService
+                                              .buildPayrollRegisterXlsx(
+                                            monthKey: _monthKey,
+                                            staffSummaries: summaries,
+                                            runs: monthRuns,
+                                            advances: advances,
+                                          );
+                                          if (!context.mounted) return;
+                                          await FileExportBridge
+                                              .saveOrShareExport(
+                                            context,
+                                            bytes: bytes,
+                                            filename:
+                                                'orderdesk_payroll_$_monthKey.xlsx',
+                                            mimeType:
+                                                FileExportBridge.xlsxMime,
+                                            title:
+                                                '${s.t("staff_payroll_title")} ($_monthKey)',
+                                            s: s,
+                                          );
+                                        } else if (choice == 'pdf') {
+                                          final bytes = await PdfDocumentService
+                                              .buildPayrollRegisterPdf(
+                                            monthKey: _monthKey,
+                                            staffSummaries: summaries,
+                                            runs: monthRuns,
+                                            profile: widget.profile,
+                                          );
+                                          if (!context.mounted) return;
+                                          await FileExportBridge
+                                              .presentPdfActions(
+                                            context,
+                                            bytes: bytes,
+                                            filename:
+                                                'orderdesk_payroll_$_monthKey.pdf',
+                                            title:
+                                                '${s.t("staff_payroll_title")} ($_monthKey)',
+                                            s: s,
+                                          );
+                                        }
+                                      },
+                                    ),
+                                  ],
+                                ),
                               ),
                             ],
                           ),
@@ -1445,13 +1450,30 @@ class _StaffPayrollScreenState extends State<StaffPayrollScreen>
         child: ListView(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 28),
           children: [
-            Align(
-              alignment: Alignment.centerRight,
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: primary),
-                onPressed: () => _openStaffSheet(),
-                icon: const Icon(Icons.person_add_alt_1_rounded, size: 17),
-                label: Text(s.t('add_staff')),
+            SizedBox(
+              height: 36,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${s.t("tab_staff")} (${activeList.length})',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w800, fontSize: 13.5),
+                    ),
+                  ),
+                  FilledButton.icon(
+                    style: CompactButtonStyles.filled(primary),
+                    onPressed: () => _openStaffSheet(),
+                    icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
+                    label: Text(
+                      s.t('add_staff'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 10),
@@ -1609,16 +1631,33 @@ class _StaffPayrollScreenState extends State<StaffPayrollScreen>
         child: ListView(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 28),
           children: [
-            Align(
-              alignment: Alignment.centerRight,
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: primary),
-                onPressed: () => _openAdvanceSheet(
-                  staffList: staffList,
-                  accounts: accounts,
-                ),
-                icon: const Icon(Icons.add, size: 17),
-                label: Text(s.t('record_advance')),
+            SizedBox(
+              height: 36,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${s.t("tab_advances")} (${activeAdv.length})',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w800, fontSize: 13.5),
+                    ),
+                  ),
+                  FilledButton.icon(
+                    style: CompactButtonStyles.filled(primary),
+                    onPressed: () => _openAdvanceSheet(
+                      staffList: staffList,
+                      accounts: accounts,
+                    ),
+                    icon: const Icon(Icons.add, size: 16),
+                    label: Text(
+                      s.t('record_advance'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 10),
@@ -1703,72 +1742,69 @@ class _StaffPayrollScreenState extends State<StaffPayrollScreen>
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 28),
           children: [
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(11),
                 border: Border.all(color: Colors.black12),
               ),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                alignment: WrapAlignment.spaceBetween,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => _shiftMonth(-1),
-                        icon: const Icon(Icons.chevron_left_rounded),
-                      ),
-                      Text(
+              child: SizedBox(
+                height: 36,
+                child: Row(
+                  children: [
+                    IconButton(
+                      style: CompactButtonStyles.iconBox(
+                          borderColor: Colors.black12),
+                      onPressed: () => _shiftMonth(-1),
+                      icon: const Icon(Icons.chevron_left_rounded, size: 18),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
                         monthLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                            fontWeight: FontWeight.w800, fontSize: 13.5),
+                            fontWeight: FontWeight.w800, fontSize: 13),
                       ),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => _shiftMonth(1),
-                        icon: const Icon(Icons.chevron_right_rounded),
+                    ),
+                    IconButton(
+                      style: CompactButtonStyles.iconBox(
+                          borderColor: Colors.black12),
+                      onPressed: () => _shiftMonth(1),
+                      icon: const Icon(Icons.chevron_right_rounded, size: 18),
+                    ),
+                    const SizedBox(width: 6),
+                    IconButton(
+                      tooltip: s.t('add_payroll_run'),
+                      style: CompactButtonStyles.iconBox(
+                          fg: primary, borderColor: primary),
+                      onPressed: () => _openPayrollSheet(
+                        staffList: staffList,
+                        staffSummaries: staffSummaries,
+                        accounts: accounts,
                       ),
-                    ],
-                  ),
-                  Wrap(
-                    spacing: 6,
-                    children: [
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                            visualDensity: VisualDensity.compact),
-                        onPressed: () => _openPayrollSheet(
-                          staffList: staffList,
-                          staffSummaries: staffSummaries,
-                          accounts: accounts,
-                        ),
-                        icon: const Icon(Icons.add, size: 16),
-                        label: Text(s.t('add_payroll_run'),
-                            style: const TextStyle(fontSize: 11.5)),
+                      icon: const Icon(Icons.add, size: 17),
+                    ),
+                    const SizedBox(width: 6),
+                    FilledButton.icon(
+                      style: CompactButtonStyles.filled(primary),
+                      onPressed: _busy
+                          ? null
+                          : () => _generateMonthPayroll(
+                                staffList: staffList,
+                                staffSummaries: staffSummaries,
+                                existingRuns: monthRuns,
+                              ),
+                      icon: const Icon(Icons.auto_fix_high_rounded, size: 15),
+                      label: Text(
+                        s.t('generate_month_payroll'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: primary,
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        onPressed: _busy
-                            ? null
-                            : () => _generateMonthPayroll(
-                                  staffList: staffList,
-                                  staffSummaries: staffSummaries,
-                                  existingRuns: monthRuns,
-                                ),
-                        icon: const Icon(Icons.auto_fix_high_rounded, size: 15),
-                        label: Text(s.t('generate_month_payroll'),
-                            style: const TextStyle(fontSize: 11.5)),
-                      ),
-                    ],
-                  ),
-                ],
+                    ),
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: 10),

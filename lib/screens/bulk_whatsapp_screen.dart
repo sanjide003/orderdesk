@@ -10,6 +10,7 @@ import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
 import '../services/whatsapp_formatter.dart';
 import '../services/whatsapp_service.dart';
+import '../widgets/compact_ui.dart';
 import '../widgets/whatsapp_rich_text.dart';
 
 enum BulkAudienceFilter { allCustomers, pendingPaymentOrders, dispatchedOrders }
@@ -386,55 +387,77 @@ class _BulkWhatsAppScreenState extends State<BulkWhatsAppScreen> {
                 ],
               ),
               const SizedBox(height: 8),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
+              SizedBox(
+                height: 36,
                 child: Row(
                   children: [
-                    _audienceChip(BulkAudienceFilter.allCustomers,
-                        s.t('filter_all_customers'), primary),
+                    Expanded(
+                      child: CompactDropdownBox<BulkAudienceFilter>(
+                        value: _audience,
+                        isExpanded: true,
+                        accentColor: primary,
+                        items: [
+                          DropdownMenuItem(
+                            value: BulkAudienceFilter.allCustomers,
+                            child: Text(s.t('filter_all_customers'),
+                                maxLines: 1, overflow: TextOverflow.ellipsis),
+                          ),
+                          DropdownMenuItem(
+                            value: BulkAudienceFilter.pendingPaymentOrders,
+                            child: Text(s.t('filter_pending_pay'),
+                                maxLines: 1, overflow: TextOverflow.ellipsis),
+                          ),
+                          DropdownMenuItem(
+                            value: BulkAudienceFilter.dispatchedOrders,
+                            child: Text(s.t('filter_dispatched'),
+                                maxLines: 1, overflow: TextOverflow.ellipsis),
+                          ),
+                        ],
+                        onChanged: (val) {
+                          if (val == null) return;
+                          setState(() {
+                            _audience = val;
+                            _selectedKeys.clear();
+                          });
+                        },
+                      ),
+                    ),
                     const SizedBox(width: 6),
-                    _audienceChip(BulkAudienceFilter.pendingPaymentOrders,
-                        s.t('filter_pending_pay'), primary),
-                    const SizedBox(width: 6),
-                    _audienceChip(BulkAudienceFilter.dispatchedOrders,
-                        s.t('filter_dispatched'), primary),
+                    TextButton(
+                      onPressed: () {
+                        setState(() {
+                          for (final c in candidates) {
+                            _selectedKeys.add(c.key);
+                          }
+                        });
+                      },
+                      child: Text(
+                        s.t('select_all'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => setState(() => _selectedKeys.clear()),
+                      child: Text(
+                        s.t('clear_selection'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ],
                 ),
               ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _searchCtrl,
-                      onChanged: (v) => setState(() => _query = v.trim()),
-                      decoration: InputDecoration(
-                        hintText: s.t('search_customers'),
-                        prefixIcon: const Icon(Icons.search, size: 18),
-                        isDense: true,
-                        border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10)),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  TextButton(
-                    onPressed: () {
-                      setState(() {
-                        for (final c in candidates) {
-                          _selectedKeys.add(c.key);
-                        }
-                      });
-                    },
-                    child: Text(s.t('select_all'),
-                        style: const TextStyle(fontSize: 12)),
-                  ),
-                  TextButton(
-                    onPressed: () => setState(() => _selectedKeys.clear()),
-                    child: Text(s.t('clear_selection'),
-                        style: const TextStyle(fontSize: 12)),
-                  ),
-                ],
+              const SizedBox(height: 6),
+              CompactSearchField(
+                controller: _searchCtrl,
+                hintText: s.t('search_customers'),
+                hasText: _query.isNotEmpty,
+                onChanged: (v) => setState(() => _query = v.trim()),
+                onClear: () {
+                  _searchCtrl.clear();
+                  setState(() => _query = '');
+                },
               ),
               const SizedBox(height: 8),
               ConstrainedBox(
@@ -514,17 +537,23 @@ class _BulkWhatsAppScreenState extends State<BulkWhatsAppScreen> {
               SizedBox(
                 width: double.infinity,
                 child: SegmentedButton<bool>(
-                  style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                  showSelectedIcon: false,
                   segments: [
                     ButtonSegment(
                       value: true,
-                      label: Text(s.t('use_template'),
-                          style: const TextStyle(fontSize: 11.5)),
+                      label: Text(
+                        s.t('use_template'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     ButtonSegment(
                       value: false,
-                      label: Text(s.t('custom_message'),
-                          style: const TextStyle(fontSize: 11.5)),
+                      label: Text(
+                        s.t('custom_message'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ],
                   selected: {_useTemplate},
@@ -558,21 +587,20 @@ class _BulkWhatsAppScreenState extends State<BulkWhatsAppScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: SegmentedButton<String>(
-                    style:
-                        const ButtonStyle(visualDensity: VisualDensity.compact),
+                    showSelectedIcon: false,
                     segments: [
                       ButtonSegment(
                           value: 'ml',
                           label: Text(s.t('lang_ml'),
-                              style: const TextStyle(fontSize: 11))),
+                              maxLines: 1, overflow: TextOverflow.ellipsis)),
                       ButtonSegment(
                           value: 'en',
                           label: Text(s.t('lang_en'),
-                              style: const TextStyle(fontSize: 11))),
+                              maxLines: 1, overflow: TextOverflow.ellipsis)),
                       ButtonSegment(
                           value: 'manglish',
                           label: Text(s.t('lang_manglish'),
-                              style: const TextStyle(fontSize: 11))),
+                              maxLines: 1, overflow: TextOverflow.ellipsis)),
                     ],
                     selected: {_lang},
                     onSelectionChanged: (set) =>
@@ -983,29 +1011,6 @@ class _BulkWhatsAppScreenState extends State<BulkWhatsAppScreen> {
     );
   }
 
-  Widget _audienceChip(
-      BulkAudienceFilter filter, String label, Color primary) {
-    final selected = _audience == filter;
-    return ChoiceChip(
-      label: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11.5,
-          color: selected ? Colors.white : Colors.black87,
-        ),
-      ),
-      selected: selected,
-      selectedColor: primary,
-      backgroundColor: Colors.grey.shade200,
-      onSelected: (_) {
-        setState(() {
-          _audience = filter;
-          _selectedKeys.clear();
-        });
-      },
-      visualDensity: VisualDensity.compact,
-    );
-  }
 }
 
 class _MiniFormatBtn extends StatelessWidget {

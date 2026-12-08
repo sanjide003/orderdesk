@@ -12,6 +12,7 @@ import '../services/inventory_service.dart';
 import '../services/pdf_document_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
+import '../widgets/compact_ui.dart';
 
 class StockLedgerScreen extends StatefulWidget {
   final FirestoreService service;
@@ -283,26 +284,55 @@ class _StockLedgerScreenState extends State<StockLedgerScreen>
                       ),
                     ),
                     Container(
-                      color: Colors.white,
+                      decoration: const BoxDecoration(
+                        color: Colors.white,
+                        border: Border(
+                          bottom: BorderSide(
+                              color: Color(0x14000000), width: 1),
+                        ),
+                      ),
+                      padding: const EdgeInsets.only(right: 12),
                       child: Row(
                         children: [
                           Expanded(
-                            child: TabBar(
-                              controller: _tabCtrl,
-                              labelColor: primary,
-                              indicatorColor: primary,
-                              tabs: [
-                                Tab(text: s.t('tab_finished_goods')),
-                                Tab(text: s.t('tab_movement_history')),
-                              ],
+                            child: SizedBox(
+                              height: 40,
+                              child: TabBar(
+                                controller: _tabCtrl,
+                                labelColor: primary,
+                                indicatorColor: primary,
+                                labelStyle: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                                tabs: [
+                                  Tab(text: s.t('tab_finished_goods')),
+                                  Tab(text: s.t('tab_movement_history')),
+                                ],
+                              ),
                             ),
                           ),
-                          PopupMenuButton<String>(
-                            tooltip: s.t('export_pdf'),
-                            icon: Icon(Icons.download_rounded, color: primary),
+                          const SizedBox(width: 6),
+                          CompactExportMenu<String>(
+                            primaryColor: primary,
+                            label: s.t('export_menu'),
+                            tooltip: s.t('export_menu'),
+                            items: [
+                              CompactExportEntry(
+                                value: 'xlsx',
+                                icon: Icons.table_view_outlined,
+                                label: s.t('export_excel'),
+                              ),
+                              CompactExportEntry(
+                                value: 'pdf',
+                                icon: Icons.picture_as_pdf_outlined,
+                                label: s.t('export_pdf'),
+                              ),
+                            ],
                             onSelected: (choice) async {
                               if (choice == 'xlsx') {
-                                final bytes = ExcelExportService.buildStockLedgerXlsx(
+                                final bytes =
+                                    ExcelExportService.buildStockLedgerXlsx(
                                   rawMaterials: rawMaterials,
                                   products: activeProds,
                                   movements: movements,
@@ -334,27 +364,7 @@ class _StockLedgerScreenState extends State<StockLedgerScreen>
                                 );
                               }
                             },
-                            itemBuilder: (_) => [
-                              PopupMenuItem(
-                                value: 'xlsx',
-                                child: ListTile(
-                                  dense: true,
-                                  leading: const Icon(Icons.table_view_outlined),
-                                  title: Text(s.t('export_excel')),
-                                ),
-                              ),
-                              PopupMenuItem(
-                                value: 'pdf',
-                                child: ListTile(
-                                  dense: true,
-                                  leading:
-                                      const Icon(Icons.picture_as_pdf_outlined),
-                                  title: Text(s.t('export_pdf')),
-                                ),
-                              ),
-                            ],
                           ),
-                          const SizedBox(width: 4),
                         ],
                       ),
                     ),

@@ -6,6 +6,7 @@ import 'firebase_options.dart';
 import 'screens/home_shell.dart';
 import 'screens/login_screen.dart';
 import 'services/app_strings.dart';
+import 'widgets/compact_ui.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -109,22 +110,25 @@ class _OrderDeskAppState extends State<OrderDeskApp> {
     return MaterialApp(
       title: 'OrderDesk',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.light,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF0F766E),
+      theme: CompactButtonStyles.applyCompactTheme(
+        ThemeData(
+          useMaterial3: true,
           brightness: Brightness.light,
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: const Color(0xFF0F766E),
+            brightness: Brightness.light,
+          ),
+          scaffoldBackgroundColor: const Color(0xFFF4F7F6),
+          canvasColor: const Color(0xFFF4F7F6),
+          cardColor: Colors.white,
+          dialogTheme: const DialogThemeData(backgroundColor: Colors.white),
+          bottomSheetTheme:
+              const BottomSheetThemeData(backgroundColor: Colors.white),
+          inputDecorationTheme: const InputDecorationTheme(
+            floatingLabelBehavior: FloatingLabelBehavior.always,
+          ),
         ),
-        scaffoldBackgroundColor: const Color(0xFFF4F7F6),
-        canvasColor: const Color(0xFFF4F7F6),
-        cardColor: Colors.white,
-        dialogTheme: const DialogThemeData(backgroundColor: Colors.white),
-        bottomSheetTheme:
-            const BottomSheetThemeData(backgroundColor: Colors.white),
-        inputDecorationTheme: const InputDecorationTheme(
-          floatingLabelBehavior: FloatingLabelBehavior.always,
-        ),
+        const Color(0xFF0F766E),
       ),
       home: _initError != null
           ? Scaffold(

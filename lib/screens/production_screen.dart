@@ -11,6 +11,7 @@ import '../services/inventory_service.dart';
 import '../services/pdf_document_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
+import '../widgets/compact_ui.dart';
 
 class _DraftBomRow {
   String rawMaterialId;
@@ -1042,24 +1043,51 @@ class _ProductionScreenState extends State<ProductionScreen>
                     child: Column(
                       children: [
                         Container(
-                          color: Colors.white,
+                          decoration: const BoxDecoration(
+                            color: Colors.white,
+                            border: Border(
+                              bottom: BorderSide(
+                                  color: Color(0x14000000), width: 1),
+                            ),
+                          ),
+                          padding: const EdgeInsets.only(right: 12),
                           child: Row(
                             children: [
                               Expanded(
-                                child: TabBar(
-                                  controller: _tabCtrl,
-                                  labelColor: primary,
-                                  indicatorColor: primary,
-                                  tabs: [
-                                    Tab(text: s.t('tab_batches')),
-                                    Tab(text: s.t('tab_bom_recipes')),
-                                  ],
+                                child: SizedBox(
+                                  height: 40,
+                                  child: TabBar(
+                                    controller: _tabCtrl,
+                                    labelColor: primary,
+                                    indicatorColor: primary,
+                                    labelStyle: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                    tabs: [
+                                      Tab(text: s.t('tab_batches')),
+                                      Tab(text: s.t('tab_bom_recipes')),
+                                    ],
+                                  ),
                                 ),
                               ),
-                              PopupMenuButton<String>(
-                                tooltip: s.t('export_excel'),
-                                icon:
-                                    const Icon(Icons.download_rounded, size: 20),
+                              const SizedBox(width: 6),
+                              CompactExportMenu<String>(
+                                primaryColor: primary,
+                                label: s.t('export_menu'),
+                                tooltip: s.t('export_menu'),
+                                items: [
+                                  CompactExportEntry(
+                                    value: 'xlsx',
+                                    icon: Icons.table_view_outlined,
+                                    label: s.t('export_excel'),
+                                  ),
+                                  CompactExportEntry(
+                                    value: 'pdf',
+                                    icon: Icons.picture_as_pdf_outlined,
+                                    label: s.t('export_pdf'),
+                                  ),
+                                ],
                                 onSelected: (choice) async {
                                   if (choice == 'xlsx') {
                                     final bytes = ExcelExportService
@@ -1098,16 +1126,6 @@ class _ProductionScreenState extends State<ProductionScreen>
                                     );
                                   }
                                 },
-                                itemBuilder: (_) => [
-                                  PopupMenuItem(
-                                    value: 'xlsx',
-                                    child: Text(s.t('export_excel')),
-                                  ),
-                                  PopupMenuItem(
-                                    value: 'pdf',
-                                    child: Text(s.t('export_pdf')),
-                                  ),
-                                ],
                               ),
                             ],
                           ),
@@ -1121,7 +1139,7 @@ class _ProductionScreenState extends State<ProductionScreen>
                                 children: [
                                   Padding(
                                     padding: const EdgeInsets.fromLTRB(
-                                        12, 10, 12, 6),
+                                        12, 8, 12, 6),
                                     child: Column(
                                       children: [
                                         Row(
@@ -1142,57 +1160,62 @@ class _ProductionScreenState extends State<ProductionScreen>
                                           ],
                                         ),
                                         const SizedBox(height: 8),
-                                        Row(
-                                          children: [
-                                            Expanded(
-                                              child: SegmentedButton<String>(
-                                                segments: [
-                                                  ButtonSegment(
-                                                      value: 'month',
-                                                      label: Text(
-                                                          s.t('period_this_month'),
-                                                          style:
-                                                              const TextStyle(
-                                                                  fontSize:
-                                                                      11))),
-                                                  ButtonSegment(
-                                                      value: 'last_month',
-                                                      label: Text(
-                                                          s.t('period_last_month'),
-                                                          style:
-                                                              const TextStyle(
-                                                                  fontSize:
-                                                                      11))),
-                                                  ButtonSegment(
-                                                      value: 'all',
-                                                      label: Text(
-                                                          s.t('period_all_time'),
-                                                          style:
-                                                              const TextStyle(
-                                                                  fontSize:
-                                                                      11))),
-                                                ],
-                                                selected: {_period},
-                                                onSelectionChanged: (set) =>
-                                                    setState(() =>
-                                                        _period = set.first),
+                                        SizedBox(
+                                          height: 36,
+                                          child: Row(
+                                            children: [
+                                              Expanded(
+                                                child: SegmentedButton<String>(
+                                                  segments: [
+                                                    ButtonSegment(
+                                                        value: 'month',
+                                                        label: CompactButtonStyles
+                                                            .singleLineLabel(
+                                                                s.t('period_this_month'),
+                                                                style: const TextStyle(
+                                                                    fontSize:
+                                                                        10.5))),
+                                                    ButtonSegment(
+                                                        value: 'last_month',
+                                                        label: CompactButtonStyles
+                                                            .singleLineLabel(
+                                                                s.t('period_last_month'),
+                                                                style: const TextStyle(
+                                                                    fontSize:
+                                                                        10.5))),
+                                                    ButtonSegment(
+                                                        value: 'all',
+                                                        label: CompactButtonStyles
+                                                            .singleLineLabel(
+                                                                s.t('period_all_time'),
+                                                                style: const TextStyle(
+                                                                    fontSize:
+                                                                        10.5))),
+                                                  ],
+                                                  selected: {_period},
+                                                  onSelectionChanged: (set) =>
+                                                      setState(() =>
+                                                          _period = set.first),
+                                                ),
                                               ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            FilledButton.icon(
-                                              style: FilledButton.styleFrom(
-                                                  backgroundColor: primary),
-                                              onPressed: () => _openBatchSheet(
-                                                boms: boms,
-                                                rawMaterials: rawMaterials,
+                                              const SizedBox(width: 6),
+                                              FilledButton.icon(
+                                                style:
+                                                    CompactButtonStyles.filled(
+                                                        primary),
+                                                onPressed: () =>
+                                                    _openBatchSheet(
+                                                  boms: boms,
+                                                  rawMaterials: rawMaterials,
+                                                ),
+                                                icon: const Icon(Icons.add,
+                                                    size: 15),
+                                                label: CompactButtonStyles
+                                                    .singleLineLabel(
+                                                        s.t('add_batch')),
                                               ),
-                                              icon: const Icon(Icons.add,
-                                                  size: 16),
-                                              label: Text(s.t('add_batch'),
-                                                  style: const TextStyle(
-                                                      fontSize: 12)),
-                                            ),
-                                          ],
+                                            ],
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -1411,27 +1434,34 @@ class _ProductionScreenState extends State<ProductionScreen>
                                 children: [
                                   Padding(
                                     padding: const EdgeInsets.fromLTRB(
-                                        12, 10, 12, 6),
-                                    child: Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Text(
-                                          '${boms.length} ${s.t('tab_bom_recipes')}',
-                                          style: const TextStyle(
-                                              fontWeight: FontWeight.w700),
-                                        ),
-                                        FilledButton.icon(
-                                          style: FilledButton.styleFrom(
-                                              backgroundColor: primary),
-                                          onPressed: () => _openBomSheet(
-                                              rawMaterials: rawMaterials),
-                                          icon: const Icon(Icons.add, size: 16),
-                                          label: Text(s.t('add_bom_recipe'),
+                                        12, 8, 12, 6),
+                                    child: SizedBox(
+                                      height: 36,
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              '${boms.length} ${s.t('tab_bom_recipes')}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
                                               style: const TextStyle(
-                                                  fontSize: 12)),
-                                        ),
-                                      ],
+                                                  fontWeight: FontWeight.w800,
+                                                  fontSize: 13.5),
+                                            ),
+                                          ),
+                                          FilledButton.icon(
+                                            style: CompactButtonStyles.filled(
+                                                primary),
+                                            onPressed: () => _openBomSheet(
+                                                rawMaterials: rawMaterials),
+                                            icon: const Icon(Icons.add,
+                                                size: 15),
+                                            label: CompactButtonStyles
+                                                .singleLineLabel(
+                                                    s.t('add_bom_recipe')),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                   Expanded(

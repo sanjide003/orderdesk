@@ -14,6 +14,7 @@ import '../services/pdf_document_service.dart';
 import '../services/pincode_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
+import '../widgets/compact_ui.dart';
 
 class PurchasesScreen extends StatefulWidget {
   final FirestoreService service;
@@ -1442,109 +1443,167 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                 final bodyContent = Column(
                   children: [
                     Container(
-                      color: Colors.white,
-                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+                      decoration: const BoxDecoration(
+                        color: Colors.white,
+                        border: Border(
+                          bottom: BorderSide(color: Color(0x14000000), width: 1),
+                        ),
+                      ),
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
                       child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: SingleChildScrollView(
-                                  scrollDirection: Axis.horizontal,
-                                  child: Row(
-                                    children: [
-                                      _periodChip('month',
-                                          s.t('period_this_month'), primary),
-                                      const SizedBox(width: 6),
-                                      _periodChip('last_month',
-                                          s.t('period_last_month'), primary),
-                                      const SizedBox(width: 6),
-                                      _periodChip('quarter',
-                                          s.t('period_this_quarter'), primary),
-                                      const SizedBox(width: 6),
-                                      _periodChip('all',
-                                          s.t('period_all_time'), primary),
-                                    ],
+                          SizedBox(
+                            height: 36,
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: CompactDropdownBox<String>(
+                                      value: _period,
+                                      accentColor: primary,
+                                      items: [
+                                        DropdownMenuItem(
+                                          value: 'month',
+                                          child: Text(s.t('period_this_month'),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis),
+                                        ),
+                                        DropdownMenuItem(
+                                          value: 'last_month',
+                                          child: Text(s.t('period_last_month'),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis),
+                                        ),
+                                        DropdownMenuItem(
+                                          value: 'quarter',
+                                          child: Text(
+                                              s.t('period_this_quarter'),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis),
+                                        ),
+                                        DropdownMenuItem(
+                                          value: 'all',
+                                          child: Text(s.t('period_all_time'),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis),
+                                        ),
+                                      ],
+                                      onChanged: (v) {
+                                        if (v != null) {
+                                          setState(() => _period = v);
+                                        }
+                                      },
+                                    ),
                                   ),
                                 ),
-                              ),
-                              PopupMenuButton<String>(
-                                tooltip: s.t('export_excel'),
-                                icon:
-                                    const Icon(Icons.download_rounded, size: 20),
-                                onSelected: (choice) async {
-                                  if (choice == 'xlsx') {
-                                    final bytes = ExcelExportService
-                                        .buildPurchasesXlsx(filteredBills);
-                                    await FileExportBridge.saveOrShareExport(
-                                      context,
-                                      bytes: bytes,
-                                      filename:
-                                          'purchases_register_${DateTime.now().millisecondsSinceEpoch}.xlsx',
-                                      mimeType: FileExportBridge.xlsxMime,
-                                      title:
-                                          '${s.t("purchases_title")} · ${s.t("export_excel")}',
-                                      s: s,
-                                    );
-                                  } else if (choice == 'pdf') {
-                                    final bytes = await PdfDocumentService
-                                        .buildPurchaseRegisterPdf(
-                                      purchases: filteredBills,
-                                      profile: widget.profile,
-                                    );
-                                    if (!context.mounted) return;
-                                    await FileExportBridge.presentPdfActions(
-                                      context,
-                                      bytes: bytes,
-                                      filename:
-                                          'purchase_register_${DateTime.now().millisecondsSinceEpoch}.pdf',
-                                      title:
-                                          '${s.t("purchases_title")} · ${s.t("export_pdf")}',
-                                      s: s,
-                                    );
-                                  }
-                                },
-                                itemBuilder: (_) => [
-                                  PopupMenuItem(
-                                    value: 'xlsx',
-                                    child: Text(s.t('export_excel')),
-                                  ),
-                                  PopupMenuItem(
-                                    value: 'pdf',
-                                    child: Text(s.t('export_pdf')),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(width: 4),
-                              FilledButton.icon(
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: primary,
-                                  visualDensity: VisualDensity.compact,
+                                const SizedBox(width: 6),
+                                CompactExportMenu<String>(
+                                  label: s.t('export_menu'),
+                                  tooltip: s.t('export_menu'),
+                                  primaryColor: primary,
+                                  items: [
+                                    CompactExportEntry(
+                                      value: 'xlsx',
+                                      icon: Icons.table_view_outlined,
+                                      label: s.t('export_excel'),
+                                    ),
+                                    CompactExportEntry(
+                                      value: 'pdf',
+                                      icon: Icons.picture_as_pdf_outlined,
+                                      label: s.t('export_pdf'),
+                                    ),
+                                    CompactExportEntry(
+                                      value: 'itc_csv',
+                                      icon: Icons.table_chart_outlined,
+                                      label:
+                                          '${s.t("tab_itc_register")} (${s.t("export_csv")})',
+                                    ),
+                                  ],
+                                  onSelected: (choice) async {
+                                    if (choice == 'xlsx') {
+                                      final bytes = ExcelExportService
+                                          .buildPurchasesXlsx(filteredBills);
+                                      await FileExportBridge.saveOrShareExport(
+                                        context,
+                                        bytes: bytes,
+                                        filename:
+                                            'purchases_register_${DateTime.now().millisecondsSinceEpoch}.xlsx',
+                                        mimeType: FileExportBridge.xlsxMime,
+                                        title:
+                                            '${s.t("purchases_title")} · ${s.t("export_excel")}',
+                                        s: s,
+                                      );
+                                    } else if (choice == 'pdf') {
+                                      final bytes = await PdfDocumentService
+                                          .buildPurchaseRegisterPdf(
+                                        purchases: filteredBills,
+                                        profile: widget.profile,
+                                      );
+                                      if (!context.mounted) return;
+                                      await FileExportBridge.presentPdfActions(
+                                        context,
+                                        bytes: bytes,
+                                        filename:
+                                            'purchase_register_${DateTime.now().millisecondsSinceEpoch}.pdf',
+                                        title:
+                                            '${s.t("purchases_title")} · ${s.t("export_pdf")}',
+                                        s: s,
+                                      );
+                                    } else if (choice == 'itc_csv') {
+                                      final csv = AccountingService
+                                          .buildPurchaseItcCsv(itcSummary);
+                                      await FileExportBridge
+                                          .saveOrShareTextFile(
+                                        context,
+                                        content: csv,
+                                        filename: 'orderdesk_purchase_itc.csv',
+                                        mimeType: FileExportBridge.csvMime,
+                                        title: s.t('tab_itc_register'),
+                                        s: s,
+                                      );
+                                    }
+                                  },
                                 ),
-                                onPressed: () => _openPurchaseSheet(
-                                  suppliers: suppliers,
-                                  accounts: accounts,
-                                  rawMaterials: rawMaterials,
+                                const SizedBox(width: 6),
+                                FilledButton.icon(
+                                  style: CompactButtonStyles.filled(primary),
+                                  onPressed: () => _openPurchaseSheet(
+                                    suppliers: suppliers,
+                                    accounts: accounts,
+                                    rawMaterials: rawMaterials,
+                                  ),
+                                  icon: const Icon(Icons.add, size: 15),
+                                  label: Text(
+                                    s.t('add_purchase'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
-                                icon: const Icon(Icons.add, size: 16),
-                                label: Text(s.t('add_purchase'),
-                                    style: const TextStyle(fontSize: 11.5)),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                          const SizedBox(height: 6),
-                          TabBar(
-                            controller: _tabCtrl,
-                            labelColor: primary,
-                            unselectedLabelColor: Colors.grey.shade700,
-                            indicatorColor: primary,
-                            labelStyle: const TextStyle(
-                                fontSize: 12, fontWeight: FontWeight.w800),
-                            tabs: [
-                              Tab(text: s.t('tab_purchase_bills')),
-                              Tab(text: s.t('tab_suppliers')),
-                              Tab(text: s.t('tab_itc_register')),
-                            ],
+                          const SizedBox(height: 4),
+                          SizedBox(
+                            height: 40,
+                            child: TabBar(
+                              controller: _tabCtrl,
+                              isScrollable: true,
+                              tabAlignment: TabAlignment.start,
+                              labelColor: primary,
+                              unselectedLabelColor: Colors.grey.shade700,
+                              indicatorColor: primary,
+                              labelPadding:
+                                  const EdgeInsets.symmetric(horizontal: 12),
+                              labelStyle: const TextStyle(
+                                  fontSize: 12, fontWeight: FontWeight.w800),
+                              tabs: [
+                                Tab(text: s.t('tab_purchase_bills')),
+                                Tab(text: s.t('tab_suppliers')),
+                                Tab(text: s.t('tab_itc_register')),
+                              ],
+                            ),
                           ),
                         ],
                       ),
@@ -1649,41 +1708,41 @@ class _PurchasesScreenState extends State<PurchasesScreen>
               ],
             ),
             const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _searchCtrl,
-                    onChanged: (v) => setState(() => _searchQuery = v.trim()),
-                    decoration: InputDecoration(
+            SizedBox(
+              height: 36,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: CompactSearchField(
+                      controller: _searchCtrl,
                       hintText: s.isMl
-                          ? 'സപ്ലയർ, ബിൽ നമ്പർ, സാധനം തിരയുക...'
+                          ? 'സപ്ലയർ, ബിൽ നമ്പർ, സാധനം...'
                           : 'Search supplier, bill no., item...',
-                      prefixIcon: const Icon(Icons.search, size: 18),
-                      isDense: true,
-                      filled: true,
-                      fillColor: Colors.white,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: Colors.black12),
-                      ),
+                      hasText: _searchQuery.isNotEmpty,
+                      onChanged: (v) => setState(() => _searchQuery = v.trim()),
+                      onClear: () {
+                        _searchCtrl.clear();
+                        setState(() => _searchQuery = '');
+                      },
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                DropdownButton<String>(
-                  value: _statusFilter,
-                  items: const [
-                    DropdownMenuItem(value: 'all', child: Text('All')),
-                    DropdownMenuItem(value: 'Paid', child: Text('Paid')),
-                    DropdownMenuItem(value: 'Partial', child: Text('Partial')),
-                    DropdownMenuItem(value: 'Unpaid', child: Text('Unpaid')),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setState(() => _statusFilter = v);
-                  },
-                ),
-              ],
+                  const SizedBox(width: 6),
+                  CompactDropdownBox<String>(
+                    value: _statusFilter,
+                    accentColor: primary,
+                    items: const [
+                      DropdownMenuItem(value: 'all', child: Text('All')),
+                      DropdownMenuItem(value: 'Paid', child: Text('Paid')),
+                      DropdownMenuItem(
+                          value: 'Partial', child: Text('Partial')),
+                      DropdownMenuItem(value: 'Unpaid', child: Text('Unpaid')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _statusFilter = v);
+                    },
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 10),
             if (filteredBills.isEmpty)
@@ -1922,10 +1981,14 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                     ),
                   ),
                   FilledButton.icon(
-                    style: FilledButton.styleFrom(backgroundColor: primary),
+                    style: CompactButtonStyles.filled(primary),
                     onPressed: () => _openSupplierSheet(),
-                    icon: const Icon(Icons.person_add_alt_1_rounded, size: 17),
-                    label: Text(s.t('add_supplier')),
+                    icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
+                    label: Text(
+                      s.t('add_supplier'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ],
               ),
@@ -2214,19 +2277,6 @@ class _PurchasesScreenState extends State<PurchasesScreen>
     );
   }
 
-  Widget _periodChip(String key, String label, Color primary) {
-    final selected = _period == key;
-    return ChoiceChip(
-      label: Text(label,
-          style: TextStyle(
-              fontSize: 11, color: selected ? Colors.white : Colors.black87)),
-      selected: selected,
-      selectedColor: primary,
-      backgroundColor: Colors.grey.shade200,
-      visualDensity: VisualDensity.compact,
-      onSelected: (_) => setState(() => _period = key),
-    );
-  }
 }
 
 class _DraftPurchaseRow {

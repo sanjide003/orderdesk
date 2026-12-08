@@ -9,6 +9,7 @@ import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
 import '../services/whatsapp_formatter.dart';
 import '../services/whatsapp_service.dart';
+import '../widgets/compact_ui.dart';
 import '../widgets/whatsapp_rich_text.dart';
 
 class TemplatesScreen extends StatefulWidget {
@@ -529,65 +530,105 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
       backgroundColor: const Color(0xFFF4F7F6),
       body: Column(
         children: [
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final isWide = constraints.maxWidth >= 760;
-              final phoneField = TextField(
-                controller: _phoneCtrl,
-                keyboardType: TextInputType.phone,
-                decoration: InputDecoration(
-                  labelText: s.t('quick_phone'),
-                  hintText: '9876543210',
-                  prefixIcon: const Icon(Icons.phone_outlined, size: 18),
-                  suffixIcon: IconButton(
-                    icon: const Icon(Icons.clear, size: 16),
-                    onPressed: () => _phoneCtrl.clear(),
-                  ),
-                  isDense: true,
-                  border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10)),
-                ),
-              );
-              final productField = DropdownButtonFormField<String>(
-                initialValue: safeSelectedId,
-                isDense: true,
-                decoration: InputDecoration(
-                  labelText: s.t('active_product'),
-                  prefixIcon:
-                      const Icon(Icons.inventory_2_outlined, size: 18),
-                  border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10)),
-                ),
-                items: [
-                  DropdownMenuItem(value: '', child: Text(s.t('all_products'))),
-                  ...activeProducts.map(
-                      (p) => DropdownMenuItem(value: p.id, child: Text(p.name))),
-                ],
-                onChanged: (v) =>
-                    setState(() => _selectedProductId = v ?? ''),
-              );
-              return Container(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                color: Colors.white,
-                child: isWide
-                    ? Row(
-                        children: [
-                          Expanded(child: phoneField),
-                          const SizedBox(width: 12),
-                          Expanded(child: productField),
-                        ],
-                      )
-                    : Column(
-                        children: [
-                          phoneField,
-                          const SizedBox(height: 8),
-                          productField,
-                        ],
+          Container(
+            width: double.infinity,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              border: Border(
+                bottom: BorderSide(color: Color(0x14000000), width: 1),
+              ),
+            ),
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+            child: SizedBox(
+              height: CompactButtonStyles.searchHeight,
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: 5,
+                    child: SizedBox(
+                      height: CompactButtonStyles.searchHeight,
+                      child: TextField(
+                        controller: _phoneCtrl,
+                        keyboardType: TextInputType.phone,
+                        style: const TextStyle(fontSize: 12.5),
+                        onChanged: (_) => setState(() {}),
+                        decoration: InputDecoration(
+                          hintText: s.t('quick_phone'),
+                          hintStyle: TextStyle(
+                              fontSize: 12, color: Colors.grey.shade500),
+                          prefixIcon:
+                              const Icon(Icons.phone_outlined, size: 17),
+                          prefixIconConstraints:
+                              const BoxConstraints(minWidth: 34, minHeight: 34),
+                          suffixIcon: _phoneCtrl.text.isNotEmpty
+                              ? IconButton(
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints(
+                                      minWidth: 28, minHeight: 28),
+                                  icon: const Icon(Icons.close, size: 15),
+                                  onPressed: () {
+                                    _phoneCtrl.clear();
+                                    setState(() {});
+                                  },
+                                )
+                              : null,
+                          isDense: true,
+                          filled: true,
+                          fillColor: const Color(0xFFF8FAFC),
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 8),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(9),
+                            borderSide: const BorderSide(color: Colors.black12),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(9),
+                            borderSide: BorderSide(
+                              color: Theme.of(context).colorScheme.primary,
+                              width: 1.3,
+                            ),
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                        ),
                       ),
-              );
-            },
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    flex: 6,
+                    child: CompactDropdownBox<String>(
+                      value: safeSelectedId,
+                      isExpanded: true,
+                      items: [
+                        DropdownMenuItem(
+                          value: '',
+                          child: Text(
+                            s.t('all_products'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        ...activeProducts.map(
+                          (p) => DropdownMenuItem(
+                            value: p.id,
+                            child: Text(
+                              p.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) =>
+                          setState(() => _selectedProductId = v ?? ''),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
-          const Divider(height: 1),
           Expanded(
             child: ListView.builder(
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 80),

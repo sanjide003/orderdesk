@@ -20,6 +20,7 @@ import '../services/pdf_document_service.dart';
 import '../services/pincode_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
+import '../widgets/compact_ui.dart';
 
 class QuotationsReturnsScreen extends StatefulWidget {
   final FirestoreService service;
@@ -1507,28 +1508,64 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                 .where((o) => !o.isDeleted && o.isRto)
                                 .toList();
 
-                            final tabBar = TabBar(
-                              controller: _tabCtrl,
-                              labelColor: primary,
-                              indicatorColor: primary,
-                              tabs: [
-                                Tab(text: '${s.t('tab_quotations')} (${quotations.length})'),
-                                Tab(text: '${s.t('tab_credit_debit_notes')} (${notes.length})'),
-                                Tab(text: '${s.t('tab_cod_rto')} (${codPending.length}/${rtoOrders.length})'),
-                              ],
-                            );
-
                             final body = Column(
                               children: [
                                 Container(
-                                  color: Colors.white,
+                                  decoration: const BoxDecoration(
+                                    color: Colors.white,
+                                    border: Border(
+                                      bottom: BorderSide(
+                                          color: Color(0x14000000), width: 1),
+                                    ),
+                                  ),
+                                  padding: const EdgeInsets.only(right: 12),
                                   child: Row(
                                     children: [
-                                      Expanded(child: tabBar),
-                                      PopupMenuButton<String>(
-                                        tooltip: s.t('export_excel'),
-                                        icon: const Icon(Icons.download_rounded,
-                                            size: 20),
+                                      Expanded(
+                                        child: SizedBox(
+                                          height: 40,
+                                          child: TabBar(
+                                            controller: _tabCtrl,
+                                            isScrollable: true,
+                                            tabAlignment: TabAlignment.start,
+                                            labelColor: primary,
+                                            indicatorColor: primary,
+                                            labelStyle: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                            tabs: [
+                                              Tab(
+                                                  text:
+                                                      '${s.t('tab_quotations')} (${quotations.length})'),
+                                              Tab(
+                                                  text:
+                                                      '${s.t('tab_credit_debit_notes')} (${notes.length})'),
+                                              Tab(
+                                                  text:
+                                                      '${s.t('tab_cod_rto')} (${codPending.length}/${rtoOrders.length})'),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      CompactExportMenu<String>(
+                                        primaryColor: primary,
+                                        label: s.t('export_menu'),
+                                        tooltip: s.t('export_menu'),
+                                        items: [
+                                          CompactExportEntry(
+                                            value: 'xlsx',
+                                            icon: Icons.table_view_outlined,
+                                            label: s.t('export_excel'),
+                                          ),
+                                          CompactExportEntry(
+                                            value: 'pdf',
+                                            icon:
+                                                Icons.picture_as_pdf_outlined,
+                                            label: s.t('export_pdf'),
+                                          ),
+                                        ],
                                         onSelected: (choice) async {
                                           if (choice == 'xlsx') {
                                             final bytes = ExcelExportService
@@ -1570,16 +1607,6 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                             );
                                           }
                                         },
-                                        itemBuilder: (_) => [
-                                          PopupMenuItem(
-                                            value: 'xlsx',
-                                            child: Text(s.t('export_excel')),
-                                          ),
-                                          PopupMenuItem(
-                                            value: 'pdf',
-                                            child: Text(s.t('export_pdf')),
-                                          ),
-                                        ],
                                       ),
                                     ],
                                   ),
@@ -1590,16 +1617,33 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                     children: [
                                       // Tab 1: Quotations
                                       ListView(
-                                        padding: const EdgeInsets.all(14),
+                                        padding: const EdgeInsets.all(12),
                                         children: [
                                           Row(
-                                            mainAxisAlignment: MainAxisAlignment.end,
                                             children: [
+                                              Expanded(
+                                                child: Text(
+                                                  '${quotations.length} ${s.t('tab_quotations')}',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    fontWeight: FontWeight.w800,
+                                                    fontSize: 13.5,
+                                                  ),
+                                                ),
+                                              ),
                                               FilledButton.icon(
-                                                onPressed: () => _openQuotationSheet(
-                                                    customers: customers),
-                                                icon: const Icon(Icons.add, size: 18),
-                                                label: Text(s.t('new_quotation')),
+                                                style: CompactButtonStyles
+                                                    .filled(primary),
+                                                onPressed: () =>
+                                                    _openQuotationSheet(
+                                                        customers: customers),
+                                                icon: const Icon(Icons.add,
+                                                    size: 16),
+                                                label: CompactButtonStyles
+                                                    .singleLineLabel(
+                                                        s.t('new_quotation')),
                                               ),
                                             ],
                                           ),
@@ -1735,32 +1779,49 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
 
                                       // Tab 2: Credit / Debit Notes
                                       ListView(
-                                        padding: const EdgeInsets.all(14),
+                                        padding: const EdgeInsets.all(12),
                                         children: [
-                                          Wrap(
-                                            spacing: 8,
-                                            runSpacing: 8,
-                                            alignment: WrapAlignment.end,
+                                          Row(
                                             children: [
-                                              FilledButton.icon(
-                                                onPressed: () => _openNoteSheet(
-                                                  noteType: 'credit_note',
-                                                  accounts: accounts,
-                                                  purchases: purchases,
-                                                  rawMaterials: rawMaterials,
+                                              Expanded(
+                                                child: FilledButton.icon(
+                                                  style: CompactButtonStyles
+                                                      .filled(primary),
+                                                  onPressed: () =>
+                                                      _openNoteSheet(
+                                                    noteType: 'credit_note',
+                                                    accounts: accounts,
+                                                    purchases: purchases,
+                                                    rawMaterials: rawMaterials,
+                                                  ),
+                                                  icon: const Icon(
+                                                      Icons
+                                                          .assignment_return_outlined,
+                                                      size: 15),
+                                                  label: CompactButtonStyles
+                                                      .singleLineLabel(s.t(
+                                                          'new_credit_note')),
                                                 ),
-                                                icon: const Icon(Icons.assignment_return_outlined, size: 17),
-                                                label: Text(s.t('new_credit_note')),
                                               ),
-                                              OutlinedButton.icon(
-                                                onPressed: () => _openNoteSheet(
-                                                  noteType: 'debit_note',
-                                                  accounts: accounts,
-                                                  purchases: purchases,
-                                                  rawMaterials: rawMaterials,
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: OutlinedButton.icon(
+                                                  style: CompactButtonStyles
+                                                      .outlined(fg: primary),
+                                                  onPressed: () =>
+                                                      _openNoteSheet(
+                                                    noteType: 'debit_note',
+                                                    accounts: accounts,
+                                                    purchases: purchases,
+                                                    rawMaterials: rawMaterials,
+                                                  ),
+                                                  icon: const Icon(
+                                                      Icons.receipt_outlined,
+                                                      size: 15),
+                                                  label: CompactButtonStyles
+                                                      .singleLineLabel(
+                                                          s.t('new_debit_note')),
                                                 ),
-                                                icon: const Icon(Icons.receipt_outlined, size: 17),
-                                                label: Text(s.t('new_debit_note')),
                                               ),
                                             ],
                                           ),
@@ -1851,40 +1912,54 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
 
                                       // Tab 3: COD & RTO Tracker
                                       ListView(
-                                        padding: const EdgeInsets.all(14),
+                                        padding: const EdgeInsets.all(12),
                                         children: [
-                                          Wrap(
-                                            spacing: 8,
-                                            runSpacing: 8,
-                                            crossAxisAlignment:
-                                                WrapCrossAlignment.center,
+                                          Row(
                                             children: [
-                                              Text(
-                                                s.t('cod_pending_title'),
-                                                style: const TextStyle(
-                                                    fontWeight: FontWeight.w800,
-                                                    fontSize: 14),
-                                              ),
-                                              FilledButton.tonalIcon(
-                                                onPressed:
-                                                    _openCodCsvReconcileDialog,
-                                                icon: const Icon(
-                                                    Icons.upload_file_rounded,
-                                                    size: 16),
-                                                label: Text(
-                                                  s.t('cod_csv_reconcile'),
+                                              Expanded(
+                                                child: Text(
+                                                  s.t('cod_pending_title'),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
                                                   style: const TextStyle(
-                                                      fontSize: 11.5),
+                                                    fontWeight: FontWeight.w800,
+                                                    fontSize: 13.5,
+                                                  ),
                                                 ),
                                               ),
-                                              OutlinedButton.icon(
-                                                onPressed: _openMarkRtoDialog,
-                                                icon: const Icon(
-                                                    Icons
+                                              const SizedBox(width: 6),
+                                              CompactExportMenu<String>(
+                                                primaryColor: primary,
+                                                icon: Icons.tune_rounded,
+                                                label: s.t('more_actions'),
+                                                tooltip: s.t('more_actions'),
+                                                items: [
+                                                  CompactExportEntry(
+                                                    value: 'cod_csv',
+                                                    icon: Icons
+                                                        .upload_file_rounded,
+                                                    label: s.t(
+                                                        'cod_csv_reconcile'),
+                                                  ),
+                                                  CompactExportEntry(
+                                                    value: 'mark_rto',
+                                                    icon: Icons
                                                         .assignment_returned_outlined,
-                                                    size: 17),
-                                                label: Text(
-                                                    s.t('mark_order_rto')),
+                                                    label:
+                                                        s.t('mark_order_rto'),
+                                                    color: Colors
+                                                        .deepOrange.shade800,
+                                                  ),
+                                                ],
+                                                onSelected: (choice) {
+                                                  if (choice == 'cod_csv') {
+                                                    _openCodCsvReconcileDialog();
+                                                  } else if (choice ==
+                                                      'mark_rto') {
+                                                    _openMarkRtoDialog();
+                                                  }
+                                                },
                                               ),
                                             ],
                                           ),

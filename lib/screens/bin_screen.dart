@@ -11,6 +11,7 @@ import '../services/firestore_service.dart';
 import '../services/lakfa_seed_data.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
+import '../widgets/compact_ui.dart';
 
 class BinScreen extends StatefulWidget {
   final FirestoreService service;
@@ -132,64 +133,72 @@ class _BinScreenState extends State<BinScreen> {
                                       const BoxConstraints(maxWidth: 1200),
                                   child: Column(
                                     children: [
-                                      Container(
-                                        width: double.infinity,
-                                        color: Colors.white,
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 16, vertical: 10),
-                                        child: Row(
-                                          children: [
-                                            Expanded(
-                                              child: SingleChildScrollView(
-                                                scrollDirection:
-                                                    Axis.horizontal,
-                                                child: Row(
-                                                  children: [
-                                                    _catChip(
-                                                      0,
-                                                      '${s.t('bin_orders')} (${orders.length})',
-                                                      primary,
-                                                    ),
-                                                    const SizedBox(width: 6),
-                                                    _catChip(
-                                                      1,
-                                                      '${s.t('bin_products')} (${products.length})',
-                                                      primary,
-                                                    ),
-                                                    const SizedBox(width: 6),
-                                                    _catChip(
-                                                      2,
-                                                      '${s.t('bin_templates')} (${templates.length})',
-                                                      primary,
-                                                    ),
-                                                    const SizedBox(width: 6),
-                                                    _catChip(
-                                                      3,
-                                                      '${s.t('bin_customers')} (${customers.length})',
-                                                      primary,
-                                                    ),
-                                                  ],
-                                                ),
+                                      CompactHeaderBar(
+                                        line1Left: SingleChildScrollView(
+                                          scrollDirection: Axis.horizontal,
+                                          child: Row(
+                                            children: [
+                                              CompactFilterChipButton(
+                                                label:
+                                                    '${s.t('bin_orders')} (${orders.length})',
+                                                selected: _categoryIndex == 0,
+                                                color: primary,
+                                                onTap: () => setState(
+                                                    () => _categoryIndex = 0),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              CompactFilterChipButton(
+                                                label:
+                                                    '${s.t('bin_products')} (${products.length})',
+                                                selected: _categoryIndex == 1,
+                                                color: primary,
+                                                onTap: () => setState(
+                                                    () => _categoryIndex = 1),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              CompactFilterChipButton(
+                                                label:
+                                                    '${s.t('bin_templates')} (${templates.length})',
+                                                selected: _categoryIndex == 2,
+                                                color: primary,
+                                                onTap: () => setState(
+                                                    () => _categoryIndex = 2),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              CompactFilterChipButton(
+                                                label:
+                                                    '${s.t('bin_customers')} (${customers.length})',
+                                                selected: _categoryIndex == 3,
+                                                color: primary,
+                                                onTap: () => setState(
+                                                    () => _categoryIndex = 3),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        line1Trailing: [
+                                          if (widget.embedded &&
+                                              canDeletePermanent &&
+                                              totalCount > 0)
+                                            OutlinedButton.icon(
+                                              style:
+                                                  CompactButtonStyles.outlined(
+                                                fg: Colors.red.shade700,
+                                                borderColor:
+                                                    Colors.red.shade200,
+                                              ),
+                                              onPressed: handleEmptyBin,
+                                              icon: const Icon(
+                                                  Icons.delete_sweep_outlined,
+                                                  size: 16),
+                                              label: Text(
+                                                s.t('empty_bin'),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
                                               ),
                                             ),
-                                            if (widget.embedded &&
-                                                canDeletePermanent &&
-                                                totalCount > 0)
-                                              OutlinedButton.icon(
-                                                style: OutlinedButton.styleFrom(
-                                                  foregroundColor:
-                                                      Colors.red.shade700,
-                                                ),
-                                                onPressed: handleEmptyBin,
-                                                icon: const Icon(
-                                                    Icons.delete_sweep_outlined,
-                                                    size: 17),
-                                                label: Text(s.t('empty_bin')),
-                                              ),
-                                          ],
-                                        ),
+                                        ],
                                       ),
-                                      const Divider(height: 1),
                                       Expanded(
                                         child: _buildList(
                                           context,
@@ -221,24 +230,6 @@ class _BinScreenState extends State<BinScreen> {
     );
   }
 
-  Widget _catChip(int index, String label, Color primary) {
-    final selected = _categoryIndex == index;
-    return ChoiceChip(
-      label: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11.5,
-          fontWeight: FontWeight.w700,
-          color: selected ? Colors.white : Colors.black87,
-        ),
-      ),
-      selected: selected,
-      selectedColor: primary,
-      backgroundColor: Colors.grey.shade200,
-      onSelected: (_) => setState(() => _categoryIndex = index),
-      visualDensity: VisualDensity.compact,
-    );
-  }
 
   Widget _buildList(
     BuildContext context, {

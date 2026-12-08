@@ -10,6 +10,7 @@ import '../services/firestore_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
 import '../services/whatsapp_service.dart';
+import 'compact_ui.dart';
 import 'whatsapp_rich_text.dart';
 
 enum MessageTimePreset { all, today, yesterday, last7Days, custom }
@@ -242,122 +243,165 @@ class _MessageHistoryViewState extends State<MessageHistoryView> {
         ? FirestoreService.normalizePhoneKey(widget.filterCustomerPhone!)
         : '';
 
+    final timeLabel = _preset == MessageTimePreset.custom &&
+            _customStart != null &&
+            _customEnd != null
+        ? '${DateFormat('dd MMM').format(_customStart!)}–${DateFormat('dd MMM').format(_customEnd!)}'
+        : switch (_preset) {
+            MessageTimePreset.all => s.t('filter_time_all'),
+            MessageTimePreset.today => s.t('filter_time_today'),
+            MessageTimePreset.yesterday => s.t('filter_time_yesterday'),
+            MessageTimePreset.last7Days => s.t('filter_time_7days'),
+            MessageTimePreset.custom => s.t('filter_time_custom'),
+          };
+
     return Column(
       children: [
-        Container(
-          color: Colors.white,
+        CompactHeaderBar(
           padding: EdgeInsets.fromLTRB(
-            widget.compact ? 12 : 16,
-            10,
-            widget.compact ? 12 : 16,
-            10,
+            widget.compact ? 12 : 14,
+            8,
+            widget.compact ? 12 : 14,
+            8,
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (widget.headerSubtitle != null &&
-                  widget.headerSubtitle!.isNotEmpty) ...[
-                Text(
-                  widget.headerSubtitle!,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: primary,
-                  ),
+          line1Left: Text(
+            widget.headerSubtitle != null && widget.headerSubtitle!.isNotEmpty
+                ? widget.headerSubtitle!
+                : s.t('message_history_title'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w800,
+              color: widget.headerSubtitle != null &&
+                      widget.headerSubtitle!.isNotEmpty
+                  ? primary
+                  : const Color(0xFF0F172A),
+            ),
+          ),
+          line1Trailing: [
+            PopupMenuButton<MessageTimePreset>(
+              tooltip: timeLabel,
+              onSelected: (preset) {
+                if (preset == MessageTimePreset.custom) {
+                  _pickCustomDateTimeRange();
+                } else {
+                  setState(() => _preset = preset);
+                }
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: MessageTimePreset.all,
+                  height: 36,
+                  child: Text(s.t('filter_time_all')),
                 ),
-                const SizedBox(height: 8),
-              ],
-              TextField(
-                controller: _searchCtrl,
-                onChanged: (v) => setState(() => _query = v.trim()),
-                decoration: InputDecoration(
-                  labelText: s.t('message_history_title'),
-                  hintText: s.t('search_logs_hint'),
-                  prefixIcon: const Icon(Icons.search, size: 18),
-                  suffixIcon: _query.isNotEmpty
-                      ? IconButton(
-                          icon: const Icon(Icons.clear, size: 16),
-                          onPressed: () {
-                            _searchCtrl.clear();
-                            setState(() => _query = '');
-                          },
-                        )
-                      : null,
-                  isDense: true,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
+                PopupMenuItem(
+                  value: MessageTimePreset.today,
+                  height: 36,
+                  child: Text(s.t('filter_time_today')),
                 ),
-              ),
-              const SizedBox(height: 8),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    _timeChip(MessageTimePreset.all, s.t('filter_time_all')),
-                    const SizedBox(width: 6),
-                    _timeChip(
-                        MessageTimePreset.today, s.t('filter_time_today')),
-                    const SizedBox(width: 6),
-                    _timeChip(MessageTimePreset.yesterday,
-                        s.t('filter_time_yesterday')),
-                    const SizedBox(width: 6),
-                    _timeChip(MessageTimePreset.last7Days,
-                        s.t('filter_time_7days')),
-                    const SizedBox(width: 6),
-                    ActionChip(
-                      avatar: Icon(
-                        Icons.date_range_rounded,
-                        size: 15,
-                        color: _preset == MessageTimePreset.custom
-                            ? Colors.white
-                            : primary,
-                      ),
-                      backgroundColor: _preset == MessageTimePreset.custom
-                          ? primary
-                          : Colors.grey.shade200,
-                      label: Text(
-                        _preset == MessageTimePreset.custom &&
-                                _customStart != null &&
-                                _customEnd != null
-                            ? '${DateFormat('dd MMM HH:mm').format(_customStart!)} - ${DateFormat('dd MMM HH:mm').format(_customEnd!)}'
-                            : s.t('filter_time_custom'),
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: _preset == MessageTimePreset.custom
-                              ? Colors.white
-                              : Colors.black87,
-                        ),
-                      ),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: _pickCustomDateTimeRange,
-                    ),
-                  ],
+                PopupMenuItem(
+                  value: MessageTimePreset.yesterday,
+                  height: 36,
+                  child: Text(s.t('filter_time_yesterday')),
                 ),
-              ),
-              if (widget.filterOrderId == null) ...[
-                const SizedBox(height: 6),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
+                PopupMenuItem(
+                  value: MessageTimePreset.last7Days,
+                  height: 36,
+                  child: Text(s.t('filter_time_7days')),
+                ),
+                PopupMenuItem(
+                  value: MessageTimePreset.custom,
+                  height: 36,
                   child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      _modeChip('', s.t('all')),
+                      Icon(Icons.date_range_rounded, size: 16, color: primary),
                       const SizedBox(width: 6),
-                      _modeChip('order_stage', s.t('mode_order')),
-                      const SizedBox(width: 6),
-                      _modeChip('bulk_queue', s.t('mode_bulk')),
-                      const SizedBox(width: 6),
-                      _modeChip('template', s.t('mode_template')),
-                      const SizedBox(width: 6),
-                      _modeChip('direct', s.t('mode_direct')),
+                      Text(s.t('filter_time_custom')),
                     ],
                   ),
                 ),
               ],
-            ],
+              child: Container(
+                height: CompactButtonStyles.controlHeight,
+                padding: const EdgeInsets.symmetric(horizontal: 9),
+                decoration: BoxDecoration(
+                  color: _preset != MessageTimePreset.all
+                      ? primary.withValues(alpha: 0.1)
+                      : Colors.white,
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(
+                    color: _preset != MessageTimePreset.all
+                        ? primary
+                        : Colors.black26,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.schedule_rounded,
+                      size: 15,
+                      color: _preset != MessageTimePreset.all
+                          ? primary
+                          : Colors.grey.shade700,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      timeLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: _preset != MessageTimePreset.all
+                            ? primary
+                            : const Color(0xFF0F172A),
+                      ),
+                    ),
+                    Icon(
+                      Icons.arrow_drop_down_rounded,
+                      size: 16,
+                      color: _preset != MessageTimePreset.all
+                          ? primary
+                          : Colors.grey.shade700,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (widget.filterOrderId == null)
+              CompactDropdownBox<String>(
+                value: _modeFilter,
+                accentColor: primary,
+                items: [
+                  DropdownMenuItem(value: '', child: Text(s.t('all'))),
+                  DropdownMenuItem(
+                      value: 'order_stage', child: Text(s.t('mode_order'))),
+                  DropdownMenuItem(
+                      value: 'bulk_queue', child: Text(s.t('mode_bulk'))),
+                  DropdownMenuItem(
+                      value: 'template', child: Text(s.t('mode_template'))),
+                  DropdownMenuItem(
+                      value: 'direct', child: Text(s.t('mode_direct'))),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _modeFilter = v);
+                },
+              ),
+          ],
+          searchField: CompactSearchField(
+            controller: _searchCtrl,
+            hintText: s.t('search_logs_hint'),
+            hasText: _query.isNotEmpty,
+            onChanged: (v) => setState(() => _query = v.trim()),
+            onClear: () {
+              _searchCtrl.clear();
+              setState(() => _query = '');
+            },
           ),
         ),
-        const Divider(height: 1),
         Expanded(
           child: StreamBuilder<List<MessageLogModel>>(
             stream: widget.service.watchMessageLogs(),
@@ -567,41 +611,6 @@ class _MessageHistoryViewState extends State<MessageHistoryView> {
     );
   }
 
-  Widget _timeChip(MessageTimePreset preset, String label) {
-    final selected = _preset == preset;
-    return ChoiceChip(
-      label: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11,
-          color: selected ? Colors.white : Colors.black87,
-        ),
-      ),
-      selected: selected,
-      selectedColor: widget.primaryColor,
-      backgroundColor: Colors.grey.shade200,
-      onSelected: (_) => setState(() => _preset = preset),
-      visualDensity: VisualDensity.compact,
-    );
-  }
-
-  Widget _modeChip(String mode, String label) {
-    final selected = _modeFilter == mode;
-    return ChoiceChip(
-      label: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11,
-          color: selected ? Colors.white : Colors.black87,
-        ),
-      ),
-      selected: selected,
-      selectedColor: const Color(0xFF334155),
-      backgroundColor: Colors.grey.shade100,
-      onSelected: (_) => setState(() => _modeFilter = mode),
-      visualDensity: VisualDensity.compact,
-    );
-  }
 }
 
 class _OrderReadyMessageBanner extends StatelessWidget {

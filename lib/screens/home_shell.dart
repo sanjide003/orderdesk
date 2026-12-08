@@ -15,6 +15,7 @@ import '../services/firestore_service.dart';
 import '../services/lakfa_seed_data.dart';
 import '../services/sidebar_search_service.dart';
 import '../services/ui_helpers.dart';
+import '../widgets/compact_ui.dart';
 import '../widgets/update_dialog.dart';
 import 'analytics_backup_screen.dart';
 import 'bills_screen.dart';
@@ -178,23 +179,26 @@ class _HomeShellState extends State<HomeShell> {
                     final primary = Color(activeColorHex);
 
                 return Theme(
-                  data: ThemeData(
-                    useMaterial3: true,
-                    brightness: Brightness.light,
-                    colorScheme: ColorScheme.fromSeed(
-                      seedColor: primary,
+                  data: CompactButtonStyles.applyCompactTheme(
+                    ThemeData(
+                      useMaterial3: true,
                       brightness: Brightness.light,
+                      colorScheme: ColorScheme.fromSeed(
+                        seedColor: primary,
+                        brightness: Brightness.light,
+                      ),
+                      scaffoldBackgroundColor: const Color(0xFFF4F7F6),
+                      canvasColor: const Color(0xFFF4F7F6),
+                      cardColor: Colors.white,
+                      dialogTheme:
+                          const DialogThemeData(backgroundColor: Colors.white),
+                      bottomSheetTheme: const BottomSheetThemeData(
+                          backgroundColor: Colors.white),
+                      inputDecorationTheme: const InputDecorationTheme(
+                        floatingLabelBehavior: FloatingLabelBehavior.always,
+                      ),
                     ),
-                    scaffoldBackgroundColor: const Color(0xFFF4F7F6),
-                    canvasColor: const Color(0xFFF4F7F6),
-                    cardColor: Colors.white,
-                    dialogTheme:
-                        const DialogThemeData(backgroundColor: Colors.white),
-                    bottomSheetTheme: const BottomSheetThemeData(
-                        backgroundColor: Colors.white),
-                    inputDecorationTheme: const InputDecorationTheme(
-                      floatingLabelBehavior: FloatingLabelBehavior.always,
-                    ),
+                    primary,
                   ),
                   child: StreamBuilder<DeliveryRules>(
                     stream: _service.watchDeliveryRules(),
@@ -2024,20 +2028,21 @@ class _HomeShellState extends State<HomeShell> {
                                       backgroundColor: primary,
                                       foregroundColor: Colors.white,
                                       elevation: 0,
-                                      toolbarHeight: 52,
+                                      toolbarHeight: 50,
+                                      titleSpacing: 12,
                                       actions: [
                                         IconButton(
                                           tooltip: s.t('tile_customers'),
                                           icon: const Icon(
                                               Icons.people_alt_outlined,
-                                              size: 20),
+                                              size: 19),
                                           onPressed: openCustomers,
                                         ),
                                         IconButton(
                                           tooltip: s.t('bin_title'),
                                           icon: const Icon(
                                               Icons.delete_outline_rounded,
-                                              size: 20),
+                                              size: 19),
                                           onPressed: openBin,
                                         ),
                                         IconButton(
@@ -2045,6 +2050,7 @@ class _HomeShellState extends State<HomeShell> {
                                           icon: Text(
                                             activeLang == 'ml' ? 'EN' : 'മ',
                                             style: const TextStyle(
+                                                fontSize: 13,
                                                 fontWeight: FontWeight.w800,
                                                 color: Colors.white),
                                           ),
@@ -2055,9 +2061,10 @@ class _HomeShellState extends State<HomeShell> {
                                           tooltip: s.t('tile_business_app'),
                                           icon: const Icon(
                                               Icons.settings_outlined,
-                                              size: 20),
+                                              size: 19),
                                           onPressed: openSettings,
                                         ),
+                                        const SizedBox(width: 4),
                                       ],
                                     ),
                                     body: allPages[mobileTab],

@@ -9,6 +9,7 @@ import '../services/firestore_service.dart';
 import '../services/pdf_document_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
+import '../widgets/compact_ui.dart';
 
 class BillsScreen extends StatefulWidget {
   final FirestoreService service;
@@ -158,250 +159,233 @@ class _BillsScreenState extends State<BillsScreen> {
 
     final bodyContent = Column(
       children: [
-        Container(
-          color: Colors.white,
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        CompactHeaderBar(
+          line1Left: Row(
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _searchCtrl,
-                      onChanged: (v) =>
-                          setState(() => _searchQuery = v.trim()),
-                      decoration: InputDecoration(
-                        hintText: s.t('search_orders'),
-                        prefixIcon: const Icon(Icons.search, size: 18),
-                        suffixIcon: _searchQuery.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.close, size: 17),
-                                onPressed: () {
-                                  _searchCtrl.clear();
-                                  setState(() => _searchQuery = '');
-                                },
-                              )
-                            : null,
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 8),
-                        border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10)),
-                      ),
+              PopupMenuButton<String>(
+                tooltip: s.t('select_all'),
+                onSelected: (act) {
+                  setState(() {
+                    if (act == 'ready') {
+                      _selectedIds.clear();
+                      for (final o in orders) {
+                        if (o.status == 'Address Received' ||
+                            o.status == 'Confirmed') {
+                          _selectedIds.add(o.id);
+                        }
+                      }
+                    } else if (act == 'all') {
+                      _selectedIds.addAll(orders.map((o) => o.id));
+                    } else if (act == 'clear') {
+                      _selectedIds.clear();
+                    }
+                  });
+                },
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'ready',
+                    height: 36,
+                    child: Row(
+                      children: [
+                        const Icon(Icons.checklist_rounded, size: 16),
+                        const SizedBox(width: 8),
+                        Text(s.t('select_ready_orders'),
+                            style: const TextStyle(fontSize: 12.5)),
+                      ],
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    _filterChip('all', s.t('all'), primary),
-                    const SizedBox(width: 6),
-                    _filterChip('ready', s.t('filter_ready_dispatch'), primary),
-                    const SizedBox(width: 6),
-                    _filterChip('dispatched', 'Dispatched', primary),
-                    const SizedBox(width: 6),
-                    _filterChip('unpaid', s.t('pending_pay'), primary),
-                    const SizedBox(width: 6),
-                    _filterChip(
-                      'promo',
-                      s.t('filter_promotion'),
-                      Colors.purple.shade700,
+                  PopupMenuItem(
+                    value: 'all',
+                    height: 36,
+                    child: Row(
+                      children: [
+                        const Icon(Icons.select_all, size: 16),
+                        const SizedBox(width: 8),
+                        Text(s.t('select_all'),
+                            style: const TextStyle(fontSize: 12.5)),
+                      ],
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
+                  ),
+                  if (_selectedIds.isNotEmpty)
+                    PopupMenuItem(
+                      value: 'clear',
+                      height: 36,
                       child: Row(
                         children: [
-                          ActionChip(
-                            visualDensity: VisualDensity.compact,
-                            avatar: const Icon(Icons.checklist_rounded, size: 15),
-                            label: Text(s.t('select_ready_orders'),
-                                style: const TextStyle(fontSize: 11.5)),
-                            onPressed: () {
-                              setState(() {
-                                _selectedIds.clear();
-                                for (final o in orders) {
-                                  if (o.status == 'Address Received' ||
-                                      o.status == 'Confirmed') {
-                                    _selectedIds.add(o.id);
-                                  }
-                                }
-                              });
-                            },
-                          ),
-                          const SizedBox(width: 6),
-                          ActionChip(
-                            visualDensity: VisualDensity.compact,
-                            avatar: const Icon(Icons.select_all, size: 15),
-                            label: Text(s.t('select_all'),
-                                style: const TextStyle(fontSize: 11.5)),
-                            onPressed: () {
-                              setState(() {
-                                _selectedIds.addAll(orders.map((o) => o.id));
-                              });
-                            },
-                          ),
-                          if (_selectedIds.isNotEmpty) ...[
-                            const SizedBox(width: 6),
-                            ActionChip(
-                              visualDensity: VisualDensity.compact,
-                              avatar: const Icon(Icons.clear, size: 15),
-                              label: Text(s.t('clear_selection'),
-                                  style: const TextStyle(fontSize: 11.5)),
-                              onPressed: () =>
-                                  setState(() => _selectedIds.clear()),
-                            ),
-                          ],
+                          const Icon(Icons.clear, size: 16, color: Colors.red),
+                          const SizedBox(width: 8),
+                          Text(s.t('clear_selection'),
+                              style: const TextStyle(
+                                  fontSize: 12.5, color: Colors.red)),
                         ],
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  SegmentedButton<bool>(
-                    style: const ButtonStyle(
-                      visualDensity: VisualDensity.compact,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ],
+                child: Container(
+                  height: CompactButtonStyles.controlHeight,
+                  padding: const EdgeInsets.symmetric(horizontal: 9),
+                  decoration: BoxDecoration(
+                    color: selectedOrders.isNotEmpty
+                        ? primary.withValues(alpha: 0.1)
+                        : Colors.white,
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(
+                      color:
+                          selectedOrders.isNotEmpty ? primary : Colors.black26,
                     ),
-                    segments: [
-                      ButtonSegment(
-                        value: false,
-                        label: Text(s.t('slip_layout_1'),
-                            style: const TextStyle(fontSize: 10.5)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.checklist_rounded, size: 15, color: primary),
+                      const SizedBox(width: 4),
+                      Text(
+                        selectedOrders.isNotEmpty
+                            ? '${selectedOrders.length} ${s.t("selected_orders_count")}'
+                            : s.t('select_ready_orders'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: primary,
+                        ),
                       ),
-                      ButtonSegment(
-                        value: true,
-                        label: Text(s.t('slip_layout_2'),
-                            style: const TextStyle(fontSize: 10.5)),
-                      ),
+                      Icon(Icons.arrow_drop_down_rounded,
+                          size: 16, color: primary),
                     ],
-                    selected: {_twoSlipsPerPage},
-                    onSelectionChanged: (set) =>
-                        setState(() => _twoSlipsPerPage = set.first),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              SegmentedButton<bool>(
+                segments: [
+                  ButtonSegment(
+                    value: false,
+                    label: Text(s.t('slip_layout_1'),
+                        style: const TextStyle(fontSize: 10.5)),
+                  ),
+                  ButtonSegment(
+                    value: true,
+                    label: Text(s.t('slip_layout_2'),
+                        style: const TextStyle(fontSize: 10.5)),
                   ),
                 ],
+                selected: {_twoSlipsPerPage},
+                onSelectionChanged: (set) =>
+                    setState(() => _twoSlipsPerPage = set.first),
               ),
             ],
           ),
-        ),
-        if (_busy) const LinearProgressIndicator(minHeight: 2),
-        if (selectedOrders.isNotEmpty)
-          Container(
-            width: double.infinity,
-            color: primary.withValues(alpha: 0.08),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${selectedOrders.length} ${s.t('selected_orders_count')}',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 12.5,
-                    color: primary,
-                  ),
+          line1Trailing: [
+            CompactExportMenu<String>(
+              primaryColor: primary,
+              icon: Icons.print_outlined,
+              label: selectedOrders.isEmpty
+                  ? s.t('print_menu')
+                  : '${s.t("print_menu")} (${selectedOrders.length})',
+              tooltip: s.t('print_menu'),
+              items: [
+                CompactExportEntry(
+                  value: 'pick',
+                  icon: Icons.fact_check_outlined,
+                  label: s.t('pick_list_pdf'),
                 ),
-                const SizedBox(height: 6),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: primary,
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        onPressed: _busy
-                            ? null
-                            : () => _showDocActionDialog(
-                                  title: s.t('pick_list_pdf'),
-                                  filename:
-                                      'pick_list_${selectedOrders.length}_orders.pdf',
-                                  buildBytes: () =>
-                                      PdfDocumentService.buildPickListPdf(
-                                    orders: selectedOrders,
-                                    profile: widget.profile,
-                                  ),
-                                ),
-                        icon: const Icon(Icons.fact_check_outlined, size: 16),
-                        label: Text(s.t('pick_list_pdf'),
-                            style: const TextStyle(fontSize: 12)),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: Colors.indigo.shade700,
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        onPressed: _busy
-                            ? null
-                            : () => _showDocActionDialog(
-                                  title:
-                                      '${s.t("packing_slip_pdf")} (${_twoSlipsPerPage ? s.t("slip_layout_2") : s.t("slip_layout_1")})',
-                                  filename:
-                                      'packing_slips_${selectedOrders.length}_orders.pdf',
-                                  buildBytes: () =>
-                                      PdfDocumentService.buildPackingSlipsPdf(
-                                    orders: selectedOrders,
-                                    profile: widget.profile,
-                                    twoPerPage: _twoSlipsPerPage,
-                                  ),
-                                ),
-                        icon: const Icon(Icons.local_shipping_outlined, size: 16),
-                        label: Text(s.t('packing_slip_pdf'),
-                            style: const TextStyle(fontSize: 12)),
-                      ),
-                      const SizedBox(width: 8),
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        onPressed: _busy
-                            ? null
-                            : () {
-                                final billable = selectedOrders
-                                    .where((o) => !o.isPromotional)
-                                    .toList();
-                                if (billable.isEmpty) {
-                                  UiHelpers.showFeedback(
-                                    context,
-                                    s.t('promo_no_gst_bill_msg'),
-                                    isError: true,
-                                  );
-                                  return;
-                                }
-                                _showDocActionDialog(
-                                  title: s.t('gst_invoice_pdf'),
-                                  filename:
-                                      'gst_invoices_${billable.length}_orders.pdf',
-                                  buildBytes: () =>
-                                      PdfDocumentService.buildGstTaxInvoicesPdf(
-                                    orders: billable,
-                                    profile: widget.profile,
-                                    products: widget.products,
-                                  ),
-                                );
-                              },
-                        icon: const Icon(Icons.picture_as_pdf_outlined,
-                            size: 16),
-                        label: Text(s.t('gst_invoice_pdf'),
-                            style: const TextStyle(fontSize: 12)),
-                      ),
-                    ],
-                  ),
+                CompactExportEntry(
+                  value: 'slip',
+                  icon: Icons.local_shipping_outlined,
+                  label:
+                      '${s.t("packing_slip_pdf")} (${_twoSlipsPerPage ? s.t("slip_layout_2") : s.t("slip_layout_1")})',
+                ),
+                CompactExportEntry(
+                  value: 'gst',
+                  icon: Icons.picture_as_pdf_outlined,
+                  label: s.t('gst_invoice_pdf'),
                 ),
               ],
+              onSelected: (choice) {
+                final targets = selectedOrders.isNotEmpty
+                    ? selectedOrders
+                    : orders;
+                if (targets.isEmpty) {
+                  UiHelpers.showFeedback(context, s.t('no_orders_found'));
+                  return;
+                }
+                if (choice == 'pick') {
+                  _showDocActionDialog(
+                    title: s.t('pick_list_pdf'),
+                    filename: 'pick_list_${targets.length}_orders.pdf',
+                    buildBytes: () => PdfDocumentService.buildPickListPdf(
+                      orders: targets,
+                      profile: widget.profile,
+                    ),
+                  );
+                } else if (choice == 'slip') {
+                  _showDocActionDialog(
+                    title:
+                        '${s.t("packing_slip_pdf")} (${_twoSlipsPerPage ? s.t("slip_layout_2") : s.t("slip_layout_1")})',
+                    filename: 'packing_slips_${targets.length}_orders.pdf',
+                    buildBytes: () => PdfDocumentService.buildPackingSlipsPdf(
+                      orders: targets,
+                      profile: widget.profile,
+                      twoPerPage: _twoSlipsPerPage,
+                    ),
+                  );
+                } else if (choice == 'gst') {
+                  final billable =
+                      targets.where((o) => !o.isPromotional).toList();
+                  if (billable.isEmpty) {
+                    UiHelpers.showFeedback(
+                      context,
+                      s.t('promo_no_gst_bill_msg'),
+                      isError: true,
+                    );
+                    return;
+                  }
+                  _showDocActionDialog(
+                    title: s.t('gst_invoice_pdf'),
+                    filename: 'gst_invoices_${billable.length}_orders.pdf',
+                    buildBytes: () => PdfDocumentService.buildGstTaxInvoicesPdf(
+                      orders: billable,
+                      profile: widget.profile,
+                      products: widget.products,
+                    ),
+                  );
+                }
+              },
             ),
+          ],
+          searchField: CompactSearchField(
+            controller: _searchCtrl,
+            hintText: s.t('search_orders'),
+            hasText: _searchQuery.isNotEmpty,
+            onChanged: (v) => setState(() => _searchQuery = v.trim()),
+            onClear: () {
+              _searchCtrl.clear();
+              setState(() => _searchQuery = '');
+            },
           ),
+          line2Trailing: CompactDropdownBox<String>(
+            value: _filterMode,
+            accentColor: primary,
+            maxWidth: 145,
+            items: [
+              DropdownMenuItem(value: 'all', child: Text(s.t('all'))),
+              DropdownMenuItem(
+                  value: 'ready', child: Text(s.t('filter_ready_dispatch'))),
+              const DropdownMenuItem(
+                  value: 'dispatched', child: Text('Dispatched')),
+              DropdownMenuItem(
+                  value: 'unpaid', child: Text(s.t('pending_pay'))),
+              DropdownMenuItem(
+                  value: 'promo', child: Text(s.t('filter_promotion'))),
+            ],
+            onChanged: (v) {
+              if (v != null) setState(() => _filterMode = v);
+            },
+          ),
+        ),
+        if (_busy) const LinearProgressIndicator(minHeight: 2),
         Expanded(
           child: orders.isEmpty
               ? Center(
@@ -596,24 +580,6 @@ class _BillsScreenState extends State<BillsScreen> {
         foregroundColor: Colors.white,
       ),
       body: bodyContent,
-    );
-  }
-
-  Widget _filterChip(String value, String label, Color primary) {
-    final selected = _filterMode == value;
-    return ChoiceChip(
-      label: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11.5,
-          color: selected ? Colors.white : Colors.black87,
-        ),
-      ),
-      selected: selected,
-      selectedColor: primary,
-      backgroundColor: Colors.grey.shade200,
-      visualDensity: VisualDensity.compact,
-      onSelected: (_) => setState(() => _filterMode = value),
     );
   }
 }

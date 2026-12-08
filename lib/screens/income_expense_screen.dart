@@ -12,6 +12,7 @@ import '../services/firestore_service.dart';
 import '../services/pdf_document_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
+import '../widgets/compact_ui.dart';
 
 class IncomeExpenseScreen extends StatefulWidget {
   final FirestoreService service;
@@ -915,295 +916,408 @@ class _IncomeExpenseScreenState extends State<IncomeExpenseScreen> {
 
             unified.sort((a, b) => b.date.compareTo(a.date));
 
+            final hasActiveFilter = _period != 'month' ||
+                _typeFilter != 'all' ||
+                _categoryFilter.isNotEmpty;
+
             final bodyContent = Column(
               children: [
                 Container(
                   color: Colors.white,
-                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+                  child: Row(
                     children: [
-                      // Summary KPI Strip
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _MiniStat(
-                              label: s.t('total_income'),
-                              value: TemplateEngine.formatMoney(
-                                  pnl.salesCollected + pnl.otherIncome),
-                              color: const Color(0xFF16A34A),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: _MiniStat(
-                              label: s.t('total_expenses'),
-                              value: TemplateEngine.formatMoney(
-                                  pnl.totalExpenses),
-                              color: Colors.red.shade700,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: _MiniStat(
-                              label: s.t('net_surplus'),
-                              value: TemplateEngine.formatMoney(
-                                  pnl.cashSurplusCollected),
-                              color: pnl.cashSurplusCollected >= 0
-                                  ? primary
-                                  : Colors.red.shade700,
-                            ),
-                          ),
-                        ],
+                      Expanded(
+                        child: _MiniStat(
+                          label: s.t('total_income'),
+                          value: TemplateEngine.formatMoney(
+                              pnl.salesCollected + pnl.otherIncome),
+                          color: const Color(0xFF16A34A),
+                        ),
                       ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: SegmentedButton<bool>(
-                              segments: [
-                                ButtonSegment(
-                                  value: false,
-                                  label: Text(s.t('all_entries'),
-                                      style: const TextStyle(fontSize: 11.5)),
-                                ),
-                                ButtonSegment(
-                                  value: true,
-                                  label: Text(
-                                    dueCount > 0
-                                        ? '${s.t("tab_recurring_expenses")} ($dueCount)'
-                                        : s.t('tab_recurring_expenses'),
-                                    style: const TextStyle(fontSize: 11.5),
-                                  ),
-                                ),
-                              ],
-                              selected: {_showRecurring},
-                              onSelectionChanged: (set) => setState(
-                                  () => _showRecurring = set.first),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          PopupMenuButton<String>(
-                            tooltip: s.t('export_pdf'),
-                            onSelected: (choice) async {
-                              if (choice == 'xlsx') {
-                                final bytes =
-                                    ExcelExportService.buildIncomeExpenseXlsx(
-                                  entries: allEntries,
-                                  accounts: accounts,
-                                  recurring: recurringList,
-                                );
-                                if (!context.mounted) return;
-                                await FileExportBridge.saveOrShareExport(
-                                  context,
-                                  bytes: bytes,
-                                  filename: 'orderdesk_income_expense.xlsx',
-                                  mimeType: FileExportBridge.xlsxMime,
-                                  title: s.t('income_expense_title'),
-                                  s: s,
-                                );
-                              } else if (choice == 'pdf') {
-                                final bytes = await PdfDocumentService
-                                    .buildIncomeExpenseStatementPdf(
-                                  entries: allEntries,
-                                  accounts: accounts,
-                                  recurring: recurringList,
-                                  profile: widget.profile,
-                                );
-                                if (!context.mounted) return;
-                                await FileExportBridge.presentPdfActions(
-                                  context,
-                                  bytes: bytes,
-                                  filename: 'orderdesk_income_expense.pdf',
-                                  title: s.t('income_expense_title'),
-                                  s: s,
-                                );
-                              } else if (choice == 'csv') {
-                                final csv = AccountingService.buildLedgerCsv(
-                                    allEntries, accNames);
-                                if (!context.mounted) return;
-                                await FileExportBridge.saveOrShareTextFile(
-                                  context,
-                                  content: csv,
-                                  filename: 'orderdesk_ledger.csv',
-                                  mimeType: FileExportBridge.csvMime,
-                                  title: s.t('download_csv'),
-                                  s: s,
-                                );
-                              }
-                            },
-                            itemBuilder: (_) => [
-                              PopupMenuItem(
-                                value: 'xlsx',
-                                child: ListTile(
-                                  dense: true,
-                                  leading:
-                                      const Icon(Icons.table_view_outlined),
-                                  title: Text(s.t('export_excel')),
-                                ),
-                              ),
-                              PopupMenuItem(
-                                value: 'pdf',
-                                child: ListTile(
-                                  dense: true,
-                                  leading: const Icon(
-                                      Icons.picture_as_pdf_outlined),
-                                  title: Text(s.t('export_pdf')),
-                                ),
-                              ),
-                              PopupMenuItem(
-                                value: 'csv',
-                                child: ListTile(
-                                  dense: true,
-                                  leading: const Icon(
-                                      Icons.table_chart_outlined),
-                                  title: Text(s.t('download_csv')),
-                                ),
-                              ),
-                            ],
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 7),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: Colors.black26),
-                              ),
-                              child: Icon(Icons.download_rounded,
-                                  size: 18, color: primary),
-                            ),
-                          ),
-                        ],
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: _MiniStat(
+                          label: s.t('total_expenses'),
+                          value: TemplateEngine.formatMoney(pnl.totalExpenses),
+                          color: Colors.red.shade700,
+                        ),
                       ),
-                      const SizedBox(height: 8),
-                      if (_showRecurring)
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton.icon(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: primary,
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            onPressed: () =>
-                                _openRecurringSheet(accounts: accounts),
-                            icon: const Icon(Icons.add_alert_outlined, size: 16),
-                            label: Text(s.t('add_recurring_expense'),
-                                style: const TextStyle(fontSize: 12)),
-                          ),
-                        )
-                      else ...[
-                        Row(
-                          children: [
-                            Expanded(
-                              child: FilledButton.icon(
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: Colors.red.shade700,
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                                onPressed: () => _openVoucherSheet(
-                                  accounts: accounts,
-                                  initialType: 'expense',
-                                ),
-                                icon: const Icon(Icons.remove_circle_outline,
-                                    size: 16),
-                                label: Text(s.t('add_expense'),
-                                    style: const TextStyle(fontSize: 12)),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: FilledButton.icon(
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: const Color(0xFF16A34A),
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                                onPressed: () => _openVoucherSheet(
-                                  accounts: accounts,
-                                  initialType: 'income',
-                                ),
-                                icon: const Icon(Icons.add_circle_outline,
-                                    size: 16),
-                                label: Text(s.t('add_income'),
-                                    style: const TextStyle(fontSize: 12)),
-                              ),
-                            ),
-                          ],
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: _MiniStat(
+                          label: s.t('net_surplus'),
+                          value: TemplateEngine.formatMoney(
+                              pnl.cashSurplusCollected),
+                          color: pnl.cashSurplusCollected >= 0
+                              ? primary
+                              : Colors.red.shade700,
                         ),
-                        const SizedBox(height: 8),
-                        TextField(
-                          controller: _searchCtrl,
-                          onChanged: (v) =>
-                              setState(() => _searchQuery = v.trim()),
-                          decoration: InputDecoration(
-                            hintText: s.t('search_orders'),
-                            prefixIcon: const Icon(Icons.search, size: 18),
-                            suffixIcon: _searchQuery.isNotEmpty
-                                ? IconButton(
-                                    icon: const Icon(Icons.close, size: 16),
-                                    onPressed: () {
-                                      _searchCtrl.clear();
-                                      setState(() => _searchQuery = '');
-                                    },
-                                  )
-                                : null,
-                            isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 8),
-                            border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10)),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: [
-                              _periodChip('month', s.t('period_this_month'),
-                                  primary),
-                              const SizedBox(width: 6),
-                              _periodChip('last_month', s.t('period_last_month'),
-                                  primary),
-                              const SizedBox(width: 6),
-                              _periodChip('quarter', s.t('period_this_quarter'),
-                                  primary),
-                              const SizedBox(width: 6),
-                              _periodChip(
-                                  'all', s.t('period_all_time'), primary),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: [
-                              _typeChip('all', s.t('all_entries'), primary),
-                              const SizedBox(width: 6),
-                              _typeChip('expense', s.t('expenses_only'),
-                                  Colors.red.shade700),
-                              const SizedBox(width: 6),
-                              _typeChip('income', s.t('income_only'),
-                                  const Color(0xFF16A34A)),
-                              const SizedBox(width: 6),
-                              _typeChip('orders', s.t('order_sales_sync'),
-                                  Colors.blue.shade700),
-                              if (_categoryFilter.isNotEmpty) ...[
-                                const SizedBox(width: 6),
-                                InputChip(
-                                  label: Text(_categoryFilter,
-                                      style: const TextStyle(fontSize: 11)),
-                                  onDeleted: () =>
-                                      setState(() => _categoryFilter = ''),
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ],
+                      ),
                     ],
                   ),
                 ),
-                const Divider(height: 1),
+                CompactHeaderBar(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                  line1Left: SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    segments: [
+                      ButtonSegment(
+                        value: false,
+                        label: Text(
+                          s.t('all_entries'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      ButtonSegment(
+                        value: true,
+                        label: Text(
+                          dueCount > 0
+                              ? '${s.t("tab_recurring_expenses")} ($dueCount)'
+                              : s.t('tab_recurring_expenses'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                    selected: {_showRecurring},
+                    onSelectionChanged: (set) =>
+                        setState(() => _showRecurring = set.first),
+                  ),
+                  line1Trailing: [
+                    CompactExportMenu<String>(
+                      label: s.t('export_menu'),
+                      tooltip: s.t('export_menu'),
+                      primaryColor: primary,
+                      showLabelOnCompact: false,
+                      items: [
+                        CompactExportEntry(
+                          value: 'xlsx',
+                          icon: Icons.table_view_outlined,
+                          label: s.t('export_excel'),
+                        ),
+                        CompactExportEntry(
+                          value: 'pdf',
+                          icon: Icons.picture_as_pdf_outlined,
+                          label: s.t('export_pdf'),
+                        ),
+                        CompactExportEntry(
+                          value: 'csv',
+                          icon: Icons.table_chart_outlined,
+                          label: s.t('download_csv'),
+                        ),
+                      ],
+                      onSelected: (choice) async {
+                        if (choice == 'xlsx') {
+                          final bytes =
+                              ExcelExportService.buildIncomeExpenseXlsx(
+                            entries: allEntries,
+                            accounts: accounts,
+                            recurring: recurringList,
+                          );
+                          if (!context.mounted) return;
+                          await FileExportBridge.saveOrShareExport(
+                            context,
+                            bytes: bytes,
+                            filename: 'orderdesk_income_expense.xlsx',
+                            mimeType: FileExportBridge.xlsxMime,
+                            title: s.t('income_expense_title'),
+                            s: s,
+                          );
+                        } else if (choice == 'pdf') {
+                          final bytes = await PdfDocumentService
+                              .buildIncomeExpenseStatementPdf(
+                            entries: allEntries,
+                            accounts: accounts,
+                            recurring: recurringList,
+                            profile: widget.profile,
+                          );
+                          if (!context.mounted) return;
+                          await FileExportBridge.presentPdfActions(
+                            context,
+                            bytes: bytes,
+                            filename: 'orderdesk_income_expense.pdf',
+                            title: s.t('income_expense_title'),
+                            s: s,
+                          );
+                        } else if (choice == 'csv') {
+                          final csv = AccountingService.buildLedgerCsv(
+                              allEntries, accNames);
+                          if (!context.mounted) return;
+                          await FileExportBridge.saveOrShareTextFile(
+                            context,
+                            content: csv,
+                            filename: 'orderdesk_ledger.csv',
+                            mimeType: FileExportBridge.csvMime,
+                            title: s.t('download_csv'),
+                            s: s,
+                          );
+                        }
+                      },
+                    ),
+                    if (_showRecurring)
+                      FilledButton.icon(
+                        style: CompactButtonStyles.filled(primary),
+                        onPressed: () =>
+                            _openRecurringSheet(accounts: accounts),
+                        icon: const Icon(Icons.add_alert_outlined, size: 15),
+                        label: Text(
+                          s.t('add'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      )
+                    else
+                      PopupMenuButton<String>(
+                        tooltip: '${s.t("add_expense")} / ${s.t("add_income")}',
+                        onSelected: (v) {
+                          if (v == 'expense' || v == 'income') {
+                            _openVoucherSheet(
+                              accounts: accounts,
+                              initialType: v,
+                            );
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            value: 'expense',
+                            height: 40,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.remove_circle_outline,
+                                    size: 17, color: Colors.red.shade700),
+                                const SizedBox(width: 8),
+                                Text(s.t('add_expense'),
+                                    style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700)),
+                              ],
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: 'income',
+                            height: 40,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.add_circle_outline,
+                                    size: 17, color: Color(0xFF16A34A)),
+                                const SizedBox(width: 8),
+                                Text(s.t('add_income'),
+                                    style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700)),
+                              ],
+                            ),
+                          ),
+                        ],
+                        child: Container(
+                          height: CompactButtonStyles.controlHeight,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          decoration: BoxDecoration(
+                            color: primary,
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.add,
+                                  size: 16, color: Colors.white),
+                              const SizedBox(width: 4),
+                              Text(
+                                s.t('add'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              const SizedBox(width: 1),
+                              const Icon(Icons.arrow_drop_down_rounded,
+                                  size: 17, color: Colors.white),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                  searchField: _showRecurring
+                      ? null
+                      : CompactSearchField(
+                          controller: _searchCtrl,
+                          hintText: s.t('search_orders'),
+                          hasText: _searchQuery.isNotEmpty,
+                          onChanged: (v) =>
+                              setState(() => _searchQuery = v.trim()),
+                          onClear: () {
+                            _searchCtrl.clear();
+                            setState(() => _searchQuery = '');
+                          },
+                        ),
+                  line2Trailing: _showRecurring
+                      ? null
+                      : PopupMenuButton<String>(
+                          tooltip: s.t('filter_label'),
+                          onSelected: (v) {
+                            if (v.startsWith('p:')) {
+                              setState(() => _period = v.substring(2));
+                            } else if (v.startsWith('t:')) {
+                              setState(() => _typeFilter = v.substring(2));
+                            } else if (v == 'clear_cat') {
+                              setState(() => _categoryFilter = '');
+                            } else if (v == 'reset_all') {
+                              setState(() {
+                                _period = 'month';
+                                _typeFilter = 'all';
+                                _categoryFilter = '';
+                              });
+                            }
+                          },
+                          itemBuilder: (_) => [
+                            PopupMenuItem(
+                              enabled: false,
+                              height: 28,
+                              child: Text(
+                                s.isMl ? 'കാലയളവ്' : 'Period',
+                                style: const TextStyle(
+                                    fontSize: 11, fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                            for (final p in [
+                              ('month', s.t('period_this_month')),
+                              ('last_month', s.t('period_last_month')),
+                              ('quarter', s.t('period_this_quarter')),
+                              ('all', s.t('period_all_time')),
+                            ])
+                              PopupMenuItem(
+                                value: 'p:${p.$1}',
+                                height: 36,
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      _period == p.$1
+                                          ? Icons.radio_button_checked
+                                          : Icons.radio_button_off,
+                                      size: 16,
+                                      color: _period == p.$1
+                                          ? primary
+                                          : Colors.grey,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(p.$2,
+                                        style: const TextStyle(fontSize: 12.5)),
+                                  ],
+                                ),
+                              ),
+                            const PopupMenuDivider(height: 8),
+                            PopupMenuItem(
+                              enabled: false,
+                              height: 28,
+                              child: Text(
+                                s.isMl ? 'എൻട്രി തരം' : 'Entry Type',
+                                style: const TextStyle(
+                                    fontSize: 11, fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                            for (final t in [
+                              ('all', s.t('all_entries')),
+                              ('expense', s.t('expenses_only')),
+                              ('income', s.t('income_only')),
+                              ('orders', s.t('order_sales_sync')),
+                            ])
+                              PopupMenuItem(
+                                value: 't:${t.$1}',
+                                height: 36,
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      _typeFilter == t.$1
+                                          ? Icons.radio_button_checked
+                                          : Icons.radio_button_off,
+                                      size: 16,
+                                      color: _typeFilter == t.$1
+                                          ? primary
+                                          : Colors.grey,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(t.$2,
+                                        style: const TextStyle(fontSize: 12.5)),
+                                  ],
+                                ),
+                              ),
+                            if (_categoryFilter.isNotEmpty) ...[
+                              const PopupMenuDivider(height: 8),
+                              PopupMenuItem(
+                                value: 'clear_cat',
+                                height: 36,
+                                child: Row(
+                                  children: [
+                                    const Icon(Icons.close,
+                                        size: 16, color: Colors.red),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      '${s.t("clear_filters")}: $_categoryFilter',
+                                      style: const TextStyle(
+                                          fontSize: 12, color: Colors.red),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ],
+                          child: Container(
+                            height: CompactButtonStyles.controlHeight,
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            decoration: BoxDecoration(
+                              color: hasActiveFilter
+                                  ? primary.withValues(alpha: 0.1)
+                                  : Colors.white,
+                              borderRadius: BorderRadius.circular(9),
+                              border: Border.all(
+                                color:
+                                    hasActiveFilter ? primary : Colors.black26,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.tune_rounded,
+                                  size: 16,
+                                  color: hasActiveFilter
+                                      ? primary
+                                      : Colors.grey.shade800,
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  _categoryFilter.isNotEmpty
+                                      ? _categoryFilter
+                                      : s.t('filter_label'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: hasActiveFilter
+                                        ? primary
+                                        : const Color(0xFF1E293B),
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.arrow_drop_down_rounded,
+                                  size: 17,
+                                  color: hasActiveFilter
+                                      ? primary
+                                      : Colors.grey.shade700,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                ),
                 Expanded(
                   child: _showRecurring
                       ? (recurringList.isEmpty
@@ -1610,33 +1724,6 @@ class _IncomeExpenseScreenState extends State<IncomeExpenseScreen> {
     );
   }
 
-  Widget _periodChip(String key, String label, Color primary) {
-    final selected = _period == key;
-    return ChoiceChip(
-      label: Text(label,
-          style: TextStyle(
-              fontSize: 11, color: selected ? Colors.white : Colors.black87)),
-      selected: selected,
-      selectedColor: primary,
-      backgroundColor: Colors.grey.shade200,
-      visualDensity: VisualDensity.compact,
-      onSelected: (_) => setState(() => _period = key),
-    );
-  }
-
-  Widget _typeChip(String key, String label, Color color) {
-    final selected = _typeFilter == key;
-    return ChoiceChip(
-      label: Text(label,
-          style: TextStyle(
-              fontSize: 11, color: selected ? Colors.white : Colors.black87)),
-      selected: selected,
-      selectedColor: color,
-      backgroundColor: Colors.grey.shade100,
-      visualDensity: VisualDensity.compact,
-      onSelected: (_) => setState(() => _typeFilter = key),
-    );
-  }
 }
 
 class _MiniStat extends StatelessWidget {

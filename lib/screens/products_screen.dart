@@ -10,6 +10,7 @@ import '../services/lakfa_seed_data.dart';
 import '../services/pdf_document_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
+import '../widgets/compact_ui.dart';
 import 'bin_screen.dart';
 
 class ProductsScreen extends StatelessWidget {
@@ -1100,110 +1101,80 @@ class ProductsScreen extends StatelessWidget {
                           return Column(
                             children: [
                               if (embedded)
-                                Container(
-                                  color: Colors.white,
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 16, vertical: 10),
-                                  child: Wrap(
-                                    spacing: 8,
-                                    runSpacing: 8,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    children: [
-                                      Text(
-                                        '${s.t("products_title")} (${products.length})',
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.w800,
-                                            fontSize: 15),
-                                      ),
-                                      OutlinedButton.icon(
-                                        onPressed: () =>
-                                            _openProductExcelImportDialog(
-                                                context, s, products),
-                                        icon: const Icon(
-                                            Icons.upload_file_rounded,
-                                            size: 16),
-                                        label: Text(
-                                            s.t('import_products_excel')),
-                                      ),
-                                      OutlinedButton.icon(
-                                        onPressed: () =>
-                                            _openBarcodeLabelsDialog(
-                                                context, s, products, profile),
-                                        icon: const Icon(
-                                            Icons.qr_code_2_rounded,
-                                            size: 16),
-                                        label:
-                                            Text(s.t('barcode_stickers_pdf')),
-                                      ),
-                                      PopupMenuButton<String>(
-                                        tooltip: s.t('export_excel'),
-                                        onSelected: (choice) {
-                                          if (choice == 'xlsx') {
-                                            _exportCatalogExcel(
-                                                context, s, products);
-                                          } else if (choice == 'pdf') {
-                                            _exportCatalogPdf(
-                                                context, s, products, profile);
-                                          }
-                                        },
-                                        itemBuilder: (_) => [
-                                          PopupMenuItem(
-                                            value: 'xlsx',
-                                            child: Text(s.t('export_excel')),
-                                          ),
-                                          PopupMenuItem(
-                                            value: 'pdf',
-                                            child: Text(s.t('export_pdf')),
-                                          ),
-                                        ],
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 10, vertical: 7),
-                                          decoration: BoxDecoration(
-                                            border: Border.all(
-                                                color: Colors.black26),
-                                            borderRadius:
-                                                BorderRadius.circular(20),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              const Icon(
-                                                  Icons.download_rounded,
-                                                  size: 16),
-                                              const SizedBox(width: 4),
-                                              Text(
-                                                s.t('export_excel'),
-                                                style: const TextStyle(
-                                                    fontSize: 12.5,
-                                                    fontWeight:
-                                                        FontWeight.w600),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                      if (onOpenBin != null)
-                                        OutlinedButton.icon(
-                                          onPressed: onOpenBin,
-                                          icon: const Icon(
-                                              Icons.delete_outline_rounded,
-                                              size: 16),
-                                          label: Text(s.t('bin_title')),
-                                        ),
-                                      FilledButton.icon(
-                                        style: FilledButton.styleFrom(
-                                            backgroundColor: primary),
-                                        onPressed: () =>
-                                            _openEditor(context, s),
-                                        icon: const Icon(Icons.add, size: 18),
-                                        label: Text(s.t('add_product')),
-                                      ),
-                                    ],
+                                CompactHeaderBar(
+                                  line1Left: Text(
+                                    '${s.t("products_title")} (${products.length})',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 14,
+                                    ),
                                   ),
+                                  line1Trailing: [
+                                    CompactExportMenu<String>(
+                                      primaryColor: primary,
+                                      label: s.t('export_menu'),
+                                      tooltip: s.t('export_menu'),
+                                      items: [
+                                        CompactExportEntry(
+                                          value: 'xlsx',
+                                          icon: Icons.table_view_outlined,
+                                          label: s.t('export_excel'),
+                                        ),
+                                        CompactExportEntry(
+                                          value: 'pdf',
+                                          icon: Icons.picture_as_pdf_outlined,
+                                          label: s.t('export_pdf'),
+                                        ),
+                                        CompactExportEntry(
+                                          value: 'barcodes',
+                                          icon: Icons.qr_code_2_rounded,
+                                          label: s.t('barcode_stickers_pdf'),
+                                        ),
+                                        CompactExportEntry(
+                                          value: 'import',
+                                          icon: Icons.upload_file_rounded,
+                                          label: s.t('import_products_excel'),
+                                        ),
+                                        if (onOpenBin != null)
+                                          CompactExportEntry(
+                                            value: 'bin',
+                                            icon: Icons.delete_outline_rounded,
+                                            label: s.t('bin_title'),
+                                          ),
+                                      ],
+                                      onSelected: (choice) {
+                                        if (choice == 'xlsx') {
+                                          _exportCatalogExcel(
+                                              context, s, products);
+                                        } else if (choice == 'pdf') {
+                                          _exportCatalogPdf(
+                                              context, s, products, profile);
+                                        } else if (choice == 'barcodes') {
+                                          _openBarcodeLabelsDialog(
+                                              context, s, products, profile);
+                                        } else if (choice == 'import') {
+                                          _openProductExcelImportDialog(
+                                              context, s, products);
+                                        } else if (choice == 'bin' &&
+                                            onOpenBin != null) {
+                                          onOpenBin!();
+                                        }
+                                      },
+                                    ),
+                                    FilledButton.icon(
+                                      style:
+                                          CompactButtonStyles.filled(primary),
+                                      onPressed: () => _openEditor(context, s),
+                                      icon: const Icon(Icons.add, size: 16),
+                                      label:
+                                          CompactButtonStyles.singleLineLabel(
+                                        s.t('add_product'),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              if (embedded) const Divider(height: 1),
                               Expanded(
                                 child: products.isEmpty
                                     ? Center(child: Text(s.t('no_products')))

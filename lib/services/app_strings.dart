@@ -819,6 +819,10 @@ class AppStrings {
     'share_file': 'Share File',
     'copy_text': 'Copy Raw Text',
     'download_csv': 'CSV (.csv)',
+    'export_menu': 'Export',
+    'print_menu': 'Print / PDF',
+    'filter_label': 'Filter',
+    'more_actions': 'More',
   };
 
   static const Map<String, String> _ml = {
@@ -1631,5 +1635,9 @@ class AppStrings {
     'share_file': 'ഫയൽ ഷെയർ ചെയ്യുക',
     'copy_text': 'ടെക്സ്റ്റ് കോപ്പി ചെയ്യുക',
     'download_csv': 'CSV (.csv)',
+    'export_menu': 'എക്സ്പോർട്ട്',
+    'print_menu': 'പ്രിന്റ് / PDF',
+    'filter_label': 'ഫിൽട്ടർ',
+    'more_actions': 'കൂടുതൽ',
   };
 }

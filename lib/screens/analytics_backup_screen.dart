@@ -18,6 +18,7 @@ import '../services/firestore_service.dart';
 import '../services/pdf_document_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
+import '../widgets/compact_ui.dart';
 
 class AnalyticsBackupScreen extends StatefulWidget {
   final FirestoreService service;
@@ -231,93 +232,104 @@ class _AnalyticsBackupScreenState extends State<AnalyticsBackupScreen>
     final body = Column(
       children: [
         Container(
-          color: Colors.white,
-          child: Row(
-            children: [
-              Expanded(
-                child: TabBar(
-                  controller: _tabCtrl,
-                  labelColor: primary,
-                  indicatorColor: primary,
-                  tabs: [
-                    Tab(text: s.t('tab_sku_profitability')),
-                    Tab(text: s.t('tab_expiry_reorder')),
-                    Tab(text: s.t('tab_eway_backup')),
-                  ],
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            border: Border(
+              bottom: BorderSide(color: Color(0x14000000), width: 1),
+            ),
+          ),
+          padding: const EdgeInsets.only(right: 10),
+          child: SizedBox(
+            height: 42,
+            child: Row(
+              children: [
+                Expanded(
+                  child: TabBar(
+                    controller: _tabCtrl,
+                    isScrollable: true,
+                    tabAlignment: TabAlignment.start,
+                    labelColor: primary,
+                    unselectedLabelColor: Colors.grey.shade700,
+                    indicatorColor: primary,
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 12),
+                    labelStyle: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w800),
+                    tabs: [
+                      Tab(text: s.t('tab_sku_profitability')),
+                      Tab(text: s.t('tab_expiry_reorder')),
+                      Tab(text: s.t('tab_eway_backup')),
+                    ],
+                  ),
                 ),
-              ),
-              PopupMenuButton<String>(
-                tooltip: s.t('export_pdf'),
-                icon: Icon(Icons.download_rounded, color: primary),
-                onSelected: (choice) async {
-                  final batches =
-                      await widget.service.watchProductionBatches().first;
-                  final mats = await widget.service.watchRawMaterials().first;
-                  final mvs = await widget.service.watchStockMovements().first;
-                  final auditLogs = await widget.service.watchAuditLogs().first;
-                  final alerts = AccountingService.buildExpiryAndReorderAlerts(
-                    batches: batches,
-                    rawMaterials: mats,
-                    stockMovements: mvs,
-                  );
-                  if (!context.mounted) return;
-                  if (choice == 'xlsx') {
-                    final bytes = ExcelExportService.buildAnalyticsAndAuditXlsx(
-                      skuRows: skuRows,
-                      paymentSplit: channelSplit,
-                      expiryAlerts: alerts.expiryAlerts,
-                      reorderSuggestions: alerts.reorderSuggestions,
-                      auditLogs: auditLogs,
-                    );
-                    await FileExportBridge.saveOrShareExport(
-                      context,
-                      bytes: bytes,
-                      filename: 'orderdesk_analytics_audit.xlsx',
-                      mimeType: FileExportBridge.xlsxMime,
-                      title: s.t('analytics_backup_title'),
-                      s: s,
-                    );
-                  } else if (choice == 'pdf') {
-                    final bytes = await PdfDocumentService
-                        .buildAnalyticsAndAuditPdf(
-                      skuRows: skuRows,
-                      paymentSplit: channelSplit,
-                      expiryAlerts: alerts.expiryAlerts,
-                      reorderSuggestions: alerts.reorderSuggestions,
-                      auditLogs: auditLogs,
-                      profile: widget.profile,
+                const SizedBox(width: 6),
+                CompactExportMenu<String>(
+                  label: s.t('export_menu'),
+                  tooltip: s.t('export_menu'),
+                  primaryColor: primary,
+                  items: [
+                    CompactExportEntry(
+                      value: 'xlsx',
+                      icon: Icons.table_view_outlined,
+                      label: s.t('export_excel'),
+                    ),
+                    CompactExportEntry(
+                      value: 'pdf',
+                      icon: Icons.picture_as_pdf_outlined,
+                      label: s.t('export_pdf'),
+                    ),
+                  ],
+                  onSelected: (choice) async {
+                    final batches =
+                        await widget.service.watchProductionBatches().first;
+                    final mats = await widget.service.watchRawMaterials().first;
+                    final mvs = await widget.service.watchStockMovements().first;
+                    final auditLogs = await widget.service.watchAuditLogs().first;
+                    final alerts = AccountingService.buildExpiryAndReorderAlerts(
+                      batches: batches,
+                      rawMaterials: mats,
+                      stockMovements: mvs,
                     );
                     if (!context.mounted) return;
-                    await FileExportBridge.presentPdfActions(
-                      context,
-                      bytes: bytes,
-                      filename: 'orderdesk_analytics_audit.pdf',
-                      title: s.t('analytics_backup_title'),
-                      s: s,
-                    );
-                  }
-                },
-                itemBuilder: (_) => [
-                  PopupMenuItem(
-                    value: 'xlsx',
-                    child: ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.table_view_outlined),
-                      title: Text(s.t('export_excel')),
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'pdf',
-                    child: ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.picture_as_pdf_outlined),
-                      title: Text(s.t('export_pdf')),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(width: 4),
-            ],
+                    if (choice == 'xlsx') {
+                      final bytes =
+                          ExcelExportService.buildAnalyticsAndAuditXlsx(
+                        skuRows: skuRows,
+                        paymentSplit: channelSplit,
+                        expiryAlerts: alerts.expiryAlerts,
+                        reorderSuggestions: alerts.reorderSuggestions,
+                        auditLogs: auditLogs,
+                      );
+                      await FileExportBridge.saveOrShareExport(
+                        context,
+                        bytes: bytes,
+                        filename: 'orderdesk_analytics_audit.xlsx',
+                        mimeType: FileExportBridge.xlsxMime,
+                        title: s.t('analytics_backup_title'),
+                        s: s,
+                      );
+                    } else if (choice == 'pdf') {
+                      final bytes =
+                          await PdfDocumentService.buildAnalyticsAndAuditPdf(
+                        skuRows: skuRows,
+                        paymentSplit: channelSplit,
+                        expiryAlerts: alerts.expiryAlerts,
+                        reorderSuggestions: alerts.reorderSuggestions,
+                        auditLogs: auditLogs,
+                        profile: widget.profile,
+                      );
+                      if (!context.mounted) return;
+                      await FileExportBridge.presentPdfActions(
+                        context,
+                        bytes: bytes,
+                        filename: 'orderdesk_analytics_audit.pdf',
+                        title: s.t('analytics_backup_title'),
+                        s: s,
+                      );
+                    }
+                  },
+                ),
+              ],
+            ),
           ),
         ),
         Expanded(

@@ -10,6 +10,7 @@ import '../services/inventory_service.dart';
 import '../services/pdf_document_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
+import '../widgets/compact_ui.dart';
 
 class RawMaterialsScreen extends StatefulWidget {
   final FirestoreService service;
@@ -683,103 +684,101 @@ class _RawMaterialsScreenState extends State<RawMaterialsScreen> {
             child: Column(
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-                  child: Column(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+                  child: Row(
                     children: [
-                      // KPI Strip
-                      Row(
-                        children: [
-                          _kpiCard(
-                            label: s.t('raw_materials_title'),
-                            value: '${summary.rawMaterialCount}',
-                            color: primary,
-                          ),
-                          const SizedBox(width: 8),
-                          _kpiCard(
-                            label: s.t('low_stock_badge'),
-                            value: '${summary.lowStockRawCount}',
-                            color: summary.lowStockRawCount > 0
-                                ? Colors.red.shade700
-                                : Colors.green.shade700,
-                          ),
-                          const SizedBox(width: 8),
-                          _kpiCard(
-                            label: s.t('raw_stock_value'),
-                            value: TemplateEngine.formatMoney(
-                                summary.rawStockValue),
-                            color: Colors.brown.shade700,
-                          ),
-                        ],
+                      _kpiCard(
+                        label: s.t('raw_materials_title'),
+                        value: '${summary.rawMaterialCount}',
+                        color: primary,
                       ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          SizedBox(
-                            width: 240,
-                            child: TextField(
-                              controller: _searchCtrl,
-                              onChanged: (v) => setState(() => _search = v),
-                              decoration: InputDecoration(
-                                hintText: s.t('search'),
-                                prefixIcon: const Icon(Icons.search, size: 18),
-                                isDense: true,
-                                filled: true,
-                                fillColor: Colors.white,
-                                border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10)),
-                              ),
-                            ),
-                          ),
-                          FilterChip(
-                            label: Text(
-                              '${s.t('low_stock_badge')} (${summary.lowStockRawCount})',
-                              style: const TextStyle(fontSize: 11.5),
-                            ),
-                            selected: _lowStockOnly,
-                            selectedColor: Colors.red.shade100,
-                            onSelected: (v) =>
-                                setState(() => _lowStockOnly = v),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: () => _openRawExcelImportDialog(all),
-                            icon: const Icon(Icons.upload_file_rounded, size: 16),
-                            label: Text(
-                              s.t('import_raw_excel'),
-                              style: const TextStyle(fontSize: 11.5),
-                            ),
-                          ),
-                          PopupMenuButton<String>(
-                            tooltip: s.t('export_excel'),
-                            icon: const Icon(Icons.download_rounded, size: 20),
-                            onSelected: (choice) =>
-                                _exportRawMaterials(choice, all),
-                            itemBuilder: (_) => [
-                              PopupMenuItem(
-                                value: 'xlsx',
-                                child: Text(s.t('export_excel')),
-                              ),
-                              PopupMenuItem(
-                                value: 'pdf',
-                                child: Text(s.t('export_pdf')),
-                              ),
-                            ],
-                          ),
-                          FilledButton.icon(
-                            style: FilledButton.styleFrom(
-                                backgroundColor: primary),
-                            onPressed: () => _openMaterialSheet(),
-                            icon: const Icon(Icons.add, size: 16),
-                            label: Text(s.t('add_raw_material'),
-                                style: const TextStyle(fontSize: 12)),
-                          ),
-                        ],
+                      const SizedBox(width: 8),
+                      _kpiCard(
+                        label: s.t('low_stock_badge'),
+                        value: '${summary.lowStockRawCount}',
+                        color: summary.lowStockRawCount > 0
+                            ? Colors.red.shade700
+                            : Colors.green.shade700,
+                      ),
+                      const SizedBox(width: 8),
+                      _kpiCard(
+                        label: s.t('raw_stock_value'),
+                        value: TemplateEngine.formatMoney(
+                            summary.rawStockValue),
+                        color: Colors.brown.shade700,
                       ),
                     ],
                   ),
                 ),
+                CompactHeaderBar(
+                  line1Left: Text(
+                    '${filtered.length} ${s.t("raw_materials_title")}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13.5,
+                    ),
+                  ),
+                  line1Trailing: [
+                    CompactExportMenu<String>(
+                      primaryColor: primary,
+                      label: s.t('export_menu'),
+                      tooltip: s.t('export_menu'),
+                      items: [
+                        CompactExportEntry(
+                          value: 'xlsx',
+                          icon: Icons.table_view_outlined,
+                          label: s.t('export_excel'),
+                        ),
+                        CompactExportEntry(
+                          value: 'pdf',
+                          icon: Icons.picture_as_pdf_outlined,
+                          label: s.t('export_pdf'),
+                        ),
+                        CompactExportEntry(
+                          value: 'import',
+                          icon: Icons.upload_file_rounded,
+                          label: s.t('import_raw_excel'),
+                        ),
+                      ],
+                      onSelected: (choice) {
+                        if (choice == 'import') {
+                          _openRawExcelImportDialog(all);
+                        } else {
+                          _exportRawMaterials(choice, all);
+                        }
+                      },
+                    ),
+                    FilledButton.icon(
+                      style: CompactButtonStyles.filled(primary),
+                      onPressed: () => _openMaterialSheet(),
+                      icon: const Icon(Icons.add, size: 15),
+                      label: CompactButtonStyles.singleLineLabel(
+                        s.t('add_raw_material'),
+                      ),
+                    ),
+                  ],
+                  searchField: CompactSearchField(
+                    controller: _searchCtrl,
+                    hintText: s.t('search'),
+                    hasText: _search.isNotEmpty,
+                    onChanged: (v) => setState(() => _search = v),
+                    onClear: () {
+                      _searchCtrl.clear();
+                      setState(() => _search = '');
+                    },
+                  ),
+                  line2Trailing: CompactFilterChipButton(
+                    label:
+                        '${s.t("low_stock_badge")} (${summary.lowStockRawCount})',
+                    selected: _lowStockOnly,
+                    color: Colors.red.shade700,
+                    onTap: () =>
+                        setState(() => _lowStockOnly = !_lowStockOnly),
+                  ),
+                ),
+                const SizedBox(height: 6),
                 Expanded(
                   child: filtered.isEmpty
                       ? Center(

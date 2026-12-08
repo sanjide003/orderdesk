@@ -16,6 +16,7 @@ import '../services/pincode_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
 import '../services/whatsapp_service.dart';
+import '../widgets/compact_ui.dart';
 import '../widgets/message_history_view.dart';
 
 class CustomersScreen extends StatefulWidget {
@@ -1057,183 +1058,122 @@ class _CustomersScreenState extends State<CustomersScreen> {
                         final isWide = constraints.maxWidth >= 760;
                         return Column(
                           children: [
-                            Container(
-                              color: Colors.white,
-                              padding:
-                                  const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: SegmentedButton<bool>(
-                                          style: const ButtonStyle(
-                                              visualDensity:
-                                                  VisualDensity.compact),
-                                          segments: [
-                                            ButtonSegment(
-                                              value: false,
-                                              icon: const Icon(
-                                                  Icons.people_alt_outlined,
-                                                  size: 16),
-                                              label: Text(
-                                                  s.t('tile_customers'),
-                                                  style: const TextStyle(
-                                                      fontSize: 11.5)),
-                                            ),
-                                            ButtonSegment(
-                                              value: true,
-                                              icon: const Icon(
-                                                  Icons
-                                                      .hourglass_bottom_rounded,
-                                                  size: 16),
-                                              label: Text(
-                                                  s.t('tab_receivables_aging'),
-                                                  style: const TextStyle(
-                                                      fontSize: 11.5)),
-                                            ),
-                                          ],
-                                          selected: {_showAging},
-                                          onSelectionChanged: (set) => setState(
-                                              () => _showAging = set.first),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      PopupMenuButton<String>(
-                                        tooltip: s.t('export_excel'),
-                                        onSelected: (choice) =>
-                                            _exportCustomersAndAging(
-                                          context,
-                                          format: choice,
-                                          customers: customers,
-                                          profile: profile,
-                                          s: s,
-                                        ),
-                                        itemBuilder: (_) => [
-                                          PopupMenuItem(
-                                            value: 'xlsx',
-                                            child: Text(s.t('export_excel')),
-                                          ),
-                                          PopupMenuItem(
-                                            value: 'pdf',
-                                            child: Text(s.t('export_pdf')),
-                                          ),
-                                        ],
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 10, vertical: 8),
-                                          decoration: BoxDecoration(
-                                            border: Border.all(
-                                                color: Colors.black26),
-                                            borderRadius:
-                                                BorderRadius.circular(10),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              const Icon(
-                                                  Icons.download_rounded,
-                                                  size: 16),
-                                              const SizedBox(width: 4),
-                                              Text(
-                                                s.t('export_excel'),
-                                                style: const TextStyle(
-                                                    fontSize: 11.5,
-                                                    fontWeight:
-                                                        FontWeight.w700),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  if (!_showAging) ...[
-                                    const SizedBox(height: 10),
-                                    Wrap(
-                                      spacing: 10,
-                                      runSpacing: 10,
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      children: [
-                                        SizedBox(
-                                          width: isWide
-                                              ? 360
-                                              : constraints.maxWidth - 32,
-                                          child: TextField(
-                                            controller: _searchCtrl,
-                                            onChanged: (v) => setState(
-                                                () => _query = v.trim()),
-                                            decoration: InputDecoration(
-                                              labelText:
-                                                  s.t('search_customers_label'),
-                                              hintText: s.t('search_customers'),
-                                              prefixIcon: const Icon(
-                                                  Icons.search,
-                                                  size: 18),
-                                              suffixIcon: _query.isNotEmpty
-                                                  ? IconButton(
-                                                      icon: const Icon(
-                                                          Icons.clear,
-                                                          size: 16),
-                                                      onPressed: () {
-                                                        _searchCtrl.clear();
-                                                        setState(
-                                                            () => _query = '');
-                                                      },
-                                                    )
-                                                  : null,
-                                              isDense: true,
-                                              border: OutlineInputBorder(
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                          10)),
-                                            ),
-                                          ),
-                                        ),
-                                        OutlinedButton.icon(
-                                          onPressed: () =>
-                                              _downloadTemplate(context, s),
-                                          icon: const Icon(
-                                              Icons.download_rounded,
-                                              size: 17),
-                                          label: Text(
-                                              s.t('download_sample_excel')),
-                                        ),
-                                        FilledButton.tonalIcon(
-                                          onPressed: () =>
-                                              _handleExcelUpload(context, s),
-                                          icon: const Icon(
-                                              Icons.upload_file_rounded,
-                                              size: 17),
-                                          label: Text(s.t('upload_excel')),
-                                        ),
-                                        if (isWide)
-                                          FilledButton.icon(
-                                            style: FilledButton.styleFrom(
-                                                backgroundColor: primary),
-                                            onPressed: () =>
-                                                _openCustomerEditor(context, s),
-                                            icon: const Icon(
-                                                Icons.person_add_alt_1_rounded,
-                                                size: 17),
-                                            label: Text(s.t('add_customer')),
-                                          ),
-                                      ],
+                            CompactHeaderBar(
+                              line1Left: SegmentedButton<bool>(
+                                showSelectedIcon: false,
+                                segments: [
+                                  ButtonSegment(
+                                    value: false,
+                                    icon: const Icon(Icons.people_alt_outlined,
+                                        size: 15),
+                                    label: Text(
+                                      s.t('tile_customers'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                     ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      s.t('excel_columns_hint'),
-                                      style: TextStyle(
-                                          fontSize: 11,
-                                          color: Colors.grey.shade600),
+                                  ),
+                                  ButtonSegment(
+                                    value: true,
+                                    icon: const Icon(
+                                        Icons.hourglass_bottom_rounded,
+                                        size: 15),
+                                    label: Text(
+                                      s.t('tab_receivables_aging'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                                selected: {_showAging},
+                                onSelectionChanged: (set) =>
+                                    setState(() => _showAging = set.first),
+                              ),
+                              line1Trailing: [
+                                CompactExportMenu<String>(
+                                  label: s.t('export_menu'),
+                                  tooltip: s.t('export_menu'),
+                                  primaryColor: primary,
+                                  showLabelOnCompact: false,
+                                  items: [
+                                    CompactExportEntry(
+                                      value: 'xlsx',
+                                      icon: Icons.table_view_outlined,
+                                      label: s.t('export_excel'),
+                                    ),
+                                    CompactExportEntry(
+                                      value: 'pdf',
+                                      icon: Icons.picture_as_pdf_outlined,
+                                      label: s.t('export_pdf'),
+                                    ),
+                                    CompactExportEntry(
+                                      value: 'sample',
+                                      icon: Icons.file_download_outlined,
+                                      label: s.t('download_sample_excel'),
+                                    ),
+                                    CompactExportEntry(
+                                      value: 'upload',
+                                      icon: Icons.upload_file_rounded,
+                                      label: s.t('upload_excel'),
                                     ),
                                   ],
-                                ],
-                              ),
+                                  onSelected: (choice) {
+                                    if (choice == 'xlsx' || choice == 'pdf') {
+                                      _exportCustomersAndAging(
+                                        context,
+                                        format: choice,
+                                        customers: customers,
+                                        profile: profile,
+                                        s: s,
+                                      );
+                                    } else if (choice == 'sample') {
+                                      _downloadTemplate(context, s);
+                                    } else if (choice == 'upload') {
+                                      _handleExcelUpload(context, s);
+                                    }
+                                  },
+                                ),
+                                FilledButton.icon(
+                                  style: CompactButtonStyles.filled(primary),
+                                  onPressed: () =>
+                                      _openCustomerEditor(context, s),
+                                  icon: const Icon(Icons.person_add_alt_1_rounded,
+                                      size: 15),
+                                  label: Text(
+                                    s.t('add_customer'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                              searchField: _showAging
+                                  ? null
+                                  : CompactSearchField(
+                                      controller: _searchCtrl,
+                                      hintText: s.t('search_customers'),
+                                      hasText: _query.isNotEmpty,
+                                      onChanged: (v) =>
+                                          setState(() => _query = v.trim()),
+                                      onClear: () {
+                                        _searchCtrl.clear();
+                                        setState(() => _query = '');
+                                      },
+                                    ),
+                              line2Trailing: _showAging
+                                  ? null
+                                  : Tooltip(
+                                      message:
+                                          '${s.t("upload_excel")} · ${s.t("excel_columns_hint")}',
+                                      child: IconButton(
+                                        style: CompactButtonStyles.iconBox(
+                                            fg: primary),
+                                        onPressed: () =>
+                                            _handleExcelUpload(context, s),
+                                        icon: const Icon(
+                                            Icons.upload_file_rounded,
+                                            size: 17),
+                                      ),
+                                    ),
                             ),
-                            const Divider(height: 1),
                             Expanded(
                               child: _showAging
                                   ? _buildAgingView(

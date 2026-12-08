@@ -15,6 +15,7 @@ import '../services/firestore_service.dart';
 import '../services/pdf_document_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
+import '../widgets/compact_ui.dart';
 
 class GstReportsScreen extends StatefulWidget {
   final FirestoreService service;
@@ -239,136 +240,168 @@ class _GstReportsScreenState extends State<GstReportsScreen>
         final bodyContent = Column(
           children: [
             Container(
-              color: Colors.white,
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                border: Border(
+                  bottom: BorderSide(color: Color(0x14000000), width: 1),
+                ),
+              ),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: [
-                              _periodChip('month', s.t('period_this_month'),
-                                  primary),
-                              const SizedBox(width: 6),
-                              _periodChip('last_month',
-                                  s.t('period_last_month'), primary),
-                              const SizedBox(width: 6),
-                              _periodChip('quarter', s.t('period_this_quarter'),
-                                  primary),
-                              const SizedBox(width: 6),
-                              _periodChip(
-                                  'all', s.t('period_all_time'), primary),
-                            ],
+                  SizedBox(
+                    height: 36,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: CompactDropdownBox<String>(
+                              value: _period,
+                              accentColor: primary,
+                              items: [
+                                DropdownMenuItem(
+                                  value: 'month',
+                                  child: Text(s.t('period_this_month'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'last_month',
+                                  child: Text(s.t('period_last_month'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'quarter',
+                                  child: Text(s.t('period_this_quarter'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'all',
+                                  child: Text(s.t('period_all_time'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis),
+                                ),
+                              ],
+                              onChanged: (v) {
+                                if (v != null) setState(() => _period = v);
+                              },
+                            ),
                           ),
                         ),
-                      ),
-                      IconButton.outlined(
-                        tooltip: s.t('download_ca_workbook'),
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () async {
-                          final bytes = ExcelExportService
-                              .buildCaMonthlyAuditWorkbookXlsx(
-                            profile: widget.profile,
-                            periodLabel: periodLabel,
-                            pnl: pnl,
-                            balanceSheet: balanceSheet,
-                            gstr1: gstr1,
-                            purchaseItc: itc,
-                            gstr3b: gstr3b,
-                          );
-                          if (!context.mounted) return;
-                          await FileExportBridge.saveOrShareExport(
-                            context,
-                            bytes: bytes,
-                            filename: 'orderdesk_ca_audit_workbook.xlsx',
-                            mimeType: FileExportBridge.xlsxMime,
-                            title: s.t('download_ca_workbook'),
-                            s: s,
-                          );
-                        },
-                        icon: Icon(Icons.table_view_rounded,
-                            size: 17, color: primary),
-                      ),
-                      IconButton.outlined(
-                        tooltip: s.t('download_csv'),
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () async {
-                          final csv = AccountingService.buildGstr1Csv(gstr1);
-                          if (!context.mounted) return;
-                          await FileExportBridge.saveOrShareTextFile(
-                            context,
-                            content: csv,
-                            filename: 'orderdesk_gstr1.csv',
-                            mimeType: FileExportBridge.csvMime,
-                            title: 'GSTR-1 CSV',
-                            s: s,
-                          );
-                        },
-                        icon: const Icon(Icons.table_chart_outlined, size: 17),
-                      ),
-                      IconButton.outlined(
-                        tooltip: s.t('export_gstr1_json'),
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () async {
-                          final jsonStr = AccountingService.buildGstr1Json(
-                            summary: gstr1,
-                            profile: widget.profile,
-                          );
-                          if (!context.mounted) return;
-                          await FileExportBridge.saveOrShareTextFile(
-                            context,
-                            content: jsonStr,
-                            filename: 'orderdesk_gstr1.json',
-                            mimeType: FileExportBridge.jsonMime,
-                            title: s.t('export_gstr1_json'),
-                            s: s,
-                          );
-                        },
-                        icon: const Icon(Icons.data_object_rounded, size: 17),
-                      ),
-                      const SizedBox(width: 4),
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: primary,
-                          visualDensity: VisualDensity.compact,
+                        const SizedBox(width: 6),
+                        CompactExportMenu<String>(
+                          label: s.t('export_menu'),
+                          tooltip: s.t('export_menu'),
+                          primaryColor: primary,
+                          items: [
+                            CompactExportEntry(
+                              value: 'ca_xlsx',
+                              icon: Icons.table_view_rounded,
+                              label: s.t('download_ca_workbook'),
+                            ),
+                            CompactExportEntry(
+                              value: 'pdf',
+                              icon: Icons.picture_as_pdf_outlined,
+                              label: s.t('export_pdf'),
+                            ),
+                            CompactExportEntry(
+                              value: 'csv',
+                              icon: Icons.table_chart_outlined,
+                              label: s.t('download_csv'),
+                            ),
+                            CompactExportEntry(
+                              value: 'json',
+                              icon: Icons.data_object_rounded,
+                              label: s.t('export_gstr1_json'),
+                            ),
+                          ],
+                          onSelected: (choice) async {
+                            if (_busy) return;
+                            if (choice == 'ca_xlsx') {
+                              final bytes = ExcelExportService
+                                  .buildCaMonthlyAuditWorkbookXlsx(
+                                profile: widget.profile,
+                                periodLabel: periodLabel,
+                                pnl: pnl,
+                                balanceSheet: balanceSheet,
+                                gstr1: gstr1,
+                                purchaseItc: itc,
+                                gstr3b: gstr3b,
+                              );
+                              if (!context.mounted) return;
+                              await FileExportBridge.saveOrShareExport(
+                                context,
+                                bytes: bytes,
+                                filename: 'orderdesk_ca_audit_workbook.xlsx',
+                                mimeType: FileExportBridge.xlsxMime,
+                                title: s.t('download_ca_workbook'),
+                                s: s,
+                              );
+                            } else if (choice == 'csv') {
+                              final csv =
+                                  AccountingService.buildGstr1Csv(gstr1);
+                              if (!context.mounted) return;
+                              await FileExportBridge.saveOrShareTextFile(
+                                context,
+                                content: csv,
+                                filename: 'orderdesk_gstr1.csv',
+                                mimeType: FileExportBridge.csvMime,
+                                title: 'GSTR-1 CSV',
+                                s: s,
+                              );
+                            } else if (choice == 'json') {
+                              final jsonStr = AccountingService.buildGstr1Json(
+                                summary: gstr1,
+                                profile: widget.profile,
+                              );
+                              if (!context.mounted) return;
+                              await FileExportBridge.saveOrShareTextFile(
+                                context,
+                                content: jsonStr,
+                                filename: 'orderdesk_gstr1.json',
+                                mimeType: FileExportBridge.jsonMime,
+                                title: s.t('export_gstr1_json'),
+                                s: s,
+                              );
+                            } else if (choice == 'pdf') {
+                              await _exportPdf(
+                                pnl: pnl,
+                                gstr1: gstr1,
+                                gstr3b: gstr3b,
+                                balanceSheet: balanceSheet,
+                                periodLabel: periodLabel,
+                                downloadDirect: true,
+                              );
+                            }
+                          },
                         ),
-                        onPressed: _busy
-                            ? null
-                            : () => _exportPdf(
-                                  pnl: pnl,
-                                  gstr1: gstr1,
-                                  gstr3b: gstr3b,
-                                  balanceSheet: balanceSheet,
-                                  periodLabel: periodLabel,
-                                  downloadDirect: true,
-                                ),
-                        icon: const Icon(Icons.picture_as_pdf_outlined,
-                            size: 15),
-                        label: const Text('PDF',
-                            style: TextStyle(fontSize: 11.5)),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 6),
-                  TabBar(
-                    controller: _tabCtrl,
-                    isScrollable: true,
-                    tabAlignment: TabAlignment.start,
-                    labelColor: primary,
-                    unselectedLabelColor: Colors.grey.shade700,
-                    indicatorColor: primary,
-                    labelStyle: const TextStyle(
-                        fontSize: 12, fontWeight: FontWeight.w800),
-                    tabs: [
-                      Tab(text: s.t('pnl_tab')),
-                      Tab(text: s.t('gstr1_tab')),
-                      Tab(text: s.t('gstr3b_tab')),
-                      Tab(text: s.t('balance_sheet_tab')),
-                    ],
+                  const SizedBox(height: 4),
+                  SizedBox(
+                    height: 40,
+                    child: TabBar(
+                      controller: _tabCtrl,
+                      isScrollable: true,
+                      tabAlignment: TabAlignment.start,
+                      labelColor: primary,
+                      unselectedLabelColor: Colors.grey.shade700,
+                      indicatorColor: primary,
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 12),
+                      labelStyle: const TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.w800),
+                      tabs: [
+                        Tab(text: s.t('pnl_tab')),
+                        Tab(text: s.t('gstr1_tab')),
+                        Tab(text: s.t('gstr3b_tab')),
+                        Tab(text: s.t('balance_sheet_tab')),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -985,17 +1018,4 @@ class _GstReportsScreenState extends State<GstReportsScreen>
     );
   }
 
-  Widget _periodChip(String key, String label, Color primary) {
-    final selected = _period == key;
-    return ChoiceChip(
-      label: Text(label,
-          style: TextStyle(
-              fontSize: 11, color: selected ? Colors.white : Colors.black87)),
-      selected: selected,
-      selectedColor: primary,
-      backgroundColor: Colors.grey.shade200,
-      visualDensity: VisualDensity.compact,
-      onSelected: (_) => setState(() => _period = key),
-    );
-  }
 }

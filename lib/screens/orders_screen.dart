@@ -17,6 +17,7 @@ import '../services/pincode_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
 import '../services/whatsapp_service.dart';
+import '../widgets/compact_ui.dart';
 import '../widgets/message_history_view.dart';
 import 'bin_screen.dart';
 
@@ -1680,178 +1681,118 @@ class _OrdersScreenState extends State<OrdersScreen> {
       backgroundColor: const Color(0xFFF4F7F6),
       body: Column(
         children: [
-          Container(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-            color: Colors.white,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          CompactHeaderBar(
+            line1Left: Row(
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _searchCtrl,
-                        onChanged: (v) =>
-                            setState(() => _searchQuery = v.trim()),
-                        decoration: InputDecoration(
-                          labelText: s.t('search_orders_label'),
-                          hintText: s.t('search_orders_hint'),
-                          prefixIcon: const Icon(Icons.search, size: 18),
-                          suffixIcon: _searchQuery.isNotEmpty
-                              ? IconButton(
-                                  icon: const Icon(Icons.clear, size: 16),
-                                  onPressed: () {
-                                    _searchCtrl.clear();
-                                    setState(() => _searchQuery = '');
-                                  },
-                                )
-                              : null,
-                          isDense: true,
-                          border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10)),
-                        ),
-                      ),
+                Flexible(
+                  child: Text(
+                    '${filteredOrders.length} / ${widget.orders.length} ${s.t("nav_orders")}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13.5,
+                      color: Color(0xFF0F172A),
+                      fontFeatures: [FontFeature.tabularFigures()],
                     ),
-                    if (widget.onOpenBulkPending != null &&
-                        pendingCount > 0) ...[
-                      const SizedBox(width: 6),
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        onPressed: widget.onOpenBulkPending,
-                        icon: const Icon(Icons.campaign_rounded, size: 16),
-                        label: Text(
-                          '${s.t("bulk_remind_due")} ($pendingCount)',
-                          style: const TextStyle(fontSize: 11),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(width: 6),
-                    PopupMenuButton<String>(
-                      tooltip: s.t('export_excel'),
-                      icon: const Icon(Icons.download_rounded, size: 20),
-                      onSelected: (choice) async {
-                        if (filteredOrders.isEmpty) {
-                          UiHelpers.showFeedback(
-                              context, s.t('no_orders_found'));
-                          return;
-                        }
-                        if (choice == 'xlsx') {
-                          final bytes =
-                              ExcelExportService.buildOrdersRegisterXlsx(
-                            filteredOrders,
-                          );
-                          await FileExportBridge.saveOrShareExport(
-                            context,
-                            bytes: bytes,
-                            filename:
-                                'orders_register_${DateTime.now().millisecondsSinceEpoch}.xlsx',
-                            mimeType: FileExportBridge.xlsxMime,
-                            title: '${s.t("nav_orders")} · ${s.t("export_excel")}',
-                            s: s,
-                          );
-                        } else if (choice == 'pdf') {
-                          final bytes =
-                              await PdfDocumentService.buildSalesRegisterPdf(
-                            orders: filteredOrders,
-                            profile: widget.profile,
-                          );
-                          if (!context.mounted) return;
-                          await FileExportBridge.presentPdfActions(
-                            context,
-                            bytes: bytes,
-                            filename:
-                                'sales_register_${DateTime.now().millisecondsSinceEpoch}.pdf',
-                            title: '${s.t("nav_orders")} · ${s.t("export_pdf")}',
-                            s: s,
-                          );
-                        }
-                      },
-                      itemBuilder: (_) => [
-                        PopupMenuItem(
-                          value: 'xlsx',
-                          child: Row(
-                            children: [
-                              const Icon(Icons.table_chart_outlined, size: 18),
-                              const SizedBox(width: 8),
-                              Text(s.t('export_excel')),
-                            ],
-                          ),
-                        ),
-                        PopupMenuItem(
-                          value: 'pdf',
-                          child: Row(
-                            children: [
-                              const Icon(Icons.picture_as_pdf_outlined,
-                                  size: 18),
-                              const SizedBox(width: 8),
-                              Text(s.t('export_pdf')),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(width: 4),
-                    IconButton.outlined(
-                      tooltip: s.t('bin_title'),
-                      onPressed: () {
-                        if (widget.onOpenBin != null) {
-                          widget.onOpenBin!();
-                        } else {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) =>
-                                  BinScreen(service: widget.service),
-                            ),
-                          );
-                        }
-                      },
-                      icon: const Icon(Icons.delete_outline_rounded, size: 19),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _paymentFilterChip('', s.t('all_payments'), primary),
-                      const SizedBox(width: 6),
-                      for (final ps in OrderModel.paymentStatuses)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: _paymentFilterChip(
-                              ps, 'Pay: $ps', _paymentStatusColor(ps)),
-                        ),
-                      _paymentFilterChip(
-                        'Promotion',
-                        s.t('filter_promotion'),
-                        Colors.purple.shade700,
-                      ),
-                    ],
                   ),
                 ),
-                const SizedBox(height: 6),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _filterChip('', s.t('all')),
-                      const SizedBox(width: 6),
-                      for (final st in OrderModel.statuses)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: _filterChip(st, st),
-                        ),
-                    ],
+                if (widget.onOpenBulkPending != null && pendingCount > 0) ...[
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    style: CompactButtonStyles.outlined(fg: primary),
+                    onPressed: widget.onOpenBulkPending,
+                    icon: const Icon(Icons.campaign_rounded, size: 15),
+                    label: CompactButtonStyles.singleLineLabel(
+                      '${s.t("pending_pay")} ($pendingCount)',
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
+            line1Trailing: [
+              CompactExportMenu<String>(
+                primaryColor: primary,
+                label: s.t('export_menu'),
+                tooltip: s.t('export_menu'),
+                items: [
+                  CompactExportEntry(
+                    value: 'xlsx',
+                    icon: Icons.table_chart_outlined,
+                    label: s.t('export_excel'),
+                  ),
+                  CompactExportEntry(
+                    value: 'pdf',
+                    icon: Icons.picture_as_pdf_outlined,
+                    label: s.t('export_pdf'),
+                  ),
+                ],
+                onSelected: (choice) async {
+                  if (filteredOrders.isEmpty) {
+                    UiHelpers.showFeedback(context, s.t('no_orders_found'));
+                    return;
+                  }
+                  if (choice == 'xlsx') {
+                    final bytes = ExcelExportService.buildOrdersRegisterXlsx(
+                      filteredOrders,
+                    );
+                    await FileExportBridge.saveOrShareExport(
+                      context,
+                      bytes: bytes,
+                      filename:
+                          'orders_register_${DateTime.now().millisecondsSinceEpoch}.xlsx',
+                      mimeType: FileExportBridge.xlsxMime,
+                      title: '${s.t("nav_orders")} · ${s.t("export_excel")}',
+                      s: s,
+                    );
+                  } else if (choice == 'pdf') {
+                    final bytes =
+                        await PdfDocumentService.buildSalesRegisterPdf(
+                      orders: filteredOrders,
+                      profile: widget.profile,
+                    );
+                    if (!context.mounted) return;
+                    await FileExportBridge.presentPdfActions(
+                      context,
+                      bytes: bytes,
+                      filename:
+                          'sales_register_${DateTime.now().millisecondsSinceEpoch}.pdf',
+                      title: '${s.t("nav_orders")} · ${s.t("export_pdf")}',
+                      s: s,
+                    );
+                  }
+                },
+              ),
+              IconButton.outlined(
+                style: CompactButtonStyles.iconBox(),
+                tooltip: s.t('bin_title'),
+                onPressed: () {
+                  if (widget.onOpenBin != null) {
+                    widget.onOpenBin!();
+                  } else {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => BinScreen(service: widget.service),
+                      ),
+                    );
+                  }
+                },
+                icon: const Icon(Icons.delete_outline_rounded, size: 18),
+              ),
+            ],
+            searchField: CompactSearchField(
+              controller: _searchCtrl,
+              hintText: s.t('search_orders_hint'),
+              hasText: _searchQuery.isNotEmpty,
+              onChanged: (v) => setState(() => _searchQuery = v.trim()),
+              onClear: () {
+                _searchCtrl.clear();
+                setState(() => _searchQuery = '');
+              },
+            ),
+            line2Trailing: _buildCompactFilterTrigger(s, primary),
           ),
-          const Divider(height: 1),
           Expanded(
             child: filteredOrders.isEmpty
                 ? Center(
@@ -2414,35 +2355,138 @@ class _OrdersScreenState extends State<OrdersScreen> {
     );
   }
 
-  Widget _filterChip(String status, String label) {
-    final selected = _filterStatus == status;
-    return ChoiceChip(
-      label: Text(label,
-          style: TextStyle(
-              fontSize: 11, color: selected ? Colors.white : Colors.black87)),
-      selected: selected,
-      selectedColor: Color(widget.profile.primaryColorHex),
-      backgroundColor: Colors.grey.shade200,
-      onSelected: (bool val) {
-        setState(() => _filterStatus = val ? status : '');
-      },
-      visualDensity: VisualDensity.compact,
-    );
-  }
+  Widget _buildCompactFilterTrigger(AppStrings s, Color primary) {
+    final activeParts = <String>[
+      if (_filterStatus.isNotEmpty) _filterStatus,
+      if (_filterPayment.isNotEmpty) _filterPayment,
+    ];
+    final hasActive = activeParts.isNotEmpty;
+    final label = hasActive ? activeParts.join(' · ') : s.t('filter_label');
 
-  Widget _paymentFilterChip(String payStatus, String label, Color color) {
-    final selected = _filterPayment == payStatus;
-    return ChoiceChip(
-      label: Text(label,
-          style: TextStyle(
-              fontSize: 11, color: selected ? Colors.white : Colors.black87)),
-      selected: selected,
-      selectedColor: color,
-      backgroundColor: Colors.grey.shade100,
-      onSelected: (bool val) {
-        setState(() => _filterPayment = val ? payStatus : '');
+    return PopupMenuButton<String>(
+      tooltip: s.t('filter_label'),
+      onSelected: (val) {
+        setState(() {
+          if (val == 'reset') {
+            _filterStatus = '';
+            _filterPayment = '';
+          } else if (val.startsWith('pay:')) {
+            final next = val.substring(4);
+            _filterPayment = _filterPayment == next ? '' : next;
+          } else if (val.startsWith('st:')) {
+            final next = val.substring(3);
+            _filterStatus = _filterStatus == next ? '' : next;
+          }
+        });
       },
-      visualDensity: VisualDensity.compact,
+      itemBuilder: (_) => [
+        if (hasActive)
+          PopupMenuItem(
+            value: 'reset',
+            height: 36,
+            child: Row(
+              children: [
+                const Icon(Icons.filter_alt_off_outlined,
+                    size: 16, color: Colors.red),
+                const SizedBox(width: 8),
+                Text(s.t('reset_filters'),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w700, color: Colors.red)),
+              ],
+            ),
+          ),
+        PopupMenuItem(
+          enabled: false,
+          height: 28,
+          child: Text(s.t('payment_status'),
+              style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.grey.shade600)),
+        ),
+        for (final ps in [...OrderModel.paymentStatuses, 'Promotion'])
+          PopupMenuItem(
+            value: 'pay:$ps',
+            height: 36,
+            child: Row(
+              children: [
+                Icon(
+                  _filterPayment == ps
+                      ? Icons.check_box_rounded
+                      : Icons.check_box_outline_blank_rounded,
+                  size: 16,
+                  color: _filterPayment == ps ? primary : Colors.grey.shade500,
+                ),
+                const SizedBox(width: 8),
+                Text(ps == 'Promotion' ? s.t('filter_promotion') : ps,
+                    style: const TextStyle(fontSize: 12.5)),
+              ],
+            ),
+          ),
+        const PopupMenuDivider(),
+        PopupMenuItem(
+          enabled: false,
+          height: 28,
+          child: Text(s.t('order_status_label'),
+              style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.grey.shade600)),
+        ),
+        for (final st in OrderModel.statuses)
+          PopupMenuItem(
+            value: 'st:$st',
+            height: 36,
+            child: Row(
+              children: [
+                Icon(
+                  _filterStatus == st
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_off_rounded,
+                  size: 16,
+                  color: _filterStatus == st ? primary : Colors.grey.shade500,
+                ),
+                const SizedBox(width: 8),
+                Text(st, style: const TextStyle(fontSize: 12.5)),
+              ],
+            ),
+          ),
+      ],
+      child: Container(
+        height: CompactButtonStyles.controlHeight,
+        constraints: const BoxConstraints(maxWidth: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: hasActive ? primary.withValues(alpha: 0.1) : Colors.white,
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(color: hasActive ? primary : Colors.black26),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              hasActive ? Icons.filter_alt_rounded : Icons.filter_list_rounded,
+              size: 15,
+              color: hasActive ? primary : Colors.grey.shade700,
+            ),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: hasActive ? primary : const Color(0xFF0F172A),
+                ),
+              ),
+            ),
+            Icon(Icons.arrow_drop_down_rounded,
+                size: 16, color: hasActive ? primary : Colors.grey.shade700),
+          ],
+        ),
+      ),
     );
   }
 }
