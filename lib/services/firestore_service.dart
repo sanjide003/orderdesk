@@ -14,6 +14,7 @@ import '../models/product_model.dart';
 import '../models/purchase_models.dart';
 import '../models/staff_models.dart';
 import '../models/template_model.dart';
+import '../models/voucher_models.dart';
 import 'excel_import_service.dart';
 import 'inventory_service.dart';
 import 'lakfa_seed_data.dart';
@@ -1948,6 +1949,9 @@ class FirestoreService {
       'staff_advances',
       'payroll_runs',
       'staff_roles',
+      'sale_documents',
+      'purchase_orders',
+      'payment_vouchers',
     ];
 
     final exportMap = <String, dynamic>{
@@ -2295,6 +2299,9 @@ class FirestoreService {
     'staff_advances',
     'payroll_runs',
     'staff_roles',
+    'sale_documents',
+    'purchase_orders',
+    'payment_vouchers',
   };
 
   static const Set<String> _timestampFields = {
@@ -2305,6 +2312,10 @@ class FirestoreService {
     'dispatchedAt',
     'billDate',
     'date',
+    'docDate',
+    'dueDate',
+    'poDate',
+    'expectedDate',
     'validUntil',
     'productionDate',
     'expiryDate',
@@ -2417,6 +2428,824 @@ class FirestoreService {
           'Restored $totalRestored documents across ${preview.parsedCollections.length} collections (${overwriteExisting ? "overwrite" : "smart merge"})',
     );
     return totalRestored;
+  }
+
+  // -------------------- Phase 11: Document Series Numbering --------------------
+
+  Future<String> allocateNextDocumentNumber(
+    String typeKey,
+    BusinessProfile profile, {
+    DateTime? date,
+  }) async {
+    final when = date ?? DateTime.now();
+    final fallbackSeries = profile.seriesFor(typeKey);
+    try {
+      final ref = _db.collection('settings').doc('business_profile');
+      return await _db.runTransaction<String>((tx) async {
+        final snap = await tx.get(ref);
+        final data = snap.data() ?? const <String, dynamic>{};
+        final rawSeriesMap = data['documentSeries'];
+        DocumentSeriesConfig cfg = fallbackSeries;
+        if (rawSeriesMap is Map && rawSeriesMap[typeKey] is Map) {
+          cfg = DocumentSeriesConfig.fromMap(
+            Map<String, dynamic>.from(rawSeriesMap[typeKey] as Map),
+            defaultPrefix: fallbackSeries.prefix,
+          );
+        }
+        final allocatedNo = cfg.format(cfg.nextNumber, when);
+        final nextCfg = cfg.copyWith(nextNumber: cfg.nextNumber + 1).toMap();
+        if (snap.exists) {
+          tx.set(
+            ref,
+            {
+              'documentSeries': {typeKey: nextCfg},
+            },
+            SetOptions(merge: true),
+          );
+        } else {
+          final initMap = profile.effectiveDocumentSeries.map(
+            (k, v) => MapEntry(k, k == typeKey ? nextCfg : v.toMap()),
+          );
+          tx.set(
+            ref,
+            {
+              ...profile.toMap(),
+              'documentSeries': initMap,
+            },
+            SetOptions(merge: true),
+          );
+        }
+        return allocatedNo;
+      });
+    } catch (_) {
+      return fallbackSeries.preview(when);
+    }
+  }
+
+  // -------------------- Phase 11: Proforma, Sale Order & Delivery Challan --------------------
+
+  Stream<List<SaleDocumentModel>> watchSaleDocuments({String? docType}) {
+    return _db
+        .collection('sale_documents')
+        .orderBy('docDate', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs
+            .map((d) => SaleDocumentModel.fromMap(d.id, d.data()))
+            .where((doc) =>
+                !doc.isDeleted &&
+                (docType == null || doc.docType == docType))
+            .toList());
+  }
+
+  Future<String> saveSaleDocumentWithStock({
+    required SaleDocumentModel doc,
+    required bool autoDeductEnabled,
+    BusinessProfile? profile,
+  }) async {
+    final docRef = doc.id.isEmpty
+        ? _db.collection('sale_documents').doc()
+        : _db.collection('sale_documents').doc(doc.id);
+
+    String resolvedNo = doc.docNumber.trim();
+    if (resolvedNo.isEmpty) {
+      if (profile != null) {
+        resolvedNo = await allocateNextDocumentNumber(
+          doc.docType,
+          profile,
+          date: doc.docDate,
+        );
+      } else {
+        resolvedNo =
+            '${doc.defaultPrefix}-${docRef.id.substring(0, 6).toUpperCase()}';
+      }
+    }
+
+    final saved = doc.copyWith(id: docRef.id, docNumber: resolvedNo);
+    await docRef.set(saved.toMap(), SetOptions(merge: true));
+
+    if (saved.phone.trim().isNotEmpty) {
+      await upsertCustomerFromDetails(
+        name: saved.customerName,
+        phone: saved.phone,
+        address: saved.address,
+        pincode: saved.pincode,
+        district: saved.district,
+        state: saved.placeOfSupply,
+        source: saved.docType,
+      );
+    }
+
+    if (saved.isDeliveryChallan) {
+      await syncDeliveryChallanStock(
+        challanId: docRef.id,
+        autoDeductEnabled: autoDeductEnabled,
+      );
+    }
+
+    await logAudit(
+      action: doc.id.isEmpty ? 'CREATE_SALE_DOC' : 'UPDATE_SALE_DOC',
+      entityType: saved.docType,
+      entityId: docRef.id,
+      summary:
+          '${saved.displayDocNumber} · ${saved.customerName} · ₹${saved.totalAmount.toStringAsFixed(0)}',
+    );
+    return docRef.id;
+  }
+
+  Future<void> syncDeliveryChallanStock({
+    required String challanId,
+    required bool autoDeductEnabled,
+  }) async {
+    final ref = _db.collection('sale_documents').doc(challanId);
+    final snap = await ref.get();
+    if (!snap.exists) return;
+    final doc = SaleDocumentModel.fromMap(snap.id, snap.data()!);
+    if (!doc.isDeliveryChallan) return;
+
+    final shouldHaveDeducted = autoDeductEnabled &&
+        !doc.isDeleted &&
+        doc.status != 'Cancelled';
+
+    final prevByKey = <String, OrderItem>{};
+    if (doc.stockDeducted) {
+      for (final it in doc.stockDeductedItems) {
+        if (it.productId.isEmpty) continue;
+        final k = '${it.productId}__${it.packLabel.trim().toLowerCase()}';
+        final existing = prevByKey[k];
+        prevByKey[k] = existing == null
+            ? it
+            : existing.copyWith(quantity: existing.quantity + it.quantity);
+      }
+    }
+
+    final targetByKey = <String, OrderItem>{};
+    if (shouldHaveDeducted) {
+      for (final it in doc.items) {
+        if (it.productId.isEmpty) continue;
+        final k = '${it.productId}__${it.packLabel.trim().toLowerCase()}';
+        final existing = targetByKey[k];
+        targetByKey[k] = existing == null
+            ? it
+            : existing.copyWith(quantity: existing.quantity + it.quantity);
+      }
+    }
+
+    final allKeys = {...prevByKey.keys, ...targetByKey.keys};
+    if (allKeys.isEmpty && doc.stockDeducted == shouldHaveDeducted) {
+      return;
+    }
+
+    final prodCache = <String, ProductModel>{};
+    Future<ProductModel?> loadProd(String pid) async {
+      if (prodCache.containsKey(pid)) return prodCache[pid];
+      final pSnap = await _db.collection('products').doc(pid).get();
+      if (!pSnap.exists) return null;
+      final p = ProductModel.fromMap(pSnap.id, pSnap.data()!);
+      prodCache[pid] = p;
+      return p;
+    }
+
+    final writeBatch = _db.batch();
+    final updatedProducts = <String, ProductModel>{};
+
+    for (final k in allKeys) {
+      final prev = prevByKey[k];
+      final next = targetByKey[k];
+      final deltaOut = (next?.quantity ?? 0) - (prev?.quantity ?? 0);
+      if (deltaOut == 0) continue;
+
+      final meta = next ?? prev!;
+      final prod =
+          updatedProducts[meta.productId] ?? await loadProd(meta.productId);
+      if (prod == null) continue;
+
+      double unitCogs = 0;
+      final nextPacks = prod.packs.map((pk) {
+        if (pk.label.trim().toLowerCase() ==
+            meta.packLabel.trim().toLowerCase()) {
+          unitCogs = pk.unitCogs;
+          final nextStock =
+              ((pk.finishedStock - deltaOut) * 100).roundToDouble() / 100.0;
+          return pk.copyWith(finishedStock: nextStock);
+        }
+        return pk;
+      }).toList();
+
+      final updatedProd = prod.copyWith(packs: nextPacks);
+      updatedProducts[prod.id] = updatedProd;
+
+      final mvRef = _db.collection('stock_movements').doc();
+      final absQty = deltaOut.abs().toDouble();
+      writeBatch.set(
+        mvRef,
+        StockMovementModel(
+          id: mvRef.id,
+          itemType: 'finished',
+          itemId: prod.id,
+          itemName: prod.name,
+          packLabel: meta.packLabel,
+          direction: deltaOut > 0 ? 'OUT' : 'IN',
+          qty: absQty,
+          unit: 'packs',
+          unitCost: unitCogs,
+          totalValue: ((absQty * unitCogs) * 100).roundToDouble() / 100.0,
+          sourceType: 'delivery_challan',
+          sourceId: doc.id,
+          date: DateTime.now(),
+          notes:
+              'Delivery Challan ${doc.displayDocNumber} (${doc.customerName})',
+        ).toMap(),
+      );
+    }
+
+    for (final entry in updatedProducts.entries) {
+      writeBatch.set(
+        _db.collection('products').doc(entry.key),
+        {'packs': entry.value.packs.map((e) => e.toMap()).toList()},
+        SetOptions(merge: true),
+      );
+    }
+
+    writeBatch.set(
+      ref,
+      {
+        'stockDeducted': shouldHaveDeducted && targetByKey.isNotEmpty,
+        'stockDeductedItems':
+            shouldHaveDeducted ? doc.items.map((e) => e.toMap()).toList() : [],
+      },
+      SetOptions(merge: true),
+    );
+
+    await writeBatch.commit();
+  }
+
+  Future<void> softDeleteSaleDocument(
+    SaleDocumentModel doc, {
+    required bool autoDeductEnabled,
+  }) async {
+    await _db.collection('sale_documents').doc(doc.id).set(
+      {'isDeleted': true, 'deletedAt': Timestamp.fromDate(DateTime.now())},
+      SetOptions(merge: true),
+    );
+    if (doc.isDeliveryChallan && doc.stockDeducted) {
+      await syncDeliveryChallanStock(
+        challanId: doc.id,
+        autoDeductEnabled: autoDeductEnabled,
+      );
+    }
+    await logAudit(
+      action: 'DELETE_SALE_DOC',
+      entityType: doc.docType,
+      entityId: doc.id,
+      summary: 'Deleted ${doc.displayDocNumber}',
+    );
+  }
+
+  Future<String> convertQuotationToSaleDocument({
+    required QuotationModel quotation,
+    required String targetDocType,
+    required BusinessProfile profile,
+    required bool autoDeductStock,
+  }) async {
+    final now = DateTime.now();
+    final targetNo =
+        await allocateNextDocumentNumber(targetDocType, profile, date: now);
+    final newDoc = SaleDocumentModel(
+      id: '',
+      docNumber: targetNo,
+      docType: targetDocType,
+      customerName: quotation.customerName,
+      phone: quotation.phone,
+      address: quotation.address,
+      pincode: quotation.pincode,
+      district: quotation.district,
+      customerGstin: quotation.customerGstin,
+      placeOfSupply: quotation.placeOfSupply,
+      isInterState: quotation.isInterState,
+      pricingTier: quotation.pricingTier,
+      items: quotation.items,
+      subtotal: quotation.subtotal,
+      taxableSubtotal: quotation.taxableSubtotal,
+      totalTax: quotation.totalTax,
+      discountPercent: quotation.discountPercent,
+      discountAmount: quotation.discountAmount,
+      deliveryCharge: quotation.deliveryCharge,
+      totalAmount: quotation.totalAmount,
+      docDate: now,
+      dueDate: quotation.validUntil,
+      status: targetDocType == SaleDocumentModel.typeDeliveryChallan
+          ? 'Dispatched'
+          : 'Open',
+      sourceDocId: quotation.id,
+      sourceDocType: 'quotation',
+      sourceDocNumber: quotation.displayQuoteNumber,
+      notes: quotation.notes,
+      createdAt: now,
+    );
+
+    final newId = await saveSaleDocumentWithStock(
+      doc: newDoc,
+      autoDeductEnabled: autoDeductStock,
+      profile: profile,
+    );
+
+    await _db.collection('quotations').doc(quotation.id).set(
+      {'status': 'Converted', 'convertedOrderId': newId},
+      SetOptions(merge: true),
+    );
+    await logAudit(
+      action: 'CONVERT_QUOTE_TO_DOC',
+      entityType: targetDocType,
+      entityId: newId,
+      summary: 'Converted ${quotation.displayQuoteNumber} -> $targetNo',
+    );
+    return newId;
+  }
+
+  Future<String> convertSaleDocumentToSaleDocument({
+    required SaleDocumentModel source,
+    required String targetDocType,
+    required BusinessProfile profile,
+    required bool autoDeductStock,
+  }) async {
+    final now = DateTime.now();
+    final targetNo =
+        await allocateNextDocumentNumber(targetDocType, profile, date: now);
+    final newDoc = SaleDocumentModel(
+      id: '',
+      docNumber: targetNo,
+      docType: targetDocType,
+      customerId: source.customerId,
+      customerName: source.customerName,
+      phone: source.phone,
+      address: source.address,
+      pincode: source.pincode,
+      district: source.district,
+      customerGstin: source.customerGstin,
+      placeOfSupply: source.placeOfSupply,
+      isInterState: source.isInterState,
+      pricingTier: source.pricingTier,
+      items: source.items,
+      subtotal: source.subtotal,
+      taxableSubtotal: source.taxableSubtotal,
+      totalTax: source.totalTax,
+      discountPercent: source.discountPercent,
+      discountAmount: source.discountAmount,
+      deliveryCharge: source.deliveryCharge,
+      totalAmount: source.totalAmount,
+      docDate: now,
+      dueDate: source.dueDate,
+      status: targetDocType == SaleDocumentModel.typeDeliveryChallan
+          ? 'Dispatched'
+          : 'Open',
+      sourceDocId: source.id,
+      sourceDocType: source.docType,
+      sourceDocNumber: source.displayDocNumber,
+      notes: source.notes,
+      createdAt: now,
+    );
+
+    final newId = await saveSaleDocumentWithStock(
+      doc: newDoc,
+      autoDeductEnabled: autoDeductStock,
+      profile: profile,
+    );
+
+    await _db.collection('sale_documents').doc(source.id).set(
+      {
+        'status': 'Converted',
+        'convertedToDocId': newId,
+        'convertedToDocNumber': targetNo,
+        'convertedToType': targetDocType,
+      },
+      SetOptions(merge: true),
+    );
+    await logAudit(
+      action: 'CONVERT_SALE_DOC',
+      entityType: targetDocType,
+      entityId: newId,
+      summary: 'Converted ${source.displayDocNumber} -> $targetNo',
+    );
+    return newId;
+  }
+
+  Future<String> convertSaleDocumentToOrder({
+    required SaleDocumentModel source,
+    required BusinessProfile profile,
+    required bool autoDeductStock,
+    String targetStatus = 'Confirmed',
+  }) async {
+    final now = DateTime.now();
+    final invNo = await allocateNextDocumentNumber(
+      VoucherTypeKey.saleInvoice,
+      profile,
+      date: now,
+    );
+    final orderRef = _db.collection('orders').doc();
+    final alreadyDeductedFromChallan =
+        source.isDeliveryChallan && source.stockDeducted;
+
+    final order = OrderModel(
+      id: orderRef.id,
+      customerName: source.customerName,
+      phone: source.phone,
+      address: source.address,
+      pincode: source.pincode,
+      district: source.district,
+      customerGstin: source.customerGstin,
+      placeOfSupply: source.placeOfSupply,
+      isInterState: source.isInterState,
+      invoiceNumber: invNo,
+      items: source.items,
+      subtotal: source.subtotal,
+      taxableSubtotal: source.taxableSubtotal,
+      totalTax: source.totalTax,
+      discountPercent: source.discountPercent,
+      discountAmount: source.discountAmount,
+      deliveryCharge: source.deliveryCharge,
+      totalAmount: source.totalAmount,
+      status: targetStatus,
+      paymentStatus: 'Pending',
+      pricingTier: source.pricingTier,
+      sourceDocId: source.id,
+      sourceDocType: source.docType,
+      sourceChallanId: source.isDeliveryChallan ? source.id : '',
+      stockDeducted: alreadyDeductedFromChallan,
+      stockDeductedItems:
+          alreadyDeductedFromChallan ? source.stockDeductedItems : const [],
+      notes: source.notes,
+      createdAt: now,
+    );
+
+    final batch = _db.batch();
+    batch.set(orderRef, order.toMap());
+    batch.set(
+      _db.collection('sale_documents').doc(source.id),
+      {
+        'status': 'Converted',
+        'convertedToDocId': orderRef.id,
+        'convertedToDocNumber': invNo,
+        'convertedToType': VoucherTypeKey.saleInvoice,
+      },
+      SetOptions(merge: true),
+    );
+    await batch.commit();
+
+    if (autoDeductStock &&
+        !alreadyDeductedFromChallan &&
+        OrderModel.isStockTriggerStatus(targetStatus)) {
+      await syncOrderFinishedStock(
+        orderId: orderRef.id,
+        autoDeductEnabled: true,
+      );
+    }
+
+    await logAudit(
+      action: 'CONVERT_DOC_TO_INVOICE',
+      entityType: 'order',
+      entityId: orderRef.id,
+      summary: 'Converted ${source.displayDocNumber} -> Invoice $invNo',
+    );
+    return orderRef.id;
+  }
+
+  // -------------------- Phase 11: Purchase Orders --------------------
+
+  Stream<List<PurchaseOrderModel>> watchPurchaseOrders() {
+    return _db
+        .collection('purchase_orders')
+        .orderBy('poDate', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs
+            .map((d) => PurchaseOrderModel.fromMap(d.id, d.data()))
+            .where((po) => !po.isDeleted)
+            .toList());
+  }
+
+  Future<String> savePurchaseOrder(
+    PurchaseOrderModel po, {
+    BusinessProfile? profile,
+  }) async {
+    final docRef = po.id.isEmpty
+        ? _db.collection('purchase_orders').doc()
+        : _db.collection('purchase_orders').doc(po.id);
+    String resolvedNo = po.poNumber.trim();
+    if (resolvedNo.isEmpty) {
+      if (profile != null) {
+        resolvedNo = await allocateNextDocumentNumber(
+          VoucherTypeKey.purchaseOrder,
+          profile,
+          date: po.poDate,
+        );
+      } else {
+        resolvedNo = 'PO-${docRef.id.substring(0, 6).toUpperCase()}';
+      }
+    }
+    final saved = po.copyWith(id: docRef.id, poNumber: resolvedNo);
+    await docRef.set(saved.toMap(), SetOptions(merge: true));
+    await logAudit(
+      action: po.id.isEmpty ? 'CREATE_PO' : 'UPDATE_PO',
+      entityType: 'purchase_order',
+      entityId: docRef.id,
+      summary:
+          '${saved.displayPoNumber} · ${saved.supplierName} · ₹${saved.grandTotal.toStringAsFixed(0)}',
+    );
+    return docRef.id;
+  }
+
+  Future<void> softDeletePurchaseOrder(String id) async {
+    await _db.collection('purchase_orders').doc(id).set(
+      {'isDeleted': true, 'deletedAt': Timestamp.fromDate(DateTime.now())},
+      SetOptions(merge: true),
+    );
+    await logAudit(
+      action: 'DELETE_PO',
+      entityType: 'purchase_order',
+      entityId: id,
+      summary: 'Deleted Purchase Order $id',
+    );
+  }
+
+  Future<String> convertPurchaseOrderToPurchaseBill({
+    required PurchaseOrderModel po,
+    required BusinessProfile profile,
+    String? overrideBillNumber,
+    String paymentStatus = 'Unpaid',
+    double paidAmount = 0,
+    String accountId = 'acc_bank',
+    String paymentMode = 'Bank Transfer',
+  }) async {
+    await ensureDefaultCashAccountsSeeded();
+    final now = DateTime.now();
+    final billNo = (overrideBillNumber != null &&
+            overrideBillNumber.trim().isNotEmpty)
+        ? overrideBillNumber.trim()
+        : await allocateNextDocumentNumber(
+            VoucherTypeKey.purchaseBill,
+            profile,
+            date: now,
+          );
+
+    final billRef = _db.collection('purchases').doc();
+    final purchase = PurchaseModel.calculateAndBuild(
+      id: billRef.id,
+      supplierId: po.supplierId,
+      supplierName: po.supplierName,
+      supplierGstin: po.supplierGstin,
+      billNumber: billNo,
+      billDate: now,
+      placeOfSupply: po.placeOfSupply,
+      isInterState: po.isInterState,
+      gstMode: po.gstMode,
+      billGstPercent: po.billGstPercent,
+      billGstInclusive: po.billGstInclusive,
+      items: po.items,
+      otherCharges: po.otherCharges,
+      paymentStatus: paymentStatus,
+      requestedPaidAmount: paidAmount,
+      accountId: accountId,
+      paymentMode: paymentMode,
+      sourcePoId: po.id,
+      sourcePoNumber: po.displayPoNumber,
+      notes: po.notes,
+      createdAt: now,
+    );
+
+    final batch = _db.batch();
+    batch.set(billRef, purchase.toMap());
+    batch.set(
+      _db.collection('purchase_orders').doc(po.id),
+      {
+        'status': 'Converted',
+        'convertedPurchaseId': billRef.id,
+        'convertedBillNumber': billNo,
+      },
+      SetOptions(merge: true),
+    );
+    await batch.commit();
+
+    if (profile.autoUpdateRawStockFromPurchases) {
+      await syncPurchaseRawMaterialStock(
+        savedPurchase: purchase,
+        enabled: true,
+      );
+    }
+
+    await logAudit(
+      action: 'CONVERT_PO_TO_BILL',
+      entityType: 'purchase',
+      entityId: billRef.id,
+      summary: 'Converted ${po.displayPoNumber} -> Bill $billNo',
+    );
+    return billRef.id;
+  }
+
+  // -------------------- Phase 11: Payment-In & Payment-Out Vouchers --------------------
+
+  Stream<List<PaymentVoucherModel>> watchPaymentVouchers({String? voucherType}) {
+    return _db
+        .collection('payment_vouchers')
+        .orderBy('date', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs
+            .map((d) => PaymentVoucherModel.fromMap(d.id, d.data()))
+            .where((v) =>
+                !v.isDeleted &&
+                (voucherType == null || v.voucherType == voucherType))
+            .toList());
+  }
+
+  Future<String> savePaymentVoucherAndAllocate({
+    required PaymentVoucherModel voucher,
+    required BusinessProfile profile,
+  }) async {
+    await ensureDefaultCashAccountsSeeded();
+    final docRef = voucher.id.isEmpty
+        ? _db.collection('payment_vouchers').doc()
+        : _db.collection('payment_vouchers').doc(voucher.id);
+    String resolvedNo = voucher.voucherNumber.trim();
+    if (resolvedNo.isEmpty) {
+      resolvedNo = await allocateNextDocumentNumber(
+        voucher.isPaymentIn
+            ? VoucherTypeKey.paymentIn
+            : VoucherTypeKey.paymentOut,
+        profile,
+        date: voucher.date,
+      );
+    }
+
+    final allocSum = voucher.allocations.fold<double>(
+      0,
+      (s, a) => ((s + a.allocatedAmount) * 100).roundToDouble() / 100.0,
+    );
+    final advanceAmt = ((voucher.totalAmount - allocSum) * 100).roundToDouble() / 100.0;
+    final saved = voucher.copyWith(
+      id: docRef.id,
+      voucherNumber: resolvedNo,
+      allocatedAmount: allocSum,
+      advanceAmount: advanceAmt > 0 ? advanceAmt : 0.0,
+    );
+
+    final batch = _db.batch();
+    batch.set(docRef, saved.toMap(), SetOptions(merge: true));
+
+    if (voucher.id.isEmpty && saved.allocations.isNotEmpty) {
+      if (saved.isPaymentIn) {
+        for (final alloc in saved.allocations) {
+          if (alloc.billId.isEmpty || alloc.allocatedAmount <= 0) continue;
+          final oRef = _db.collection('orders').doc(alloc.billId);
+          final oSnap = await oRef.get();
+          if (!oSnap.exists) continue;
+          final order = OrderModel.fromMap(oSnap.id, oSnap.data()!);
+          final nextPaid = ((order.effectivePaidAmount + alloc.allocatedAmount) * 100)
+                  .roundToDouble() /
+              100.0;
+          final clampedPaid = nextPaid.clamp(0.0, order.totalAmount);
+          final nextVoucherAlloc =
+              ((order.voucherAllocatedAmount + alloc.allocatedAmount) * 100)
+                      .roundToDouble() /
+                  100.0;
+          final nextPayStatus = (order.totalAmount - clampedPaid) <= 0.01
+              ? 'Paid'
+              : (clampedPaid > 0 ? 'Partial' : 'Pending');
+          batch.set(
+            oRef,
+            {
+              'paidAmount': clampedPaid,
+              'voucherAllocatedAmount': nextVoucherAlloc.clamp(0.0, order.totalAmount),
+              'paymentStatus': nextPayStatus,
+              'paymentMode': saved.paymentMode,
+              'paidAt': Timestamp.fromDate(saved.date),
+            },
+            SetOptions(merge: true),
+          );
+        }
+      } else {
+        for (final alloc in saved.allocations) {
+          if (alloc.billId.isEmpty || alloc.allocatedAmount <= 0) continue;
+          final pRef = _db.collection('purchases').doc(alloc.billId);
+          final pSnap = await pRef.get();
+          if (!pSnap.exists) continue;
+          final bill = PurchaseModel.fromMap(pSnap.id, pSnap.data()!);
+          final nextPaid =
+              ((bill.paidAmount + alloc.allocatedAmount) * 100).roundToDouble() /
+                  100.0;
+          final clampedPaid = nextPaid.clamp(0.0, bill.grandTotal);
+          final nextStatus = (bill.grandTotal - clampedPaid) <= 0.01
+              ? 'Paid'
+              : (clampedPaid > 0 ? 'Partial' : 'Unpaid');
+          final nextPayments = [
+            ...bill.payments,
+            PurchasePayment(
+              id: 'pv_${docRef.id}_${alloc.billId}',
+              amount: alloc.allocatedAmount,
+              date: saved.date,
+              accountId: saved.accountId,
+              paymentMode: saved.paymentMode,
+              notes: 'Voucher $resolvedNo',
+              voucherId: docRef.id,
+            ),
+          ];
+          batch.set(
+            pRef,
+            {
+              'paidAmount': clampedPaid,
+              'paymentStatus': nextStatus,
+              'accountId': saved.accountId,
+              'paymentMode': saved.paymentMode,
+              'payments': nextPayments.map((e) => e.toMap()).toList(),
+            },
+            SetOptions(merge: true),
+          );
+        }
+      }
+    }
+
+    await batch.commit();
+    await logAudit(
+      action: saved.isPaymentIn ? 'PAYMENT_IN' : 'PAYMENT_OUT',
+      entityType: saved.voucherType,
+      entityId: docRef.id,
+      summary:
+          '$resolvedNo · ${saved.partyName} · ₹${saved.totalAmount.toStringAsFixed(0)} (${saved.allocations.length} bill(s))',
+    );
+    return docRef.id;
+  }
+
+  Future<void> softDeletePaymentVoucher(PaymentVoucherModel voucher) async {
+    final batch = _db.batch();
+    batch.set(
+      _db.collection('payment_vouchers').doc(voucher.id),
+      {'isDeleted': true, 'deletedAt': Timestamp.fromDate(DateTime.now())},
+      SetOptions(merge: true),
+    );
+
+    if (voucher.isPaymentIn) {
+      for (final alloc in voucher.allocations) {
+        if (alloc.billId.isEmpty || alloc.allocatedAmount <= 0) continue;
+        final oRef = _db.collection('orders').doc(alloc.billId);
+        final oSnap = await oRef.get();
+        if (!oSnap.exists) continue;
+        final order = OrderModel.fromMap(oSnap.id, oSnap.data()!);
+        final nextPaid = ((order.effectivePaidAmount - alloc.allocatedAmount) * 100)
+                .roundToDouble() /
+            100.0;
+        final clampedPaid = nextPaid < 0 ? 0.0 : nextPaid;
+        final nextVoucherAlloc =
+            ((order.voucherAllocatedAmount - alloc.allocatedAmount) * 100)
+                    .roundToDouble() /
+                100.0;
+        final nextStatus = (order.totalAmount - clampedPaid) <= 0.01 && clampedPaid > 0
+            ? 'Paid'
+            : (clampedPaid > 0 ? 'Partial' : 'Pending');
+        batch.set(
+          oRef,
+          {
+            'paidAmount': clampedPaid,
+            'voucherAllocatedAmount': nextVoucherAlloc < 0 ? 0.0 : nextVoucherAlloc,
+            'paymentStatus': nextStatus,
+          },
+          SetOptions(merge: true),
+        );
+      }
+    } else {
+      for (final alloc in voucher.allocations) {
+        if (alloc.billId.isEmpty || alloc.allocatedAmount <= 0) continue;
+        final pRef = _db.collection('purchases').doc(alloc.billId);
+        final pSnap = await pRef.get();
+        if (!pSnap.exists) continue;
+        final bill = PurchaseModel.fromMap(pSnap.id, pSnap.data()!);
+        final remainingPayments = bill.payments
+            .where((p) => p.voucherId != voucher.id)
+            .toList();
+        final nextPaid = remainingPayments.isNotEmpty
+            ? remainingPayments.fold<double>(0, (s, p) => s + p.amount)
+            : ((bill.paidAmount - alloc.allocatedAmount) < 0
+                ? 0.0
+                : bill.paidAmount - alloc.allocatedAmount);
+        final roundedPaid = (nextPaid * 100).roundToDouble() / 100.0;
+        final nextStatus = (bill.grandTotal - roundedPaid) <= 0.01 && roundedPaid > 0
+            ? 'Paid'
+            : (roundedPaid > 0 ? 'Partial' : 'Unpaid');
+        batch.set(
+          pRef,
+          {
+            'paidAmount': roundedPaid,
+            'paymentStatus': nextStatus,
+            'payments': remainingPayments.map((e) => e.toMap()).toList(),
+          },
+          SetOptions(merge: true),
+        );
+      }
+    }
+
+    await batch.commit();
+    await logAudit(
+      action: voucher.isPaymentIn ? 'DELETE_PAYMENT_IN' : 'DELETE_PAYMENT_OUT',
+      entityType: voucher.voucherType,
+      entityId: voucher.id,
+      summary: 'Reversed & deleted ${voucher.displayVoucherNumber}',
+    );
   }
 }
 

@@ -123,6 +123,12 @@ class OrderModel {
   final String quotationId;
   final double rtoLossCharge;
   final bool codRemitted;
+  final bool isPosOrder;
+  final String sourceDocId;
+  final String sourceDocType;
+  final String sourceChallanId;
+  final Map<String, double> paymentBreakdown;
+  final double voucherAllocatedAmount;
   final bool isDeleted;
   final DateTime createdAt;
   final DateTime? dispatchedAt;
@@ -193,6 +199,12 @@ class OrderModel {
     this.quotationId = '',
     this.rtoLossCharge = 0,
     this.codRemitted = false,
+    this.isPosOrder = false,
+    this.sourceDocId = '',
+    this.sourceDocType = '',
+    this.sourceChallanId = '',
+    this.paymentBreakdown = const {},
+    this.voucherAllocatedAmount = 0,
     this.isDeleted = false,
     required this.createdAt,
     this.dispatchedAt,
@@ -274,6 +286,12 @@ class OrderModel {
     String? quotationId,
     double? rtoLossCharge,
     bool? codRemitted,
+    bool? isPosOrder,
+    String? sourceDocId,
+    String? sourceDocType,
+    String? sourceChallanId,
+    Map<String, double>? paymentBreakdown,
+    double? voucherAllocatedAmount,
     bool? isDeleted,
     DateTime? createdAt,
     DateTime? dispatchedAt,
@@ -313,6 +331,13 @@ class OrderModel {
       quotationId: quotationId ?? this.quotationId,
       rtoLossCharge: rtoLossCharge ?? this.rtoLossCharge,
       codRemitted: codRemitted ?? this.codRemitted,
+      isPosOrder: isPosOrder ?? this.isPosOrder,
+      sourceDocId: sourceDocId ?? this.sourceDocId,
+      sourceDocType: sourceDocType ?? this.sourceDocType,
+      sourceChallanId: sourceChallanId ?? this.sourceChallanId,
+      paymentBreakdown: paymentBreakdown ?? this.paymentBreakdown,
+      voucherAllocatedAmount:
+          voucherAllocatedAmount ?? this.voucherAllocatedAmount,
       isDeleted: isDeleted ?? this.isDeleted,
       createdAt: createdAt ?? this.createdAt,
       dispatchedAt: dispatchedAt ?? this.dispatchedAt,
@@ -439,6 +464,13 @@ class OrderModel {
       quotationId: (map['quotationId'] ?? '') as String,
       rtoLossCharge: ((map['rtoLossCharge'] ?? 0) as num).toDouble(),
       codRemitted: (map['codRemitted'] ?? false) as bool,
+      isPosOrder: (map['isPosOrder'] ?? false) as bool,
+      sourceDocId: (map['sourceDocId'] ?? '') as String,
+      sourceDocType: (map['sourceDocType'] ?? '') as String,
+      sourceChallanId: (map['sourceChallanId'] ?? '') as String,
+      paymentBreakdown: _parseBreakdown(map['paymentBreakdown']),
+      voucherAllocatedAmount:
+          ((map['voucherAllocatedAmount'] ?? 0) as num).toDouble(),
       isDeleted: (map['isDeleted'] ?? false) as bool,
       createdAt: parseDate(map['createdAt']),
       dispatchedAt:
@@ -446,6 +478,18 @@ class OrderModel {
       deletedAt:
           map['deletedAt'] != null ? parseDate(map['deletedAt']) : null,
     );
+  }
+
+  static Map<String, double> _parseBreakdown(dynamic raw) {
+    if (raw is! Map) return const {};
+    final out = <String, double>{};
+    for (final entry in raw.entries) {
+      final val = entry.value;
+      if (val is num && val > 0) {
+        out['${entry.key}'] = val.toDouble();
+      }
+    }
+    return out;
   }
 
   Map<String, dynamic> toMap() => {
@@ -482,6 +526,12 @@ class OrderModel {
         'quotationId': quotationId,
         'rtoLossCharge': rtoLossCharge,
         'codRemitted': codRemitted,
+        'isPosOrder': isPosOrder,
+        'sourceDocId': sourceDocId,
+        'sourceDocType': sourceDocType,
+        'sourceChallanId': sourceChallanId,
+        'paymentBreakdown': paymentBreakdown,
+        'voucherAllocatedAmount': voucherAllocatedAmount,
         'isDeleted': isDeleted,
         'createdAt': Timestamp.fromDate(createdAt),
         'dispatchedAt':

@@ -10,6 +10,7 @@ import '../models/order_model.dart';
 import '../models/product_model.dart';
 import '../models/purchase_models.dart';
 import '../models/staff_models.dart';
+import '../models/voucher_models.dart';
 import 'accounting_service.dart';
 
 class ExcelExportService {
@@ -1338,4 +1339,227 @@ class ExcelExportService {
     }
     return _encode(book);
   }
+
+  // 13. Sale Documents (Proforma / Sale Order / Delivery Challan) (.xlsx)
+  static Uint8List buildSaleDocumentsXlsx({
+    required String docType,
+    required List<SaleDocumentModel> docs,
+  }) {
+    final sheetName = switch (docType) {
+      SaleDocumentModel.typeProforma => 'Proforma_Invoices',
+      SaleDocumentModel.typeSaleOrder => 'Sale_Orders',
+      SaleDocumentModel.typeDeliveryChallan => 'Delivery_Challans',
+      _ => 'Sale_Documents',
+    };
+    final book = _createBook(sheetName);
+    final s = book[sheetName];
+    _writeHeader(s, [
+      'Date',
+      'Doc No',
+      'Customer',
+      'Phone',
+      'GSTIN',
+      'Due / Dispatch Date',
+      'Status',
+      'Taxable',
+      'GST',
+      'Grand Total',
+      'Converted To',
+      'Vehicle / Transporter',
+    ]);
+    double totalVal = 0;
+    for (final d in docs) {
+      totalVal += d.totalAmount;
+      s.appendRow([
+        _t(_df.format(d.docDate)),
+        _t(d.displayDocNumber),
+        _t(d.customerName),
+        _t(d.phone),
+        _t(d.customerGstin),
+        _t(_df.format(d.dueDate)),
+        _t(d.status),
+        _d(d.taxableSubtotal),
+        _d(d.totalTax),
+        _d(d.totalAmount),
+        _t(d.convertedToDocNumber),
+        _t([d.vehicleNumber, d.transporterName]
+            .where((e) => e.trim().isNotEmpty)
+            .join(' · ')),
+      ]);
+    }
+    s.appendRow([
+      _t('TOTAL'),
+      _i(docs.length),
+      _t(''),
+      _t(''),
+      _t(''),
+      _t(''),
+      _t(''),
+      _t(''),
+      _t(''),
+      _d(totalVal),
+      _t(''),
+      _t(''),
+    ]);
+    _styleRowBold(s, docs.length + 1, 12);
+    return _encode(book);
+  }
+
+  // 14. Purchase Orders (.xlsx)
+  static Uint8List buildPurchaseOrdersXlsx(List<PurchaseOrderModel> pos) {
+    final book = _createBook('Purchase_Orders');
+    final s = book['Purchase_Orders'];
+    _writeHeader(s, [
+      'PO Date',
+      'PO No',
+      'Supplier',
+      'Supplier GSTIN',
+      'Expected Date',
+      'Status',
+      'Taxable',
+      'GST',
+      'Other Charges',
+      'Grand Total',
+      'Converted Bill No',
+    ]);
+    double totalVal = 0;
+    for (final p in pos) {
+      totalVal += p.grandTotal;
+      s.appendRow([
+        _t(_df.format(p.poDate)),
+        _t(p.displayPoNumber),
+        _t(p.supplierName),
+        _t(p.supplierGstin),
+        _t(_df.format(p.expectedDate)),
+        _t(p.status),
+        _d(p.subtotalTaxable),
+        _d(p.totalTax),
+        _d(p.otherCharges),
+        _d(p.grandTotal),
+        _t(p.convertedBillNumber),
+      ]);
+    }
+    s.appendRow([
+      _t('TOTAL'),
+      _i(pos.length),
+      _t(''),
+      _t(''),
+      _t(''),
+      _t(''),
+      _t(''),
+      _t(''),
+      _t(''),
+      _d(totalVal),
+      _t(''),
+    ]);
+    _styleRowBold(s, pos.length + 1, 11);
+    return _encode(book);
+  }
+
+  // 15. Payment-In / Payment-Out Vouchers (.xlsx)
+  static Uint8List buildPaymentVouchersXlsx({
+    required String voucherType,
+    required List<PaymentVoucherModel> vouchers,
+  }) {
+    final isIn = voucherType == PaymentVoucherModel.typeIn;
+    final sheetName = isIn ? 'Payment_In_Receipts' : 'Payment_Out_Vouchers';
+    final book = _createBook(sheetName);
+    final s = book[sheetName];
+    _writeHeader(s, [
+      'Date',
+      'Voucher No',
+      'Party',
+      'Phone',
+      'Mode',
+      'Reference / UTR',
+      'Total Amount',
+      'Allocated to Bills',
+      'Unallocated Advance',
+      'Bills Settled',
+    ]);
+    double totalAmt = 0;
+    double totalAlloc = 0;
+    double totalAdv = 0;
+    for (final v in vouchers) {
+      totalAmt += v.totalAmount;
+      totalAlloc += v.allocatedAmount;
+      totalAdv += v.advanceAmount;
+      s.appendRow([
+        _t(_df.format(v.date)),
+        _t(v.displayVoucherNumber),
+        _t(v.partyName),
+        _t(v.partyPhone),
+        _t(v.paymentMode),
+        _t(v.referenceNo),
+        _d(v.totalAmount),
+        _d(v.allocatedAmount),
+        _d(v.advanceAmount),
+        _t(v.allocations.map((a) => '${a.billNumber}: ${a.allocatedAmount}').join('; ')),
+      ]);
+    }
+    s.appendRow([
+      _t('TOTAL'),
+      _i(vouchers.length),
+      _t(''),
+      _t(''),
+      _t(''),
+      _t(''),
+      _d(totalAmt),
+      _d(totalAlloc),
+      _d(totalAdv),
+      _t(''),
+    ]);
+    _styleRowBold(s, vouchers.length + 1, 10);
+    return _encode(book);
+  }
+
+  // 16. Party Statement / Ledger (.xlsx)
+  static Uint8List buildPartyLedgerXlsx({
+    required String partyName,
+    required String partyType,
+    required List<PartyStatementRow> rows,
+  }) {
+    final book = _createBook('${partyType}_Ledger');
+    final s = book['${partyType}_Ledger'];
+    _writeHeader(s, [
+      'Date',
+      'Party',
+      'Type',
+      'Ref No',
+      'Particulars',
+      'Debit',
+      'Credit',
+      'Running Balance',
+    ]);
+    double sumDr = 0;
+    double sumCr = 0;
+    for (final r in rows) {
+      sumDr += r.debit;
+      sumCr += r.credit;
+      s.appendRow([
+        _t(_df.format(r.date)),
+        _t(partyName),
+        _t(r.debit > 0 ? 'Debit' : (r.credit > 0 ? 'Credit' : 'Opening')),
+        _t(r.refNo),
+        _t(r.description),
+        _d(r.debit),
+        _d(r.credit),
+        _d(r.runningBalance),
+      ]);
+    }
+    final closing = rows.isNotEmpty ? rows.last.runningBalance : 0.0;
+    s.appendRow([
+      _t('CLOSING'),
+      _t(partyName),
+      _t(''),
+      _t(''),
+      _t('${rows.length} entries'),
+      _d(sumDr),
+      _d(sumCr),
+      _d(closing),
+    ]);
+    _styleRowBold(s, rows.length + 1, 8);
+    return _encode(book);
+  }
 }
+

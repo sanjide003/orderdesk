@@ -5,6 +5,7 @@ import '../models/business_profile.dart';
 import '../models/order_model.dart';
 import '../models/purchase_models.dart';
 import '../models/staff_models.dart';
+import '../models/voucher_models.dart';
 import '../services/accounting_service.dart';
 import '../services/app_strings.dart';
 import '../services/excel_export_service.dart';
@@ -422,31 +423,37 @@ class _CashBankScreenState extends State<CashBankScreen> {
                       stream: widget.service.watchPayrollRuns(),
                       builder: (context, runSnap) {
                         final payrollRuns = runSnap.data ?? [];
-                        final linkPurchases =
-                            widget.profile.autoLinkPurchaseToCashBank;
-                        final summaries =
-                            AccountingService.buildAccountSummaries(
-                          accounts: accounts,
-                          orders: widget.orders,
-                          entries: entries,
-                          purchases: purchases,
-                          linkPurchasePayments: linkPurchases,
-                          staffAdvances: staffAdvances,
-                          payrollRuns: payrollRuns,
-                        );
-                        final totalBalance = summaries.fold<double>(
-                            0, (sum, a) => sum + a.currentBalance);
-                        final passbook =
-                            AccountingService.buildPassbookMovements(
-                          account: activeAcc,
-                          allAccounts: accounts,
-                          orders: widget.orders,
-                          entries: entries,
-                          purchases: purchases,
-                          linkPurchasePayments: linkPurchases,
-                          staffAdvances: staffAdvances,
-                          payrollRuns: payrollRuns,
-                        );
+                        return StreamBuilder<List<PaymentVoucherModel>>(
+                          stream: widget.service.watchPaymentVouchers(),
+                          builder: (context, pvSnap) {
+                            final paymentVouchers = pvSnap.data ?? [];
+                            final linkPurchases =
+                                widget.profile.autoLinkPurchaseToCashBank;
+                            final summaries =
+                                AccountingService.buildAccountSummaries(
+                              accounts: accounts,
+                              orders: widget.orders,
+                              entries: entries,
+                              purchases: purchases,
+                              linkPurchasePayments: linkPurchases,
+                              staffAdvances: staffAdvances,
+                              payrollRuns: payrollRuns,
+                              paymentVouchers: paymentVouchers,
+                            );
+                            final totalBalance = summaries.fold<double>(
+                                0, (sum, a) => sum + a.currentBalance);
+                            final passbook =
+                                AccountingService.buildPassbookMovements(
+                              account: activeAcc,
+                              allAccounts: accounts,
+                              orders: widget.orders,
+                              entries: entries,
+                              purchases: purchases,
+                              linkPurchasePayments: linkPurchases,
+                              staffAdvances: staffAdvances,
+                              payrollRuns: payrollRuns,
+                              paymentVouchers: paymentVouchers,
+                            );
 
             final bodyContent = Center(
               child: ConstrainedBox(
@@ -780,15 +787,17 @@ class _CashBankScreenState extends State<CashBankScreen> {
               ),
               body: bodyContent,
             );
-                      },
-                    );
-                  },
-                );
-              },
-            );
-          },
-        );
-      },
-    );
+                        },
+                      );
+                    },
+                  );
+                },
+              );
+            },
+          );
+        },
+      );
+    },
+  );
   }
 }

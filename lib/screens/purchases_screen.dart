@@ -5,6 +5,7 @@ import '../models/business_profile.dart';
 import '../models/manufacturing_models.dart';
 import '../models/order_model.dart';
 import '../models/purchase_models.dart';
+import '../models/voucher_models.dart';
 import '../services/accounting_service.dart';
 import '../services/app_strings.dart';
 import '../services/excel_export_service.dart';
@@ -1124,11 +1125,23 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                                   }
                                   setModal(() => saving = true);
                                   try {
-                                    final savedId =
-                                        await widget.service.savePurchase(built);
+                                    var finalPurchase = built;
+                                    if (finalPurchase.billNumber.trim().isEmpty) {
+                                      final autoNo = await widget.service
+                                          .allocateNextDocumentNumber(
+                                        VoucherTypeKey.purchaseBill,
+                                        prof,
+                                        date: finalPurchase.billDate,
+                                      );
+                                      finalPurchase = finalPurchase.copyWith(
+                                          billNumber: autoNo);
+                                    }
+                                    final savedId = await widget.service
+                                        .savePurchase(finalPurchase);
                                     await widget.service
                                         .syncPurchaseRawMaterialStock(
-                                      savedPurchase: built.copyWith(id: savedId),
+                                      savedPurchase:
+                                          finalPurchase.copyWith(id: savedId),
                                       previousPurchase: existing,
                                       enabled:
                                           prof.autoUpdateRawStockFromPurchases,
@@ -1140,7 +1153,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                                       entityType: 'purchase',
                                       entityId: savedId,
                                       summary:
-                                          '${built.supplierName} (${built.billNumber}) · ₹${built.grandTotal.toStringAsFixed(0)}',
+                                          '${finalPurchase.supplierName} (${finalPurchase.billNumber}) · ₹${finalPurchase.grandTotal.toStringAsFixed(0)}',
                                     );
                                     if (ctx.mounted) Navigator.pop(ctx);
                                     if (mounted) {
@@ -1839,6 +1852,25 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                                 color: Colors.indigo.shade700,
                               ),
                             ),
+                          if (p.sourcePoNumber.isNotEmpty) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: Colors.teal.shade50,
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: Text(
+                                'PO: ${p.sourcePoNumber}',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.teal.shade800,
+                                ),
+                              ),
+                            ),
+                          ],
                           const Spacer(),
                           if (p.balanceDue > 0)
                             TextButton(

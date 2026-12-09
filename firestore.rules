@@ -103,6 +103,27 @@ service cloud.firestore {
       allow delete: if isOwner();
     }
 
+    match /sale_documents/{docId} {
+      allow read, create, update: if hasAnyRole(['owner', 'accountant', 'sales', 'warehouse']);
+      allow delete: if isOwner();
+    }
+
+    match /purchase_orders/{poId} {
+      allow read, create, update: if hasAnyRole(['owner', 'accountant', 'warehouse']);
+      allow delete: if isOwner();
+    }
+
+    match /payment_vouchers/{voucherId} {
+      allow read: if hasAnyRole(['owner', 'accountant', 'sales']);
+      allow create: if hasAnyRole(['owner', 'accountant']) ||
+        (hasAnyRole(['sales']) && request.resource.data.voucherType == 'payment_in');
+      allow update: if hasAnyRole(['owner', 'accountant']) ||
+        (hasAnyRole(['sales']) &&
+         resource.data.voucherType == 'payment_in' &&
+         request.resource.data.voucherType == 'payment_in');
+      allow delete: if isOwner();
+    }
+
     // Raw Materials, BOM Recipes, Manufacturing & Stock Movements
     match /raw_materials/{materialId} {
       allow read: if isActiveUser();

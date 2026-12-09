@@ -14,6 +14,7 @@ import '../models/order_model.dart';
 import '../models/product_model.dart';
 import '../models/purchase_models.dart';
 import '../models/staff_models.dart';
+import '../models/voucher_models.dart';
 import 'accounting_service.dart';
 import 'pincode_service.dart';
 
@@ -4133,4 +4134,1065 @@ class PdfDocumentService {
       ),
     );
   }
+
+  // -------------------- Phase 11 Sale/Purchase Vouchers & Thermal POS PDFs --------------------
+
+  static String _saleDocTitle(String docType) {
+    switch (docType) {
+      case SaleDocumentModel.typeProforma:
+        return 'PROFORMA INVOICE';
+      case SaleDocumentModel.typeSaleOrder:
+        return 'SALE ORDER';
+      case SaleDocumentModel.typeDeliveryChallan:
+        return 'DELIVERY CHALLAN';
+      default:
+        return 'SALE DOCUMENT';
+    }
+  }
+
+  /// A4 Proforma Invoice / Sale Order / Delivery Challan PDF.
+  static Future<Uint8List> buildSaleDocumentPdf({
+    required SaleDocumentModel doc,
+    required BusinessProfile profile,
+  }) async {
+    final fonts = await _loadFonts();
+    final malCache = <String, _RenderedTextImg>{};
+    final sellerTitle = profile.legalName.trim().isNotEmpty
+        ? profile.legalName.trim()
+        : profile.brandName;
+    final sellerAddr = _formatSellerAddress(profile);
+    final df = DateFormat('dd MMM yyyy');
+    String m(double v) => _money(v, fonts.supportsRupee);
+    final hidePrices = doc.isDeliveryChallan && doc.hidePriceOnChallan;
+
+    await _warmCache(malCache, fonts, [
+      (
+        text: sellerTitle,
+        fontSize: 15,
+        bold: true,
+        maxWidth: 280,
+        align: pw.TextAlign.left,
+      ),
+      (
+        text: doc.customerName,
+        fontSize: 10.5,
+        bold: true,
+        maxWidth: 260,
+        align: pw.TextAlign.left,
+      ),
+      (
+        text: doc.address,
+        fontSize: 8.8,
+        bold: false,
+        maxWidth: 260,
+        align: pw.TextAlign.left,
+      ),
+      for (final item in doc.items)
+        (
+          text: '${item.productName} (${item.packLabel})',
+          fontSize: 8.2,
+          bold: false,
+          maxWidth: 200,
+          align: pw.TextAlign.left,
+        ),
+    ]);
+
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(
+        base: fonts.regular,
+        bold: fonts.bold,
+        fontFallback: fonts.fallback,
+      ),
+    );
+
+    pdf.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(24),
+        build: (_) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Expanded(
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      _pdfText(
+                        sellerTitle,
+                        fonts: fonts,
+                        malCache: malCache,
+                        fontSize: 15,
+                        bold: true,
+                        maxWidth: 280,
+                      ),
+                      if (sellerAddr.isNotEmpty)
+                        pw.Padding(
+                          padding: const pw.EdgeInsets.only(top: 3),
+                          child: _pdfText(
+                            sellerAddr,
+                            fonts: fonts,
+                            malCache: malCache,
+                            fontSize: 8.8,
+                            maxWidth: 280,
+                          ),
+                        ),
+                      if (profile.gstin.trim().isNotEmpty)
+                        pw.Text(
+                          'GSTIN: ${profile.gstin.trim().toUpperCase()}',
+                          style: const pw.TextStyle(fontSize: 8.5, color: _black),
+                        ),
+                    ],
+                  ),
+                ),
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.end,
+                  children: [
+                    pw.Text(
+                      _saleDocTitle(doc.docType),
+                      style: pw.TextStyle(
+                        fontSize: 13,
+                        fontWeight: pw.FontWeight.bold,
+                        color: _black,
+                      ),
+                    ),
+                    pw.SizedBox(height: 4),
+                    pw.Text(
+                      'Doc No: ${doc.displayDocNumber}',
+                      style: pw.TextStyle(
+                        fontSize: 9.5,
+                        fontWeight: pw.FontWeight.bold,
+                        color: _black,
+                      ),
+                    ),
+                    pw.Text(
+                      'Date: ${df.format(doc.docDate)}',
+                      style: const pw.TextStyle(fontSize: 8.8, color: _black),
+                    ),
+                    pw.Text(
+                      '${doc.isDeliveryChallan ? "Dispatch / Ref" : "Due / Valid"}: ${df.format(doc.dueDate)}',
+                      style: const pw.TextStyle(fontSize: 8.8, color: _black),
+                    ),
+                    if (doc.sourceDocNumber.isNotEmpty)
+                      pw.Text(
+                        'Source: ${doc.sourceDocNumber}',
+                        style: const pw.TextStyle(fontSize: 8.2, color: _black),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+            pw.Divider(color: _black, thickness: 0.9),
+            pw.SizedBox(height: 6),
+            pw.Row(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Expanded(
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text(
+                        doc.isDeliveryChallan ? 'CONSIGNEE / DELIVER TO:' : 'BILL TO:',
+                        style: pw.TextStyle(
+                          fontSize: 8.5,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _black,
+                        ),
+                      ),
+                      pw.SizedBox(height: 2),
+                      _pdfText(
+                        doc.customerName,
+                        fonts: fonts,
+                        malCache: malCache,
+                        fontSize: 10.5,
+                        bold: true,
+                        maxWidth: 260,
+                      ),
+                      if (doc.phone.isNotEmpty)
+                        pw.Text('Ph: ${doc.phone}',
+                            style: const pw.TextStyle(fontSize: 8.8, color: _black)),
+                      if (doc.address.isNotEmpty)
+                        _pdfText(
+                          doc.address,
+                          fonts: fonts,
+                          malCache: malCache,
+                          fontSize: 8.8,
+                          maxWidth: 260,
+                        ),
+                      if (doc.customerGstin.trim().isNotEmpty)
+                        pw.Text(
+                          'GSTIN: ${doc.customerGstin.trim().toUpperCase()}',
+                          style: const pw.TextStyle(fontSize: 8.5, color: _black),
+                        ),
+                    ],
+                  ),
+                ),
+                if (doc.isDeliveryChallan &&
+                    (doc.vehicleNumber.isNotEmpty || doc.transporterName.isNotEmpty))
+                  pw.SizedBox(
+                    width: 210,
+                    child: pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.end,
+                      children: [
+                        pw.Text(
+                          'TRANSPORT DETAILS:',
+                          style: pw.TextStyle(
+                            fontSize: 8.5,
+                            fontWeight: pw.FontWeight.bold,
+                            color: _black,
+                          ),
+                        ),
+                        if (doc.transporterName.isNotEmpty)
+                          pw.Text('Transporter: ${doc.transporterName}',
+                              style: const pw.TextStyle(fontSize: 8.5, color: _black)),
+                        if (doc.vehicleNumber.isNotEmpty)
+                          pw.Text('Vehicle No: ${doc.vehicleNumber}',
+                              style: pw.TextStyle(
+                                  fontSize: 8.8,
+                                  fontWeight: pw.FontWeight.bold,
+                                  color: _black)),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+            pw.SizedBox(height: 10),
+            pw.Table(
+              border: pw.TableBorder.all(color: _black, width: 0.7),
+              columnWidths: hidePrices
+                  ? const {
+                      0: pw.FixedColumnWidth(26),
+                      1: pw.FlexColumnWidth(4),
+                      2: pw.FixedColumnWidth(64),
+                      3: pw.FixedColumnWidth(50),
+                    }
+                  : const {
+                      0: pw.FixedColumnWidth(24),
+                      1: pw.FlexColumnWidth(3),
+                      2: pw.FixedColumnWidth(46),
+                      3: pw.FixedColumnWidth(32),
+                      4: pw.FixedColumnWidth(58),
+                      5: pw.FixedColumnWidth(44),
+                      6: pw.FixedColumnWidth(64),
+                    },
+              children: [
+                pw.TableRow(
+                  children: hidePrices
+                      ? [
+                          _th('#'),
+                          _th('Item & Pack', align: pw.TextAlign.left),
+                          _th('HSN'),
+                          _th('Qty'),
+                        ]
+                      : [
+                          _th('#'),
+                          _th('Item & Pack', align: pw.TextAlign.left),
+                          _th('HSN'),
+                          _th('Qty'),
+                          _th('Rate', align: pw.TextAlign.right),
+                          _th('GST%', align: pw.TextAlign.right),
+                          _th('Amount', align: pw.TextAlign.right),
+                        ],
+                ),
+                ...doc.items.asMap().entries.map((e) {
+                  final it = e.value;
+                  return pw.TableRow(
+                    children: hidePrices
+                        ? [
+                            _td('${e.key + 1}', align: pw.TextAlign.center),
+                            pw.Padding(
+                              padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 5),
+                              child: _pdfText(
+                                '${it.productName} (${it.packLabel})',
+                                fonts: fonts,
+                                malCache: malCache,
+                                fontSize: 8.2,
+                                maxWidth: 260,
+                              ),
+                            ),
+                            _td(it.hsnCode.isEmpty ? '-' : it.hsnCode,
+                                align: pw.TextAlign.center),
+                            _td('${it.quantity}',
+                                align: pw.TextAlign.center, bold: true),
+                          ]
+                        : [
+                            _td('${e.key + 1}', align: pw.TextAlign.center),
+                            pw.Padding(
+                              padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 5),
+                              child: _pdfText(
+                                '${it.productName} (${it.packLabel})',
+                                fonts: fonts,
+                                malCache: malCache,
+                                fontSize: 8.2,
+                                maxWidth: 200,
+                              ),
+                            ),
+                            _td(it.hsnCode.isEmpty ? '-' : it.hsnCode,
+                                align: pw.TextAlign.center),
+                            _td('${it.quantity}', align: pw.TextAlign.center),
+                            _td(m(it.unitPrice), align: pw.TextAlign.right),
+                            _td('${it.gstPercent.toStringAsFixed(0)}%',
+                                align: pw.TextAlign.right),
+                            _td(m(it.lineSubtotal),
+                                align: pw.TextAlign.right, bold: true),
+                          ],
+                  );
+                }),
+              ],
+            ),
+            pw.SizedBox(height: 12),
+            if (!hidePrices)
+              pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.end,
+                children: [
+                  pw.SizedBox(
+                    width: 220,
+                    child: pw.Column(
+                      children: [
+                        _totalRow('Taxable Value', m(doc.taxableSubtotal)),
+                        _totalRow('Total GST', m(doc.totalTax)),
+                        if (doc.discountAmount > 0)
+                          _totalRow('Discount', '-${m(doc.discountAmount)}'),
+                        _totalRow(
+                          'Delivery',
+                          doc.deliveryCharge <= 0 ? 'FREE' : m(doc.deliveryCharge),
+                        ),
+                        pw.Divider(color: _black, thickness: 1),
+                        _totalRow(
+                          'Grand Total',
+                          m(doc.totalAmount),
+                          bold: true,
+                          fontSize: 11,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              )
+            else
+              pw.Text(
+                'Note: Delivery Challan issued for goods movement only (Prices hidden).',
+                style: pw.TextStyle(
+                  fontSize: 8.5,
+                  fontWeight: pw.FontWeight.bold,
+                  color: _black,
+                ),
+              ),
+            if (doc.notes.trim().isNotEmpty) ...[
+              pw.SizedBox(height: 10),
+              pw.Text('Notes: ${doc.notes.trim()}',
+                  style: const pw.TextStyle(fontSize: 8.5, color: _black)),
+            ],
+            pw.Spacer(),
+            pw.Divider(color: _black, thickness: 0.7),
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text('Receiver Signature',
+                    style: const pw.TextStyle(fontSize: 8.2, color: _black)),
+                pw.Text('For $sellerTitle',
+                    style: pw.TextStyle(
+                        fontSize: 8.5,
+                        fontWeight: pw.FontWeight.bold,
+                        color: _black)),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    return pdf.save();
+  }
+
+  /// Sale Documents Register A4 PDF.
+  static Future<Uint8List> buildSaleDocumentsRegisterPdf({
+    required String docType,
+    required List<SaleDocumentModel> docs,
+    required BusinessProfile profile,
+  }) async {
+    final fonts = await _loadFonts();
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(base: fonts.regular, bold: fonts.bold),
+    );
+    final df = DateFormat('dd MMM yy');
+    String m(double v) => _money(v, fonts.supportsRupee);
+    final tot = docs.fold<double>(0, (s, d) => s + d.totalAmount);
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(22),
+        build: (_) => [
+          _reportHeader(
+            profile: profile,
+            reportTitle: '${_saleDocTitle(docType)} REGISTER',
+            rightMeta: '${docs.length} documents',
+          ),
+          pw.Table(
+            border: pw.TableBorder.all(color: _black, width: 0.6),
+            children: [
+              pw.TableRow(children: [
+                _th('Date', align: pw.TextAlign.left),
+                _th('Doc No', align: pw.TextAlign.left),
+                _th('Customer', align: pw.TextAlign.left),
+                _th('Items', align: pw.TextAlign.center),
+                _th('Status', align: pw.TextAlign.center),
+                _th('Amount', align: pw.TextAlign.right),
+              ]),
+              ...docs.map((d) => pw.TableRow(children: [
+                    _td(df.format(d.docDate)),
+                    _td(d.displayDocNumber, bold: true),
+                    _td(d.customerName),
+                    _td('${d.items.length}', align: pw.TextAlign.center),
+                    _td(d.status, align: pw.TextAlign.center),
+                    _td(m(d.totalAmount), align: pw.TextAlign.right, bold: true),
+                  ])),
+              pw.TableRow(children: [
+                _td('TOTAL', bold: true),
+                _td('${docs.length}', bold: true),
+                _td(''),
+                _td(''),
+                _td(''),
+                _td(m(tot), align: pw.TextAlign.right, bold: true),
+              ]),
+            ],
+          ),
+        ],
+      ),
+    );
+    return pdf.save();
+  }
+
+  /// A4 Purchase Order PDF.
+  static Future<Uint8List> buildPurchaseOrderPdf({
+    required PurchaseOrderModel po,
+    required BusinessProfile profile,
+  }) async {
+    final fonts = await _loadFonts();
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(base: fonts.regular, bold: fonts.bold),
+    );
+    final df = DateFormat('dd MMM yyyy');
+    String m(double v) => _money(v, fonts.supportsRupee);
+
+    pdf.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(24),
+        build: (_) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            _reportHeader(
+              profile: profile,
+              reportTitle: 'PURCHASE ORDER',
+              rightMeta: 'PO No: ${po.displayPoNumber} · ${df.format(po.poDate)}',
+            ),
+            _kvLine('Vendor / Supplier:', po.supplierName),
+            if (po.supplierGstin.isNotEmpty)
+              _kvLine('Supplier GSTIN:', po.supplierGstin),
+            _kvLine('Expected Delivery:', df.format(po.expectedDate)),
+            _kvLine('Status:', po.status),
+            pw.SizedBox(height: 8),
+            pw.Table(
+              border: pw.TableBorder.all(color: _black, width: 0.7),
+              children: [
+                pw.TableRow(children: [
+                  _th('Item', align: pw.TextAlign.left),
+                  _th('HSN', align: pw.TextAlign.center),
+                  _th('Qty', align: pw.TextAlign.right),
+                  _th('Rate', align: pw.TextAlign.right),
+                  _th('Taxable', align: pw.TextAlign.right),
+                  _th('GST', align: pw.TextAlign.right),
+                  _th('Total', align: pw.TextAlign.right),
+                ]),
+                ...po.items.map((it) => pw.TableRow(children: [
+                      _td(it.itemName),
+                      _td(it.hsnCode, align: pw.TextAlign.center),
+                      _td('${it.qty} ${it.unit}', align: pw.TextAlign.right),
+                      _td(m(it.rate), align: pw.TextAlign.right),
+                      _td(m(it.taxableAmount), align: pw.TextAlign.right),
+                      _td(m(it.taxAmount), align: pw.TextAlign.right),
+                      _td(m(it.lineTotal), align: pw.TextAlign.right, bold: true),
+                    ])),
+              ],
+            ),
+            pw.SizedBox(height: 12),
+            pw.Align(
+              alignment: pw.Alignment.centerRight,
+              child: pw.SizedBox(
+                width: 230,
+                child: pw.Column(
+                  children: [
+                    _totalRow('Subtotal Taxable', m(po.subtotalTaxable)),
+                    if (po.isInterState)
+                      _totalRow('IGST', m(po.igstTotal))
+                    else ...[
+                      _totalRow('CGST', m(po.cgstTotal)),
+                      _totalRow('SGST', m(po.sgstTotal)),
+                    ],
+                    if (po.otherCharges > 0)
+                      _totalRow('Freight / Charges', m(po.otherCharges)),
+                    pw.Divider(color: _black, thickness: 1),
+                    _totalRow('PO Grand Total', m(po.grandTotal),
+                        bold: true, fontSize: 11),
+                  ],
+                ),
+              ),
+            ),
+            if (po.notes.trim().isNotEmpty) ...[
+              pw.SizedBox(height: 10),
+              pw.Text('Terms / Notes: ${po.notes.trim()}',
+                  style: const pw.TextStyle(fontSize: 8.5, color: _black)),
+            ],
+            pw.Spacer(),
+            pw.Divider(color: _black, thickness: 0.7),
+            pw.Text('Authorized Signatory',
+                textAlign: pw.TextAlign.right,
+                style: pw.TextStyle(
+                    fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: _black)),
+          ],
+        ),
+      ),
+    );
+    return pdf.save();
+  }
+
+  /// Purchase Orders Register A4 PDF.
+  static Future<Uint8List> buildPurchaseOrdersRegisterPdf({
+    required List<PurchaseOrderModel> pos,
+    required BusinessProfile profile,
+  }) async {
+    final fonts = await _loadFonts();
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(base: fonts.regular, bold: fonts.bold),
+    );
+    final df = DateFormat('dd MMM yy');
+    String m(double v) => _money(v, fonts.supportsRupee);
+    final tot = pos.fold<double>(0, (s, p) => s + p.grandTotal);
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(22),
+        build: (_) => [
+          _reportHeader(
+            profile: profile,
+            reportTitle: 'PURCHASE ORDER REGISTER',
+            rightMeta: '${pos.length} POs',
+          ),
+          pw.Table(
+            border: pw.TableBorder.all(color: _black, width: 0.6),
+            children: [
+              pw.TableRow(children: [
+                _th('Date', align: pw.TextAlign.left),
+                _th('PO No', align: pw.TextAlign.left),
+                _th('Supplier', align: pw.TextAlign.left),
+                _th('Expected', align: pw.TextAlign.left),
+                _th('Status', align: pw.TextAlign.center),
+                _th('Grand Total', align: pw.TextAlign.right),
+              ]),
+              ...pos.map((p) => pw.TableRow(children: [
+                    _td(df.format(p.poDate)),
+                    _td(p.displayPoNumber, bold: true),
+                    _td(p.supplierName),
+                    _td(df.format(p.expectedDate)),
+                    _td(p.status, align: pw.TextAlign.center),
+                    _td(m(p.grandTotal), align: pw.TextAlign.right, bold: true),
+                  ])),
+              pw.TableRow(children: [
+                _td('TOTAL', bold: true),
+                _td('${pos.length}', bold: true),
+                _td(''),
+                _td(''),
+                _td(''),
+                _td(m(tot), align: pw.TextAlign.right, bold: true),
+              ]),
+            ],
+          ),
+        ],
+      ),
+    );
+    return pdf.save();
+  }
+
+  /// A4 Payment Receipt (Payment-In) or Payment Advice (Payment-Out) PDF.
+  static Future<Uint8List> buildPaymentVoucherPdf({
+    required PaymentVoucherModel voucher,
+    required BusinessProfile profile,
+  }) async {
+    final fonts = await _loadFonts();
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(base: fonts.regular, bold: fonts.bold),
+    );
+    final df = DateFormat('dd MMM yyyy');
+    String m(double v) => _money(v, fonts.supportsRupee);
+    final title = voucher.isPaymentIn
+        ? 'PAYMENT RECEIPT (PAYMENT-IN)'
+        : 'PAYMENT ADVICE (PAYMENT-OUT)';
+
+    pdf.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(24),
+        build: (_) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            _reportHeader(
+              profile: profile,
+              reportTitle: title,
+              rightMeta:
+                  'Voucher: ${voucher.displayVoucherNumber} · ${df.format(voucher.date)}',
+            ),
+            _kvLine(
+                voucher.isPaymentIn ? 'Received From:' : 'Paid To:',
+                voucher.partyName),
+            if (voucher.partyPhone.isNotEmpty)
+              _kvLine('Phone:', voucher.partyPhone),
+            if (voucher.partyGstin.isNotEmpty)
+              _kvLine('Party GSTIN:', voucher.partyGstin),
+            _kvLine('Payment Mode:', voucher.paymentMode),
+            if (voucher.referenceNo.isNotEmpty)
+              _kvLine('Reference / UTR:', voucher.referenceNo),
+            pw.SizedBox(height: 12),
+            pw.Container(
+              padding: const pw.EdgeInsets.all(10),
+              decoration: pw.BoxDecoration(
+                border: pw.Border.all(color: _black, width: 0.9),
+              ),
+              child: pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Text(
+                    voucher.isPaymentIn
+                        ? 'Total Amount Received'
+                        : 'Total Amount Paid',
+                    style: pw.TextStyle(
+                        fontSize: 11,
+                        fontWeight: pw.FontWeight.bold,
+                        color: _black),
+                  ),
+                  pw.Text(
+                    m(voucher.totalAmount),
+                    style: pw.TextStyle(
+                        fontSize: 13,
+                        fontWeight: pw.FontWeight.bold,
+                        color: _black),
+                  ),
+                ],
+              ),
+            ),
+            pw.SizedBox(height: 12),
+            if (voucher.allocations.isNotEmpty) ...[
+              pw.Text(
+                'Bill-by-Bill Settlement Breakdown:',
+                style: pw.TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: pw.FontWeight.bold,
+                    color: _black),
+              ),
+              pw.SizedBox(height: 4),
+              pw.Table(
+                border: pw.TableBorder.all(color: _black, width: 0.6),
+                children: [
+                  pw.TableRow(children: [
+                    _th('Bill / Invoice No', align: pw.TextAlign.left),
+                    _th('Bill Date', align: pw.TextAlign.left),
+                    _th('Bill Total', align: pw.TextAlign.right),
+                    _th('Settled Amount', align: pw.TextAlign.right),
+                  ]),
+                  ...voucher.allocations.map((a) => pw.TableRow(children: [
+                        _td(a.billNumber, bold: true),
+                        _td(df.format(a.billDate)),
+                        _td(m(a.billTotal), align: pw.TextAlign.right),
+                        _td(m(a.allocatedAmount),
+                            align: pw.TextAlign.right, bold: true),
+                      ])),
+                ],
+              ),
+              pw.SizedBox(height: 8),
+            ],
+            pw.Align(
+              alignment: pw.Alignment.centerRight,
+              child: pw.SizedBox(
+                width: 220,
+                child: pw.Column(
+                  children: [
+                    _totalRow('Allocated to Bills', m(voucher.allocatedAmount)),
+                    _totalRow(
+                        'Unallocated / Advance', m(voucher.advanceAmount)),
+                  ],
+                ),
+              ),
+            ),
+            if (voucher.notes.trim().isNotEmpty) ...[
+              pw.SizedBox(height: 10),
+              pw.Text('Notes: ${voucher.notes.trim()}',
+                  style: const pw.TextStyle(fontSize: 8.5, color: _black)),
+            ],
+            pw.Spacer(),
+            pw.Divider(color: _black, thickness: 0.7),
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text('Party Signature',
+                    style: const pw.TextStyle(fontSize: 8.2, color: _black)),
+                pw.Text('Authorized Signatory',
+                    style: pw.TextStyle(
+                        fontSize: 8.5,
+                        fontWeight: pw.FontWeight.bold,
+                        color: _black)),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    return pdf.save();
+  }
+
+  /// Payment Vouchers Register A4 PDF.
+  static Future<Uint8List> buildPaymentVouchersRegisterPdf({
+    required String voucherType,
+    required List<PaymentVoucherModel> vouchers,
+    required BusinessProfile profile,
+  }) async {
+    final fonts = await _loadFonts();
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(base: fonts.regular, bold: fonts.bold),
+    );
+    final df = DateFormat('dd MMM yy');
+    String m(double v) => _money(v, fonts.supportsRupee);
+    final tot = vouchers.fold<double>(0, (s, v) => s + v.totalAmount);
+    final isIn = voucherType == PaymentVoucherModel.typeIn;
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(22),
+        build: (_) => [
+          _reportHeader(
+            profile: profile,
+            reportTitle: isIn ? 'PAYMENT-IN REGISTER' : 'PAYMENT-OUT REGISTER',
+            rightMeta: '${vouchers.length} vouchers',
+          ),
+          pw.Table(
+            border: pw.TableBorder.all(color: _black, width: 0.6),
+            children: [
+              pw.TableRow(children: [
+                _th('Date', align: pw.TextAlign.left),
+                _th('Voucher No', align: pw.TextAlign.left),
+                _th('Party', align: pw.TextAlign.left),
+                _th('Mode', align: pw.TextAlign.center),
+                _th('Allocated', align: pw.TextAlign.right),
+                _th('Advance', align: pw.TextAlign.right),
+                _th('Total', align: pw.TextAlign.right),
+              ]),
+              ...vouchers.map((v) => pw.TableRow(children: [
+                    _td(df.format(v.date)),
+                    _td(v.displayVoucherNumber, bold: true),
+                    _td(v.partyName),
+                    _td(v.paymentMode, align: pw.TextAlign.center),
+                    _td(m(v.allocatedAmount), align: pw.TextAlign.right),
+                    _td(m(v.advanceAmount), align: pw.TextAlign.right),
+                    _td(m(v.totalAmount), align: pw.TextAlign.right, bold: true),
+                  ])),
+              pw.TableRow(children: [
+                _td('TOTAL', bold: true),
+                _td('${vouchers.length}', bold: true),
+                _td(''),
+                _td(''),
+                _td(''),
+                _td(''),
+                _td(m(tot), align: pw.TextAlign.right, bold: true),
+              ]),
+            ],
+          ),
+        ],
+      ),
+    );
+    return pdf.save();
+  }
+
+  /// 58mm / 80mm Thermal POS Receipt PDF.
+  static Future<Uint8List> buildThermalPosReceiptPdf({
+    required OrderModel order,
+    required BusinessProfile profile,
+    int paperWidthMm = 80,
+  }) async {
+    final fonts = await _loadFonts();
+    final is58 = paperWidthMm <= 60;
+    final pageW = (is58 ? 58.0 : 80.0) * PdfPageFormat.mm;
+    final splitCount = order.paymentBreakdown.length;
+    final extraLines =
+        (profile.gstin.isNotEmpty ? 14.0 : 0.0) + splitCount * 12.0;
+    final pageH =
+        (250.0 + order.items.length * 26.0 + extraLines).clamp(260.0, 2200.0);
+    final margin = is58 ? 5.0 : 8.0;
+    final fTitle = is58 ? 10.0 : 12.0;
+    final fBody = is58 ? 7.2 : 8.2;
+    final fSmall = is58 ? 6.5 : 7.4;
+
+    final sellerTitle = profile.brandName.trim().isNotEmpty
+        ? profile.brandName.trim()
+        : profile.legalName.trim();
+    final df = DateFormat('dd/MM/yy hh:mm a');
+    String m(double v) => _money(v, fonts.supportsRupee);
+
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(
+        base: fonts.regular,
+        bold: fonts.bold,
+        fontFallback: fonts.fallback,
+      ),
+    );
+
+    pdf.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat(pageW, pageH, marginAll: margin),
+        build: (_) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            pw.Text(
+              sellerTitle.toUpperCase(),
+              textAlign: pw.TextAlign.center,
+              style: pw.TextStyle(
+                fontSize: fTitle,
+                fontWeight: pw.FontWeight.bold,
+                color: _black,
+              ),
+            ),
+            if (profile.businessAddress.trim().isNotEmpty)
+              pw.Text(
+                profile.businessAddress.trim().replaceAll('\n', ', '),
+                textAlign: pw.TextAlign.center,
+                style: pw.TextStyle(fontSize: fSmall, color: _black),
+              ),
+            if (profile.gstin.trim().isNotEmpty)
+              pw.Text(
+                'GSTIN: ${profile.gstin.trim().toUpperCase()}',
+                textAlign: pw.TextAlign.center,
+                style: pw.TextStyle(fontSize: fSmall, color: _black),
+              ),
+            pw.Divider(color: _black, thickness: 0.7, borderStyle: pw.BorderStyle.dashed),
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text('Bill: ${order.displayInvoiceNumber}',
+                    style: pw.TextStyle(
+                        fontSize: fBody,
+                        fontWeight: pw.FontWeight.bold,
+                        color: _black)),
+                pw.Text(df.format(order.createdAt),
+                    style: pw.TextStyle(fontSize: fSmall, color: _black)),
+              ],
+            ),
+            pw.Text(
+              'Customer: ${order.customerName}${order.phone.isNotEmpty ? " (${order.phone})" : ""}',
+              style: pw.TextStyle(fontSize: fBody, color: _black),
+            ),
+            pw.Divider(color: _black, thickness: 0.7, borderStyle: pw.BorderStyle.dashed),
+            pw.Row(
+              children: [
+                pw.Expanded(
+                  flex: 4,
+                  child: pw.Text('Item',
+                      style: pw.TextStyle(
+                          fontSize: fSmall,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _black)),
+                ),
+                pw.SizedBox(
+                  width: is58 ? 20 : 26,
+                  child: pw.Text('Qty',
+                      textAlign: pw.TextAlign.center,
+                      style: pw.TextStyle(
+                          fontSize: fSmall,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _black)),
+                ),
+                pw.SizedBox(
+                  width: is58 ? 40 : 48,
+                  child: pw.Text('Amt',
+                      textAlign: pw.TextAlign.right,
+                      style: pw.TextStyle(
+                          fontSize: fSmall,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _black)),
+                ),
+              ],
+            ),
+            pw.SizedBox(height: 3),
+            ...order.items.map((it) => pw.Padding(
+                  padding: const pw.EdgeInsets.only(bottom: 3),
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+                    children: [
+                      pw.Row(
+                        crossAxisAlignment: pw.CrossAxisAlignment.start,
+                        children: [
+                          pw.Expanded(
+                            flex: 4,
+                            child: pw.Text(
+                              '${it.productName} (${it.packLabel})',
+                              style: pw.TextStyle(fontSize: fBody, color: _black),
+                            ),
+                          ),
+                          pw.SizedBox(
+                            width: is58 ? 20 : 26,
+                            child: pw.Text('${it.quantity}',
+                                textAlign: pw.TextAlign.center,
+                                style: pw.TextStyle(fontSize: fBody, color: _black)),
+                          ),
+                          pw.SizedBox(
+                            width: is58 ? 40 : 48,
+                            child: pw.Text(m(it.lineSubtotal),
+                                textAlign: pw.TextAlign.right,
+                                style: pw.TextStyle(
+                                    fontSize: fBody,
+                                    fontWeight: pw.FontWeight.bold,
+                                    color: _black)),
+                          ),
+                        ],
+                      ),
+                      pw.Text(
+                        '  @ ${m(it.unitPrice)}${it.gstPercent > 0 ? " · GST ${it.gstPercent.toStringAsFixed(0)}%" : ""}',
+                        style: pw.TextStyle(fontSize: fSmall, color: _black),
+                      ),
+                    ],
+                  ),
+                )),
+            pw.Divider(color: _black, thickness: 0.7, borderStyle: pw.BorderStyle.dashed),
+            if (order.taxableSubtotal > 0)
+              _totalRow('Taxable', m(order.taxableSubtotal), fontSize: fSmall),
+            if (order.totalTax > 0)
+              _totalRow('GST Total', m(order.totalTax), fontSize: fSmall),
+            if (order.discountAmount > 0)
+              _totalRow('Discount', '-${m(order.discountAmount)}', fontSize: fSmall),
+            if (order.deliveryCharge > 0)
+              _totalRow('Delivery', m(order.deliveryCharge), fontSize: fSmall),
+            pw.Divider(color: _black, thickness: 0.8),
+            _totalRow('GRAND TOTAL', m(order.totalAmount),
+                bold: true, fontSize: fTitle),
+            _totalRow('Paid (${order.paymentMode})', m(order.effectivePaidAmount),
+                fontSize: fBody),
+            if (order.paymentBreakdown.isNotEmpty)
+              ...order.paymentBreakdown.entries.map((e) => _totalRow(
+                    '  ${e.key}',
+                    m(e.value),
+                    fontSize: fSmall,
+                  )),
+            if (order.balanceDue > 0.01)
+              _totalRow('Balance Due', m(order.balanceDue),
+                  bold: true, fontSize: fBody),
+            pw.SizedBox(height: 6),
+            pw.Divider(color: _black, thickness: 0.7, borderStyle: pw.BorderStyle.dashed),
+            pw.Text(
+              'Thank you for your business!',
+              textAlign: pw.TextAlign.center,
+              style: pw.TextStyle(
+                  fontSize: fBody,
+                  fontWeight: pw.FontWeight.bold,
+                  color: _black),
+            ),
+          ],
+        ),
+      ),
+    );
+    return pdf.save();
+  }
+
+  /// 58mm / 80mm Thermal Payment Receipt / Advice PDF.
+  static Future<Uint8List> buildThermalPaymentVoucherPdf({
+    required PaymentVoucherModel voucher,
+    required BusinessProfile profile,
+    int paperWidthMm = 80,
+  }) async {
+    final fonts = await _loadFonts();
+    final is58 = paperWidthMm <= 60;
+    final pageW = (is58 ? 58.0 : 80.0) * PdfPageFormat.mm;
+    final pageH = (210.0 + voucher.allocations.length * 14.0).clamp(220.0, 1200.0);
+    final margin = is58 ? 5.0 : 8.0;
+    final fTitle = is58 ? 10.0 : 12.0;
+    final fBody = is58 ? 7.2 : 8.2;
+    final fSmall = is58 ? 6.5 : 7.4;
+
+    final sellerTitle = profile.brandName.trim().isNotEmpty
+        ? profile.brandName.trim()
+        : profile.legalName.trim();
+    final df = DateFormat('dd MMM yyyy');
+    String m(double v) => _money(v, fonts.supportsRupee);
+
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(
+        base: fonts.regular,
+        bold: fonts.bold,
+        fontFallback: fonts.fallback,
+      ),
+    );
+
+    pdf.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat(pageW, pageH, marginAll: margin),
+        build: (_) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            pw.Text(
+              sellerTitle.toUpperCase(),
+              textAlign: pw.TextAlign.center,
+              style: pw.TextStyle(
+                  fontSize: fTitle,
+                  fontWeight: pw.FontWeight.bold,
+                  color: _black),
+            ),
+            pw.Text(
+              voucher.isPaymentIn ? 'PAYMENT RECEIPT' : 'PAYMENT VOUCHER',
+              textAlign: pw.TextAlign.center,
+              style: pw.TextStyle(
+                  fontSize: fBody,
+                  fontWeight: pw.FontWeight.bold,
+                  color: _black),
+            ),
+            pw.Divider(color: _black, thickness: 0.7, borderStyle: pw.BorderStyle.dashed),
+            _totalRow('Voucher:', voucher.displayVoucherNumber, fontSize: fBody),
+            _totalRow('Date:', df.format(voucher.date), fontSize: fSmall),
+            _totalRow('Party:', voucher.partyName, fontSize: fBody),
+            _totalRow('Mode:', voucher.paymentMode, fontSize: fSmall),
+            if (voucher.referenceNo.isNotEmpty)
+              _totalRow('Ref:', voucher.referenceNo, fontSize: fSmall),
+            pw.Divider(color: _black, thickness: 0.7, borderStyle: pw.BorderStyle.dashed),
+            if (voucher.allocations.isNotEmpty) ...[
+              pw.Text('Adjusted Bills:',
+                  style: pw.TextStyle(
+                      fontSize: fSmall,
+                      fontWeight: pw.FontWeight.bold,
+                      color: _black)),
+              ...voucher.allocations.map((a) => _totalRow(
+                    '  ${a.billNumber}',
+                    m(a.allocatedAmount),
+                    fontSize: fSmall,
+                  )),
+              pw.Divider(color: _black, thickness: 0.6),
+            ],
+            _totalRow(
+              voucher.isPaymentIn ? 'RECEIVED' : 'PAID',
+              m(voucher.totalAmount),
+              bold: true,
+              fontSize: fTitle,
+            ),
+            if (voucher.advanceAmount > 0)
+              _totalRow('On Account / Advance', m(voucher.advanceAmount),
+                  fontSize: fSmall),
+            pw.SizedBox(height: 8),
+            pw.Text('Thank you',
+                textAlign: pw.TextAlign.center,
+                style: pw.TextStyle(fontSize: fSmall, color: _black)),
+          ],
+        ),
+      ),
+    );
+    return pdf.save();
+  }
 }
+

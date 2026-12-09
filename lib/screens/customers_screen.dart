@@ -762,10 +762,12 @@ class _CustomersScreenState extends State<CustomersScreen> {
     try {
       final orders = await widget.service.watchOrders().first;
       final notes = await widget.service.watchCreditDebitNotes().first;
+      final vouchers = await widget.service.watchPaymentVouchers().first;
       final rows = AccountingService.buildCustomerStatementMovements(
         customer: customer,
         orders: orders,
         creditNotes: notes,
+        paymentVouchers: vouchers,
       );
       final bytes = await PdfDocumentService.buildPartyStatementPdf(
         partyName: customer.name,
@@ -795,10 +797,12 @@ class _CustomersScreenState extends State<CustomersScreen> {
     try {
       final purchases = await widget.service.watchPurchases().first;
       final notes = await widget.service.watchCreditDebitNotes().first;
+      final vouchers = await widget.service.watchPaymentVouchers().first;
       final rows = AccountingService.buildSupplierStatementMovements(
         supplier: supplier,
         purchases: purchases,
         debitNotes: notes,
+        paymentVouchers: vouchers,
       );
       final bytes = await PdfDocumentService.buildPartyStatementPdf(
         partyName: supplier.name,

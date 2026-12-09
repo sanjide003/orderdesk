@@ -262,6 +262,43 @@
         "summary": { "type": "string" },
         "timestamp": { "type": "string", "format": "date-time" }
       }
+    },
+    "SaleDocument": {
+      "title": "SaleDocument",
+      "description": "Proforma Invoice, Sale Order, or Delivery Challan with conversion links and transport details",
+      "type": "object",
+      "properties": {
+        "docType": { "type": "string", "enum": ["proforma", "sale_order", "delivery_challan"] },
+        "docNumber": { "type": "string" },
+        "customerName": { "type": "string" },
+        "totalAmount": { "type": "number" },
+        "status": { "type": "string" },
+        "stockDeducted": { "type": "boolean" }
+      }
+    },
+    "PurchaseOrder": {
+      "title": "PurchaseOrder",
+      "description": "Supplier Purchase Order convertible into a Purchase Bill",
+      "type": "object",
+      "properties": {
+        "poNumber": { "type": "string" },
+        "supplierName": { "type": "string" },
+        "grandTotal": { "type": "number" },
+        "status": { "type": "string" }
+      }
+    },
+    "PaymentVoucher": {
+      "title": "PaymentVoucher",
+      "description": "Customer Payment-In receipt and Supplier Payment-Out voucher with bill-by-bill allocations",
+      "type": "object",
+      "properties": {
+        "voucherType": { "type": "string", "enum": ["payment_in", "payment_out"] },
+        "voucherNumber": { "type": "string" },
+        "partyName": { "type": "string" },
+        "amount": { "type": "number" },
+        "accountId": { "type": "string" },
+        "paymentMode": { "type": "string" }
+      }
     }
   },
   "firestore": {
@@ -352,6 +389,18 @@
     "/audit_logs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
       "description": "Append-only system audit logs"
+    },
+    "/sale_documents/{docId}": {
+      "schema": { "$ref": "#/entities/SaleDocument" },
+      "description": "Proforma Invoices, Sale Orders, and Delivery Challans"
+    },
+    "/purchase_orders/{poId}": {
+      "schema": { "$ref": "#/entities/PurchaseOrder" },
+      "description": "Supplier Purchase Orders"
+    },
+    "/payment_vouchers/{voucherId}": {
+      "schema": { "$ref": "#/entities/PaymentVoucher" },
+      "description": "Payment-In and Payment-Out vouchers with bill-by-bill allocations"
     }
   }
 }

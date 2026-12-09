@@ -9,6 +9,7 @@ import '../models/manufacturing_models.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
 import '../models/purchase_models.dart';
+import '../models/voucher_models.dart';
 import '../services/accounting_service.dart';
 import '../services/app_strings.dart';
 import '../services/delivery_calculator.dart';
@@ -30,6 +31,9 @@ class QuotationsReturnsScreen extends StatefulWidget {
   final List<OrderModel> orders;
   final AppStrings s;
   final bool embedded;
+  final int initialTabIndex;
+  final String? lockedNoteType; // 'credit_note' | 'debit_note' | null
+  final bool hideTabBarWhenLocked;
 
   const QuotationsReturnsScreen({
     super.key,
@@ -40,6 +44,9 @@ class QuotationsReturnsScreen extends StatefulWidget {
     required this.orders,
     required this.s,
     this.embedded = false,
+    this.initialTabIndex = 0,
+    this.lockedNoteType,
+    this.hideTabBarWhenLocked = false,
   });
 
   @override
@@ -56,7 +63,11 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
   @override
   void initState() {
     super.initState();
-    _tabCtrl = TabController(length: 3, vsync: this);
+    _tabCtrl = TabController(
+      length: 3,
+      initialIndex: widget.initialTabIndex.clamp(0, 2),
+      vsync: this,
+    );
     _tabCtrl.addListener(() {
       if (mounted) setState(() {});
     });
@@ -560,9 +571,18 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                               ?.state
                                           : null) ??
                                       widget.profile.businessState);
+                              final resolvedQuoteNo =
+                                  (existing?.quoteNumber ?? '').trim().isNotEmpty
+                                      ? existing!.quoteNumber
+                                      : await widget.service
+                                          .allocateNextDocumentNumber(
+                                          VoucherTypeKey.quotation,
+                                          widget.profile,
+                                          date: DateTime.now(),
+                                        );
                               final q = QuotationModel(
                                 id: existing?.id ?? '',
-                                quoteNumber: existing?.quoteNumber ?? '',
+                                quoteNumber: resolvedQuoteNo,
                                 customerName: nameCtrl.text.trim(),
                                 phone: phoneCtrl.text.trim(),
                                 address: addrCtrl.text.trim(),
@@ -1508,6 +1528,20 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                 .where((o) => !o.isDeleted && o.isRto)
                                 .toList();
 
+                            final visibleNotes = widget.lockedNoteType == null
+                                ? notes
+                                : notes
+                                    .where((n) =>
+                                        n.noteType == widget.lockedNoteType)
+                                    .toList();
+
+                            final focusedTitle = widget.lockedNoteType ==
+                                    'credit_note'
+                                ? '${s.t("tile_sale_return")} (${visibleNotes.length})'
+                                : (widget.lockedNoteType == 'debit_note'
+                                    ? '${s.t("tile_purchase_return")} (${visibleNotes.length})'
+                                    : '${s.t("tile_estimate_quotation")} (${quotations.length})');
+
                             final body = Column(
                               children: [
                                 Container(
@@ -1518,36 +1552,53 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                           color: Color(0x14000000), width: 1),
                                     ),
                                   ),
-                                  padding: const EdgeInsets.only(right: 12),
+                                  padding: EdgeInsets.fromLTRB(
+                                      widget.hideTabBarWhenLocked ? 12 : 0,
+                                      widget.hideTabBarWhenLocked ? 6 : 0,
+                                      12,
+                                      widget.hideTabBarWhenLocked ? 6 : 0),
                                   child: Row(
                                     children: [
-                                      Expanded(
-                                        child: SizedBox(
-                                          height: 40,
-                                          child: TabBar(
-                                            controller: _tabCtrl,
-                                            isScrollable: true,
-                                            tabAlignment: TabAlignment.start,
-                                            labelColor: primary,
-                                            indicatorColor: primary,
-                                            labelStyle: const TextStyle(
-                                              fontSize: 12,
+                                      if (widget.hideTabBarWhenLocked)
+                                        Expanded(
+                                          child: Text(
+                                            focusedTitle,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 13.5,
                                               fontWeight: FontWeight.w800,
                                             ),
-                                            tabs: [
-                                              Tab(
-                                                  text:
-                                                      '${s.t('tab_quotations')} (${quotations.length})'),
-                                              Tab(
-                                                  text:
-                                                      '${s.t('tab_credit_debit_notes')} (${notes.length})'),
-                                              Tab(
-                                                  text:
-                                                      '${s.t('tab_cod_rto')} (${codPending.length}/${rtoOrders.length})'),
-                                            ],
+                                          ),
+                                        )
+                                      else
+                                        Expanded(
+                                          child: SizedBox(
+                                            height: 40,
+                                            child: TabBar(
+                                              controller: _tabCtrl,
+                                              isScrollable: true,
+                                              tabAlignment: TabAlignment.start,
+                                              labelColor: primary,
+                                              indicatorColor: primary,
+                                              labelStyle: const TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                              tabs: [
+                                                Tab(
+                                                    text:
+                                                        '${s.t('tab_quotations')} (${quotations.length})'),
+                                                Tab(
+                                                    text:
+                                                        '${s.t('tab_credit_debit_notes')} (${notes.length})'),
+                                                Tab(
+                                                    text:
+                                                        '${s.t('tab_cod_rto')} (${codPending.length}/${rtoOrders.length})'),
+                                              ],
+                                            ),
                                           ),
                                         ),
-                                      ),
                                       const SizedBox(width: 6),
                                       CompactExportMenu<String>(
                                         primaryColor: primary,
@@ -1571,7 +1622,7 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                             final bytes = ExcelExportService
                                                 .buildQuotationsAndNotesXlsx(
                                               quotations: quotations,
-                                              notes: notes,
+                                              notes: visibleNotes,
                                               rtoOrders: rtoOrders,
                                             );
                                             await FileExportBridge
@@ -1590,7 +1641,7 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                             final bytes = await PdfDocumentService
                                                 .buildReturnsAndRtoSummaryPdf(
                                               quotations: quotations,
-                                              notes: notes,
+                                              notes: visibleNotes,
                                               rtoOrders: rtoOrders,
                                               profile: widget.profile,
                                             );
@@ -1614,6 +1665,9 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                 Expanded(
                                   child: TabBarView(
                                     controller: _tabCtrl,
+                                    physics: widget.hideTabBarWhenLocked
+                                        ? const NeverScrollableScrollPhysics()
+                                        : null,
                                     children: [
                                       // Tab 1: Quotations
                                       ListView(
@@ -1731,33 +1785,86 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                                               icon: const Icon(Icons.edit_outlined, size: 16),
                                                               label: Text(s.t('edit')),
                                                             ),
-                                                            FilledButton.icon(
-                                                              onPressed: _busy
-                                                                  ? null
-                                                                  : () async {
-                                                                      setState(() => _busy = true);
-                                                                      try {
-                                                                        await widget.service
-                                                                            .convertQuotationToOrder(
-                                                                          quotation: q,
-                                                                          autoDeductStock: widget
-                                                                              .profile
-                                                                              .autoDeductStockOnOrderConfirm,
-                                                                        );
-                                                                        if (mounted) {
-                                                                          UiHelpers.showFeedback(
-                                                                            context,
-                                                                            s.t('quotation_converted'),
-                                                                          );
-                                                                        }
-                                                                      } finally {
-                                                                        if (mounted) {
-                                                                          setState(() => _busy = false);
-                                                                        }
-                                                                      }
-                                                                    },
-                                                              icon: const Icon(Icons.shopping_cart_checkout_rounded, size: 16),
-                                                              label: Text(s.t('convert_to_order')),
+                                                             PopupMenuButton<String>(
+                                                              enabled: !_busy,
+                                                              onSelected: (act) async {
+                                                                setState(() => _busy = true);
+                                                                try {
+                                                                  if (act == 'invoice') {
+                                                                    await widget.service.convertQuotationToOrder(
+                                                                      quotation: q,
+                                                                      autoDeductStock: widget.profile.autoDeductStockOnOrderConfirm,
+                                                                    );
+                                                                  } else {
+                                                                    await widget.service.convertQuotationToSaleDocument(
+                                                                      quotation: q,
+                                                                      targetDocType: act,
+                                                                      profile: widget.profile,
+                                                                      autoDeductStock: widget.profile.autoDeductStockOnOrderConfirm,
+                                                                    );
+                                                                  }
+                                                                  if (mounted) {
+                                                                    UiHelpers.showFeedback(
+                                                                      context,
+                                                                      s.t('quotation_converted'),
+                                                                    );
+                                                                  }
+                                                                } finally {
+                                                                  if (mounted) {
+                                                                    setState(() => _busy = false);
+                                                                  }
+                                                                }
+                                                              },
+                                                              itemBuilder: (_) => [
+                                                                PopupMenuItem(
+                                                                  value: SaleDocumentModel.typeProforma,
+                                                                  child: Text(s.t('convert_to_proforma')),
+                                                                ),
+                                                                PopupMenuItem(
+                                                                  value: SaleDocumentModel.typeSaleOrder,
+                                                                  child: Text(s.t('convert_to_sale_order')),
+                                                                ),
+                                                                PopupMenuItem(
+                                                                  value: SaleDocumentModel.typeDeliveryChallan,
+                                                                  child: Text(s.t('convert_to_challan')),
+                                                                ),
+                                                                PopupMenuItem(
+                                                                  value: 'invoice',
+                                                                  child: Text(s.t('convert_to_invoice')),
+                                                                ),
+                                                              ],
+                                                              child: Container(
+                                                                height: CompactButtonStyles.controlHeight,
+                                                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                                                                decoration: BoxDecoration(
+                                                                  color: primary,
+                                                                  borderRadius: BorderRadius.circular(9),
+                                                                ),
+                                                                child: Row(
+                                                                  mainAxisSize: MainAxisSize.min,
+                                                                  children: [
+                                                                    const Icon(
+                                                                      Icons.shopping_cart_checkout_rounded,
+                                                                      size: 16,
+                                                                      color: Colors.white,
+                                                                    ),
+                                                                    const SizedBox(width: 5),
+                                                                    Text(
+                                                                      s.t('convert_document'),
+                                                                      style: const TextStyle(
+                                                                        fontSize: 12,
+                                                                        fontWeight: FontWeight.w700,
+                                                                        color: Colors.white,
+                                                                      ),
+                                                                    ),
+                                                                    const Icon(
+                                                                      Icons.arrow_drop_down,
+                                                                      size: 16,
+                                                                      color: Colors.white,
+                                                                    ),
+                                                                  ],
+                                                                ),
+                                                              ),
                                                             ),
                                                           ],
                                                           IconButton(
@@ -1783,53 +1890,58 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                         children: [
                                           Row(
                                             children: [
-                                              Expanded(
-                                                child: FilledButton.icon(
-                                                  style: CompactButtonStyles
-                                                      .filled(primary),
-                                                  onPressed: () =>
-                                                      _openNoteSheet(
-                                                    noteType: 'credit_note',
-                                                    accounts: accounts,
-                                                    purchases: purchases,
-                                                    rawMaterials: rawMaterials,
+                                              if (widget.lockedNoteType == null ||
+                                                  widget.lockedNoteType == 'credit_note')
+                                                Expanded(
+                                                  child: FilledButton.icon(
+                                                    style: CompactButtonStyles
+                                                        .filled(primary),
+                                                    onPressed: () =>
+                                                        _openNoteSheet(
+                                                      noteType: 'credit_note',
+                                                      accounts: accounts,
+                                                      purchases: purchases,
+                                                      rawMaterials: rawMaterials,
+                                                    ),
+                                                    icon: const Icon(
+                                                        Icons
+                                                            .assignment_return_outlined,
+                                                        size: 15),
+                                                    label: CompactButtonStyles
+                                                        .singleLineLabel(s.t(
+                                                            'new_credit_note')),
                                                   ),
-                                                  icon: const Icon(
-                                                      Icons
-                                                          .assignment_return_outlined,
-                                                      size: 15),
-                                                  label: CompactButtonStyles
-                                                      .singleLineLabel(s.t(
-                                                          'new_credit_note')),
                                                 ),
-                                              ),
-                                              const SizedBox(width: 8),
-                                              Expanded(
-                                                child: OutlinedButton.icon(
-                                                  style: CompactButtonStyles
-                                                      .outlined(fg: primary),
-                                                  onPressed: () =>
-                                                      _openNoteSheet(
-                                                    noteType: 'debit_note',
-                                                    accounts: accounts,
-                                                    purchases: purchases,
-                                                    rawMaterials: rawMaterials,
+                                              if (widget.lockedNoteType == null)
+                                                const SizedBox(width: 8),
+                                              if (widget.lockedNoteType == null ||
+                                                  widget.lockedNoteType == 'debit_note')
+                                                Expanded(
+                                                  child: OutlinedButton.icon(
+                                                    style: CompactButtonStyles
+                                                        .outlined(fg: primary),
+                                                    onPressed: () =>
+                                                        _openNoteSheet(
+                                                      noteType: 'debit_note',
+                                                      accounts: accounts,
+                                                      purchases: purchases,
+                                                      rawMaterials: rawMaterials,
+                                                    ),
+                                                    icon: const Icon(
+                                                        Icons.receipt_outlined,
+                                                        size: 15),
+                                                    label: CompactButtonStyles
+                                                        .singleLineLabel(
+                                                            s.t('new_debit_note')),
                                                   ),
-                                                  icon: const Icon(
-                                                      Icons.receipt_outlined,
-                                                      size: 15),
-                                                  label: CompactButtonStyles
-                                                      .singleLineLabel(
-                                                          s.t('new_debit_note')),
                                                 ),
-                                              ),
                                             ],
                                           ),
                                           const SizedBox(height: 10),
-                                          if (notes.isEmpty)
+                                          if (visibleNotes.isEmpty)
                                             _EmptyCard(label: s.t('no_notes_yet'))
                                           else
-                                            ...notes.map((n) {
+                                            ...visibleNotes.map((n) {
                                               final color = n.isCreditNote
                                                   ? Colors.orange.shade800
                                                   : Colors.indigo.shade700;

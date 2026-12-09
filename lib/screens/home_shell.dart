@@ -9,6 +9,7 @@ import '../models/enterprise_models.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
 import '../models/template_model.dart';
+import '../models/voucher_models.dart';
 import '../services/app_strings.dart';
 import '../services/app_version_service.dart';
 import '../services/firestore_service.dart';
@@ -29,13 +30,18 @@ import 'governance_security_screen.dart';
 import 'gst_reports_screen.dart';
 import 'income_expense_screen.dart';
 import 'message_history_screen.dart';
+import 'mobile_pos_screen.dart';
 import 'new_order_screen.dart';
 import 'orders_screen.dart';
+import 'party_ledger_screen.dart';
+import 'payment_vouchers_screen.dart';
 import 'production_screen.dart';
 import 'products_screen.dart';
+import 'purchase_orders_screen.dart';
 import 'purchases_screen.dart';
 import 'quotations_returns_screen.dart';
 import 'raw_materials_screen.dart';
+import 'sale_documents_screen.dart';
 import 'settings_screen.dart';
 import 'staff_payroll_screen.dart';
 import 'stock_ledger_screen.dart';
@@ -55,6 +61,7 @@ class _HomeShellState extends State<HomeShell> {
   DateTime? _lastBackPressedAt;
   Timer? _backExitTimer;
   bool _sidebarExpanded = true;
+  String? _expandedCategoryId = 'sale';
   final TextEditingController _sidebarSearchCtrl = TextEditingController();
   final FocusNode _sidebarSearchFocusNode = FocusNode();
   String _sidebarSearchQuery = '';
@@ -231,8 +238,349 @@ class _HomeShellState extends State<HomeShell> {
                                         roleAssignments: roleAssignments,
                                       );
 
+                                  final rawSidebarCategories = [
+                                    _SidebarCategory(
+                                      id: 'sale',
+                                      title: s.t('ws_sale_suite'),
+                                      icon: Icons.point_of_sale_outlined,
+                                      items: [
+                                        _SidebarItem(
+                                          keyId: 'mobile_pos',
+                                          index: 23,
+                                          icon: Icons.point_of_sale_outlined,
+                                          selectedIcon:
+                                              Icons.point_of_sale_rounded,
+                                          label: s.t('tile_mobile_pos'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'new_order',
+                                          index: 2,
+                                          icon: Icons.add_shopping_cart_outlined,
+                                          selectedIcon:
+                                              Icons.add_shopping_cart_rounded,
+                                          label: s.t('nav_new_order'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'orders',
+                                          index: 3,
+                                          icon: Icons.receipt_long_outlined,
+                                          selectedIcon:
+                                              Icons.receipt_long_rounded,
+                                          label: s.t('tile_sale_invoice'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'payment_in',
+                                          index: 27,
+                                          icon: Icons.south_west_rounded,
+                                          selectedIcon:
+                                              Icons.south_west_rounded,
+                                          label: s.t('tile_payment_in'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'sale_return',
+                                          index: 28,
+                                          icon: Icons.assignment_return_outlined,
+                                          selectedIcon:
+                                              Icons.assignment_return_rounded,
+                                          label: s.t('tile_sale_return'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'quotations_returns',
+                                          index: 20,
+                                          icon: Icons.request_quote_outlined,
+                                          selectedIcon:
+                                              Icons.request_quote_rounded,
+                                          label:
+                                              s.t('tile_estimate_quotation'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'proforma_invoice',
+                                          index: 24,
+                                          icon: Icons.description_outlined,
+                                          selectedIcon:
+                                              Icons.description_rounded,
+                                          label: s.t('tile_proforma_invoice'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'sale_order',
+                                          index: 25,
+                                          icon: Icons.shopping_cart_checkout_outlined,
+                                          selectedIcon: Icons
+                                              .shopping_cart_checkout_rounded,
+                                          label: s.t('tile_sale_order'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'delivery_challan',
+                                          index: 26,
+                                          icon: Icons.local_shipping_outlined,
+                                          selectedIcon:
+                                              Icons.local_shipping_rounded,
+                                          label: s.t('tile_delivery_challan'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'customer_ledger',
+                                          index: 29,
+                                          icon: Icons.menu_book_outlined,
+                                          selectedIcon: Icons.menu_book_rounded,
+                                          label: s.t('tile_customer_ledger'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'bills',
+                                          index: 10,
+                                          icon: Icons.picture_as_pdf_outlined,
+                                          selectedIcon:
+                                              Icons.picture_as_pdf_rounded,
+                                          label: s.t('tile_bills_print'),
+                                        ),
+                                      ],
+                                    ),
+                                    _SidebarCategory(
+                                      id: 'purchase',
+                                      title: s.t('ws_purchase_suite'),
+                                      icon: Icons.shopping_bag_outlined,
+                                      items: [
+                                        _SidebarItem(
+                                          keyId: 'purchases',
+                                          index: 15,
+                                          icon: Icons.shopping_bag_outlined,
+                                          selectedIcon:
+                                              Icons.shopping_bag_rounded,
+                                          label: s.t('tile_purchase_bills'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'payment_out',
+                                          index: 31,
+                                          icon: Icons.north_east_rounded,
+                                          selectedIcon:
+                                              Icons.north_east_rounded,
+                                          label: s.t('tile_payment_out'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'purchase_return',
+                                          index: 32,
+                                          icon: Icons.keyboard_return_rounded,
+                                          selectedIcon:
+                                              Icons.keyboard_return_rounded,
+                                          label: s.t('tile_purchase_return'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'purchase_order',
+                                          index: 30,
+                                          icon: Icons.assignment_outlined,
+                                          selectedIcon:
+                                              Icons.assignment_rounded,
+                                          label: s.t('tile_purchase_order'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'supplier_ledger',
+                                          index: 33,
+                                          icon: Icons.account_balance_wallet_outlined,
+                                          selectedIcon: Icons
+                                              .account_balance_wallet_rounded,
+                                          label: s.t('tile_supplier_ledger'),
+                                        ),
+                                      ],
+                                    ),
+                                    _SidebarCategory(
+                                      id: 'inventory',
+                                      title: s.t('ws_inventory_mfg'),
+                                      icon: Icons.inventory_2_outlined,
+                                      items: [
+                                        _SidebarItem(
+                                          keyId: 'products',
+                                          index: 4,
+                                          icon: Icons.inventory_2_outlined,
+                                          selectedIcon:
+                                              Icons.inventory_2_rounded,
+                                          label: s.t('tile_products'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'raw_materials',
+                                          index: 16,
+                                          icon: Icons.grain_outlined,
+                                          selectedIcon: Icons.grain_rounded,
+                                          label: s.t('tile_raw_materials'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'production',
+                                          index: 17,
+                                          icon: Icons
+                                              .precision_manufacturing_outlined,
+                                          selectedIcon: Icons
+                                              .precision_manufacturing_rounded,
+                                          label: s.t('tile_production_batch'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'stock_ledger',
+                                          index: 18,
+                                          icon: Icons.warehouse_outlined,
+                                          selectedIcon: Icons.warehouse_rounded,
+                                          label: s.t('tile_stock_ledger'),
+                                        ),
+                                      ],
+                                    ),
+                                    _SidebarCategory(
+                                      id: 'accounts',
+                                      title: s.t('ws_accounts_gst'),
+                                      icon: Icons.account_balance_outlined,
+                                      items: [
+                                        _SidebarItem(
+                                          keyId: 'income_expense',
+                                          index: 11,
+                                          icon: Icons
+                                              .account_balance_wallet_outlined,
+                                          selectedIcon: Icons
+                                              .account_balance_wallet_rounded,
+                                          label: s.t('tile_income_expense'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'cash_bank',
+                                          index: 12,
+                                          icon: Icons.account_balance_outlined,
+                                          selectedIcon:
+                                              Icons.account_balance_rounded,
+                                          label: s.t('tile_cash_bank'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'staff_payroll',
+                                          index: 19,
+                                          icon: Icons.badge_outlined,
+                                          selectedIcon: Icons.badge_rounded,
+                                          label: s.t('tile_staff_payroll'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'gst_reports',
+                                          index: 13,
+                                          icon: Icons.assessment_outlined,
+                                          selectedIcon:
+                                              Icons.assessment_rounded,
+                                          label: s.t('tile_gst_reports'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'analytics_backup',
+                                          index: 22,
+                                          icon: Icons.insights_outlined,
+                                          selectedIcon: Icons.insights_rounded,
+                                          label: s.t('tile_analytics_backup'),
+                                        ),
+                                      ],
+                                    ),
+                                    _SidebarCategory(
+                                      id: 'crm',
+                                      title: s.t('ws_customers_whatsapp'),
+                                      icon: Icons.people_alt_outlined,
+                                      items: [
+                                        _SidebarItem(
+                                          keyId: 'customers',
+                                          index: 5,
+                                          icon: Icons.people_alt_outlined,
+                                          selectedIcon:
+                                              Icons.people_alt_rounded,
+                                          label: s.t('tile_customers'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'templates',
+                                          index: 1,
+                                          icon: Icons
+                                              .format_list_numbered_rounded,
+                                          selectedIcon: Icons
+                                              .format_list_numbered_rounded,
+                                          label: s.t('tile_templates'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'bulk_whatsapp',
+                                          index: 8,
+                                          icon: Icons.campaign_outlined,
+                                          selectedIcon: Icons.campaign_rounded,
+                                          label: s.t('tile_bulk_whatsapp'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'message_logs',
+                                          index: 9,
+                                          icon: Icons.history_outlined,
+                                          selectedIcon: Icons.history_rounded,
+                                          label: s.t('tile_message_logs'),
+                                        ),
+                                      ],
+                                    ),
+                                    _SidebarCategory(
+                                      id: 'settings',
+                                      title: s.t('ws_system_settings'),
+                                      icon: Icons.tune_rounded,
+                                      items: [
+                                        _SidebarItem(
+                                          keyId: 'erp_plan',
+                                          index: 14,
+                                          icon: Icons.fact_check_outlined,
+                                          selectedIcon:
+                                              Icons.fact_check_rounded,
+                                          label: s.t('tile_erp_plan'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'governance',
+                                          index: 21,
+                                          icon: Icons
+                                              .admin_panel_settings_outlined,
+                                          selectedIcon: Icons
+                                              .admin_panel_settings_rounded,
+                                          label: s.t('tile_governance'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'settings',
+                                          index: 7,
+                                          icon: Icons.settings_outlined,
+                                          selectedIcon: Icons.settings_rounded,
+                                          label: s.t('tile_business_app'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'bin',
+                                          index: 6,
+                                          icon: Icons.delete_outline_rounded,
+                                          selectedIcon:
+                                              Icons.delete_sweep_rounded,
+                                          label: s.t('bin_title'),
+                                        ),
+                                      ],
+                                    ),
+                                  ];
+
+                                  final sidebarCategories = [
+                                    for (final cat in rawSidebarCategories)
+                                      _SidebarCategory(
+                                        id: cat.id,
+                                        title: cat.title,
+                                        icon: cat.icon,
+                                        items: cat.items
+                                            .where((item) =>
+                                                RolePermissionMatrix
+                                                    .canAccessTab(
+                                                        currentRole, item.keyId))
+                                            .toList(),
+                                      ),
+                                  ]
+                                      .where((cat) => cat.items.isNotEmpty)
+                                      .toList();
+
+                                  String? owningCategoryId(int tabIdx) {
+                                    for (final cat in sidebarCategories) {
+                                      if (cat.items
+                                          .any((item) => item.index == tabIdx)) {
+                                        return cat.id;
+                                      }
+                                    }
+                                    return null;
+                                  }
+
                                   void selectTab(int i) {
-                                    if (i == _tabIndex) return;
+                                    final ownerCat = owningCategoryId(i);
+                                    if (i == _tabIndex) {
+                                      if (ownerCat != null &&
+                                          _expandedCategoryId != ownerCat) {
+                                        setState(() =>
+                                            _expandedCategoryId = ownerCat);
+                                      }
+                                      return;
+                                    }
                                     _backExitTimer?.cancel();
                                     setState(() {
                                       _lastBackPressedAt = null;
@@ -241,18 +589,16 @@ class _HomeShellState extends State<HomeShell> {
                                         _tabHistory.removeAt(0);
                                       }
                                       _tabIndex = i;
+                                      if (ownerCat != null) {
+                                        _expandedCategoryId = ownerCat;
+                                      }
                                     });
                                   }
 
-                                  final isMobileShellTab =
-                                      _tabIndex <= 3 || _tabIndex == 10;
-                                  final mobileTab =
-                                      isMobileShellTab ? _tabIndex : 0;
-                                  final mobileNavIndex = _tabIndex == 10
+                                  final activeTab = _tabIndex;
+                                  final mobileNavIndex = activeTab == 10
                                       ? 4
-                                      : (mobileTab <= 3 ? mobileTab : 0);
-                                  final activeTab =
-                                      isDesktop ? _tabIndex : mobileTab;
+                                      : (activeTab <= 3 ? activeTab : 0);
                                   final canExitNow = _tabHistory.isEmpty &&
                                       activeTab == 0 &&
                                       _lastBackPressedAt != null &&
@@ -266,13 +612,12 @@ class _HomeShellState extends State<HomeShell> {
                                       _backExitTimer?.cancel();
                                       setState(() {
                                         _lastBackPressedAt = null;
-                                        var prev = _tabHistory.removeLast();
-                                        if (!isDesktop &&
-                                            prev > 3 &&
-                                            prev != 10) {
-                                          prev = 0;
-                                        }
+                                        final prev = _tabHistory.removeLast();
                                         _tabIndex = prev;
+                                        final ownerCat = owningCategoryId(prev);
+                                        if (ownerCat != null) {
+                                          _expandedCategoryId = ownerCat;
+                                        }
                                       });
                                       return;
                                     }
@@ -857,6 +1202,7 @@ class _HomeShellState extends State<HomeShell> {
                                       embedded: true,
                                     ),
                                     QuotationsReturnsScreen(
+                                      key: const ValueKey('quotations_main'),
                                       service: _service,
                                       profile: profile,
                                       rules: rules,
@@ -880,6 +1226,116 @@ class _HomeShellState extends State<HomeShell> {
                                       s: s,
                                       embedded: true,
                                     ),
+                                    MobilePosScreen(
+                                      service: _service,
+                                      profile: profile,
+                                      rules: rules,
+                                      products: products,
+                                      orders: orders,
+                                      s: s,
+                                      embedded: true,
+                                    ),
+                                    SaleDocumentsScreen(
+                                      key: const ValueKey('doc_proforma'),
+                                      service: _service,
+                                      profile: profile,
+                                      rules: rules,
+                                      products: products,
+                                      s: s,
+                                      docType: SaleDocumentModel.typeProforma,
+                                      embedded: true,
+                                    ),
+                                    SaleDocumentsScreen(
+                                      key: const ValueKey('doc_sale_order'),
+                                      service: _service,
+                                      profile: profile,
+                                      rules: rules,
+                                      products: products,
+                                      s: s,
+                                      docType: SaleDocumentModel.typeSaleOrder,
+                                      embedded: true,
+                                    ),
+                                    SaleDocumentsScreen(
+                                      key: const ValueKey('doc_challan'),
+                                      service: _service,
+                                      profile: profile,
+                                      rules: rules,
+                                      products: products,
+                                      s: s,
+                                      docType:
+                                          SaleDocumentModel.typeDeliveryChallan,
+                                      embedded: true,
+                                    ),
+                                    PaymentVouchersScreen(
+                                      key: const ValueKey('pv_in'),
+                                      service: _service,
+                                      profile: profile,
+                                      orders: orders,
+                                      s: s,
+                                      voucherType:
+                                          PaymentVoucherModel.typeIn,
+                                      embedded: true,
+                                    ),
+                                    QuotationsReturnsScreen(
+                                      key: const ValueKey('credit_notes_only'),
+                                      service: _service,
+                                      profile: profile,
+                                      rules: rules,
+                                      products: products,
+                                      orders: orders,
+                                      s: s,
+                                      embedded: true,
+                                      initialTabIndex: 1,
+                                      lockedNoteType: 'credit_note',
+                                      hideTabBarWhenLocked: true,
+                                    ),
+                                    PartyLedgerScreen(
+                                      key: const ValueKey('ledger_customer'),
+                                      service: _service,
+                                      profile: profile,
+                                      orders: orders,
+                                      s: s,
+                                      isCustomerMode: true,
+                                      embedded: true,
+                                    ),
+                                    PurchaseOrdersScreen(
+                                      service: _service,
+                                      profile: profile,
+                                      s: s,
+                                      embedded: true,
+                                    ),
+                                    PaymentVouchersScreen(
+                                      key: const ValueKey('pv_out'),
+                                      service: _service,
+                                      profile: profile,
+                                      orders: orders,
+                                      s: s,
+                                      voucherType:
+                                          PaymentVoucherModel.typeOut,
+                                      embedded: true,
+                                    ),
+                                    QuotationsReturnsScreen(
+                                      key: const ValueKey('debit_notes_only'),
+                                      service: _service,
+                                      profile: profile,
+                                      rules: rules,
+                                      products: products,
+                                      orders: orders,
+                                      s: s,
+                                      embedded: true,
+                                      initialTabIndex: 1,
+                                      lockedNoteType: 'debit_note',
+                                      hideTabBarWhenLocked: true,
+                                    ),
+                                    PartyLedgerScreen(
+                                      key: const ValueKey('ledger_supplier'),
+                                      service: _service,
+                                      profile: profile,
+                                      orders: orders,
+                                      s: s,
+                                      isCustomerMode: false,
+                                      embedded: true,
+                                    ),
                                   ];
 
                                   final homeNavItem = _SidebarItem(
@@ -890,224 +1346,6 @@ class _HomeShellState extends State<HomeShell> {
                                     label: s.t('nav_home'),
                                     pinnable: false,
                                   );
-
-                                  final rawSidebarCategories = [
-                                    _SidebarCategory(
-                                      title: s.t('ws_sales_billing'),
-                                      items: [
-                                        _SidebarItem(
-                                          keyId: 'new_order',
-                                          index: 2,
-                                          icon: Icons.add_shopping_cart_outlined,
-                                          selectedIcon:
-                                              Icons.add_shopping_cart_rounded,
-                                          label: s.t('nav_new_order'),
-                                        ),
-                                        _SidebarItem(
-                                          keyId: 'orders',
-                                          index: 3,
-                                          icon: Icons.receipt_long_outlined,
-                                          selectedIcon:
-                                              Icons.receipt_long_rounded,
-                                          label: s.t('tile_orders'),
-                                        ),
-                                        _SidebarItem(
-                                          keyId: 'quotations_returns',
-                                          index: 20,
-                                          icon:
-                                              Icons.assignment_return_outlined,
-                                          selectedIcon:
-                                              Icons.assignment_return_rounded,
-                                          label:
-                                              s.t('tile_quotations_returns'),
-                                        ),
-                                        _SidebarItem(
-                                          keyId: 'bills',
-                                          index: 10,
-                                          icon: Icons.picture_as_pdf_outlined,
-                                          selectedIcon:
-                                              Icons.picture_as_pdf_rounded,
-                                          label: s.t('tile_bills_print'),
-                                        ),
-                                        _SidebarItem(
-                                          keyId: 'products',
-                                          index: 4,
-                                          icon: Icons.inventory_2_outlined,
-                                          selectedIcon:
-                                              Icons.inventory_2_rounded,
-                                          label: s.t('tile_products'),
-                                        ),
-                                      ],
-                                    ),
-                                    _SidebarCategory(
-                                      title: s.t('ws_purchase_manufacturing'),
-                                      items: [
-                                        _SidebarItem(
-                                          keyId: 'raw_materials',
-                                          index: 16,
-                                          icon: Icons.grain_outlined,
-                                          selectedIcon: Icons.grain_rounded,
-                                          label: s.t('tile_raw_materials'),
-                                        ),
-                                        _SidebarItem(
-                                          keyId: 'purchases',
-                                          index: 15,
-                                          icon: Icons.shopping_bag_outlined,
-                                          selectedIcon:
-                                              Icons.shopping_bag_rounded,
-                                          label: s.t('tile_purchases'),
-                                        ),
-                                        _SidebarItem(
-                                          keyId: 'production',
-                                          index: 17,
-                                          icon: Icons
-                                              .precision_manufacturing_outlined,
-                                          selectedIcon: Icons
-                                              .precision_manufacturing_rounded,
-                                          label: s.t('tile_production_batch'),
-                                        ),
-                                        _SidebarItem(
-                                          keyId: 'stock_ledger',
-                                          index: 18,
-                                          icon: Icons.warehouse_outlined,
-                                          selectedIcon: Icons.warehouse_rounded,
-                                          label: s.t('tile_stock_ledger'),
-                                        ),
-                                      ],
-                                    ),
-                                    _SidebarCategory(
-                                      title: s.t('ws_accounts_gst'),
-                                      items: [
-                                        _SidebarItem(
-                                          keyId: 'income_expense',
-                                          index: 11,
-                                          icon: Icons
-                                              .account_balance_wallet_outlined,
-                                          selectedIcon: Icons
-                                              .account_balance_wallet_rounded,
-                                          label: s.t('tile_income_expense'),
-                                        ),
-                                        _SidebarItem(
-                                          keyId: 'cash_bank',
-                                          index: 12,
-                                          icon: Icons.account_balance_outlined,
-                                          selectedIcon:
-                                              Icons.account_balance_rounded,
-                                          label: s.t('tile_cash_bank'),
-                                        ),
-                                        _SidebarItem(
-                                          keyId: 'staff_payroll',
-                                          index: 19,
-                                          icon: Icons.badge_outlined,
-                                          selectedIcon: Icons.badge_rounded,
-                                          label: s.t('tile_staff_payroll'),
-                                        ),
-                                        _SidebarItem(
-                                          keyId: 'gst_reports',
-                                          index: 13,
-                                          icon: Icons.assessment_outlined,
-                                          selectedIcon:
-                                              Icons.assessment_rounded,
-                                          label: s.t('tile_gst_reports'),
-                                        ),
-                                        _SidebarItem(
-                                          keyId: 'analytics_backup',
-                                          index: 22,
-                                          icon: Icons.insights_outlined,
-                                          selectedIcon: Icons.insights_rounded,
-                                          label: s.t('tile_analytics_backup'),
-                                        ),
-                                      ],
-                                    ),
-                                    _SidebarCategory(
-                                      title: s.t('ws_customers_whatsapp'),
-                                      items: [
-                                        _SidebarItem(
-                                          keyId: 'customers',
-                                          index: 5,
-                                          icon: Icons.people_alt_outlined,
-                                          selectedIcon:
-                                              Icons.people_alt_rounded,
-                                          label: s.t('tile_customers'),
-                                        ),
-                                        _SidebarItem(
-                                          keyId: 'templates',
-                                          index: 1,
-                                          icon: Icons
-                                              .format_list_numbered_rounded,
-                                          selectedIcon: Icons
-                                              .format_list_numbered_rounded,
-                                          label: s.t('tile_templates'),
-                                        ),
-                                        _SidebarItem(
-                                          keyId: 'bulk_whatsapp',
-                                          index: 8,
-                                          icon: Icons.campaign_outlined,
-                                          selectedIcon: Icons.campaign_rounded,
-                                          label: s.t('tile_bulk_whatsapp'),
-                                        ),
-                                        _SidebarItem(
-                                          keyId: 'message_logs',
-                                          index: 9,
-                                          icon: Icons.history_outlined,
-                                          selectedIcon: Icons.history_rounded,
-                                          label: s.t('tile_message_logs'),
-                                        ),
-                                      ],
-                                    ),
-                                    _SidebarCategory(
-                                      title: s.t('ws_system_settings'),
-                                      items: [
-                                        _SidebarItem(
-                                          keyId: 'erp_plan',
-                                          index: 14,
-                                          icon: Icons.fact_check_outlined,
-                                          selectedIcon:
-                                              Icons.fact_check_rounded,
-                                          label: s.t('tile_erp_plan'),
-                                        ),
-                                        _SidebarItem(
-                                          keyId: 'governance',
-                                          index: 21,
-                                          icon: Icons
-                                              .admin_panel_settings_outlined,
-                                          selectedIcon: Icons
-                                              .admin_panel_settings_rounded,
-                                          label: s.t('tile_governance'),
-                                        ),
-                                        _SidebarItem(
-                                          keyId: 'settings',
-                                          index: 7,
-                                          icon: Icons.settings_outlined,
-                                          selectedIcon: Icons.settings_rounded,
-                                          label: s.t('tile_business_app'),
-                                        ),
-                                        _SidebarItem(
-                                          keyId: 'bin',
-                                          index: 6,
-                                          icon: Icons.delete_outline_rounded,
-                                          selectedIcon:
-                                              Icons.delete_sweep_rounded,
-                                          label: s.t('bin_title'),
-                                        ),
-                                      ],
-                                    ),
-                                  ];
-
-                                  final sidebarCategories = [
-                                    for (final cat in rawSidebarCategories)
-                                      _SidebarCategory(
-                                        title: cat.title,
-                                        items: cat.items
-                                            .where((item) =>
-                                                RolePermissionMatrix
-                                                    .canAccessTab(
-                                                        currentRole, item.keyId))
-                                            .toList(),
-                                      ),
-                                  ]
-                                      .where((cat) => cat.items.isNotEmpty)
-                                      .toList();
 
                                   final allNavItems = [
                                     homeNavItem,
@@ -1141,7 +1379,9 @@ class _HomeShellState extends State<HomeShell> {
                                   final filteredCategories = [
                                     for (final cat in sidebarCategories)
                                       _SidebarCategory(
+                                        id: cat.id,
                                         title: cat.title,
+                                        icon: cat.icon,
                                         items: isSearching
                                             ? cat.items
                                                 .where((item) =>
@@ -1723,51 +1963,116 @@ class _HomeShellState extends State<HomeShell> {
                                                       for (final cat
                                                           in filteredCategories) ...[
                                                         if (_sidebarExpanded) ...[
-                                                          if (homeMatches ||
-                                                              !isSearching ||
-                                                              cat !=
-                                                                  filteredCategories
-                                                                      .first)
-                                                            Divider(
-                                                              height: 14,
-                                                              thickness: 1,
-                                                              color: Colors.grey
-                                                                  .shade200,
-                                                            ),
-                                                          Padding(
-                                                            padding:
-                                                                const EdgeInsets
-                                                                    .fromLTRB(
-                                                                    8,
-                                                                    2,
-                                                                    8,
-                                                                    5),
-                                                            child: Text(
-                                                              cat.title,
-                                                              maxLines: 1,
-                                                              overflow:
-                                                                  TextOverflow
-                                                                      .ellipsis,
-                                                              style: TextStyle(
-                                                                fontSize: 11,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w700,
-                                                                color: Colors
-                                                                    .grey
-                                                                    .shade600,
-                                                              ),
-                                                            ),
+                                                          Builder(
+                                                            builder: (context) {
+                                                              final isCatOpen =
+                                                                  isSearching ||
+                                                                      _expandedCategoryId ==
+                                                                          cat.id;
+                                                              final hasActiveItem =
+                                                                  cat.items.any((it) =>
+                                                                      it.index ==
+                                                                      effectiveTabIndex);
+                                                              return Column(
+                                                                crossAxisAlignment:
+                                                                    CrossAxisAlignment
+                                                                        .start,
+                                                                children: [
+                                                                  const SizedBox(
+                                                                      height: 4),
+                                                                  InkWell(
+                                                                    onTap: isSearching
+                                                                        ? null
+                                                                        : () => setState(
+                                                                            () {
+                                                                              _expandedCategoryId = (_expandedCategoryId == cat.id) ? null : cat.id;
+                                                                            }),
+                                                                    borderRadius:
+                                                                        BorderRadius
+                                                                            .circular(
+                                                                                9),
+                                                                    child:
+                                                                        Container(
+                                                                      padding: const EdgeInsets
+                                                                          .symmetric(
+                                                                          horizontal:
+                                                                              8,
+                                                                          vertical:
+                                                                              7),
+                                                                      decoration:
+                                                                          BoxDecoration(
+                                                                        color: isCatOpen ||
+                                                                                hasActiveItem
+                                                                            ? primary.withValues(
+                                                                                alpha: 0.08)
+                                                                            : Colors.grey.shade50,
+                                                                        borderRadius:
+                                                                            BorderRadius.circular(9),
+                                                                      ),
+                                                                      child:
+                                                                          Row(
+                                                                        children: [
+                                                                          Icon(
+                                                                            cat.icon,
+                                                                            size:
+                                                                                16,
+                                                                            color: isCatOpen || hasActiveItem
+                                                                                ? primary
+                                                                                : Colors.grey.shade700,
+                                                                          ),
+                                                                          const SizedBox(
+                                                                              width: 8),
+                                                                          Expanded(
+                                                                            child: Text(
+                                                                              cat.title,
+                                                                              maxLines: 1,
+                                                                              overflow: TextOverflow.ellipsis,
+                                                                              style: TextStyle(
+                                                                                fontSize: 12,
+                                                                                fontWeight: FontWeight.w800,
+                                                                                color: isCatOpen || hasActiveItem ? primary : Colors.grey.shade800,
+                                                                              ),
+                                                                            ),
+                                                                          ),
+                                                                          Icon(
+                                                                            isCatOpen
+                                                                                ? Icons.expand_less_rounded
+                                                                                : Icons.expand_more_rounded,
+                                                                            size:
+                                                                                18,
+                                                                            color: isCatOpen || hasActiveItem
+                                                                                ? primary
+                                                                                : Colors.grey.shade600,
+                                                                          ),
+                                                                        ],
+                                                                      ),
+                                                                    ),
+                                                                  ),
+                                                                  if (isCatOpen) ...[
+                                                                    const SizedBox(
+                                                                        height:
+                                                                            4),
+                                                                    ...cat.items.map((item) => Padding(
+                                                                          padding: const EdgeInsets.only(
+                                                                              left: 6),
+                                                                          child:
+                                                                              buildSidebarRow(item),
+                                                                        )),
+                                                                  ],
+                                                                ],
+                                                              );
+                                                            },
                                                           ),
-                                                        ] else
+                                                        ] else ...[
                                                           Divider(
                                                             height: 12,
                                                             thickness: 1,
                                                             color: Colors
                                                                 .grey.shade200,
                                                           ),
-                                                        ...cat.items.map(
-                                                            buildSidebarRow),
+                                                          ...cat.items.map(
+                                                              buildSidebarRow),
+                                                        ],
                                                       ],
                                                     ],
                                                   ),
@@ -2008,19 +2313,29 @@ class _HomeShellState extends State<HomeShell> {
                                                 BorderRadius.circular(8),
                                             child: Image.asset(
                                               'assets/images/app_logo.png',
-                                              width: 28,
-                                              height: 28,
+                                              width: 26,
+                                              height: 26,
                                               fit: BoxFit.cover,
                                             ),
                                           ),
-                                          const SizedBox(width: 9),
+                                          const SizedBox(width: 8),
                                           Expanded(
                                             child: Text(
-                                              profile.brandName,
+                                              effectiveTabIndex == 0
+                                                  ? profile.brandName
+                                                  : allNavItems
+                                                      .firstWhere(
+                                                        (it) =>
+                                                            it.index ==
+                                                            effectiveTabIndex,
+                                                        orElse: () =>
+                                                            homeNavItem,
+                                                      )
+                                                      .label,
                                               overflow: TextOverflow.ellipsis,
                                               style: const TextStyle(
                                                   fontWeight: FontWeight.w800,
-                                                  fontSize: 17),
+                                                  fontSize: 16),
                                             ),
                                           ),
                                         ],
@@ -2029,21 +2344,23 @@ class _HomeShellState extends State<HomeShell> {
                                       foregroundColor: Colors.white,
                                       elevation: 0,
                                       toolbarHeight: 50,
-                                      titleSpacing: 12,
+                                      titleSpacing: 4,
                                       actions: [
+                                        if (RolePermissionMatrix.canAccessTab(
+                                            currentRole, 'mobile_pos'))
+                                          IconButton(
+                                            tooltip: s.t('tile_mobile_pos'),
+                                            icon: const Icon(
+                                                Icons.point_of_sale_rounded,
+                                                size: 19),
+                                            onPressed: () => selectTab(23),
+                                          ),
                                         IconButton(
                                           tooltip: s.t('tile_customers'),
                                           icon: const Icon(
                                               Icons.people_alt_outlined,
                                               size: 19),
                                           onPressed: openCustomers,
-                                        ),
-                                        IconButton(
-                                          tooltip: s.t('bin_title'),
-                                          icon: const Icon(
-                                              Icons.delete_outline_rounded,
-                                              size: 19),
-                                          onPressed: openBin,
                                         ),
                                         IconButton(
                                           tooltip: s.t('app_language'),
@@ -2067,7 +2384,412 @@ class _HomeShellState extends State<HomeShell> {
                                         const SizedBox(width: 4),
                                       ],
                                     ),
-                                    body: allPages[mobileTab],
+                                    drawer: Drawer(
+                                      width: 288,
+                                      backgroundColor: Colors.white,
+                                      child: SafeArea(
+                                        child: Column(
+                                          children: [
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.fromLTRB(
+                                                      14, 12, 10, 12),
+                                              decoration: BoxDecoration(
+                                                border: Border(
+                                                  bottom: BorderSide(
+                                                    color: Colors.grey.shade200,
+                                                  ),
+                                                ),
+                                              ),
+                                              child: Row(
+                                                children: [
+                                                  ClipRRect(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            9),
+                                                    child: Image.asset(
+                                                      'assets/images/app_logo.png',
+                                                      width: 34,
+                                                      height: 34,
+                                                      fit: BoxFit.cover,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 10),
+                                                  Expanded(
+                                                    child: Column(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .start,
+                                                      children: [
+                                                        Text(
+                                                          profile.brandName,
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style:
+                                                              const TextStyle(
+                                                            fontWeight:
+                                                                FontWeight.w800,
+                                                            fontSize: 15,
+                                                          ),
+                                                        ),
+                                                        if (roleAssignments
+                                                            .isNotEmpty)
+                                                          Text(
+                                                            '${s.t("current_role_label")}: ${currentRole.toUpperCase()}',
+                                                            style: TextStyle(
+                                                              fontSize: 10.5,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w700,
+                                                              color: primary,
+                                                            ),
+                                                          ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                  IconButton(
+                                                    onPressed: () =>
+                                                        Navigator.pop(context),
+                                                    icon: const Icon(
+                                                        Icons.close_rounded,
+                                                        size: 20),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            Expanded(
+                                              child: ListView(
+                                                padding:
+                                                    const EdgeInsets.fromLTRB(
+                                                        10, 8, 10, 16),
+                                                children: [
+                                                  ListTile(
+                                                    dense: true,
+                                                    shape:
+                                                        RoundedRectangleBorder(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              10),
+                                                    ),
+                                                    selected:
+                                                        effectiveTabIndex == 0,
+                                                    selectedTileColor:
+                                                        primary.withValues(
+                                                            alpha: 0.12),
+                                                    leading: Icon(
+                                                      effectiveTabIndex == 0
+                                                          ? Icons
+                                                              .dashboard_rounded
+                                                          : Icons
+                                                              .dashboard_outlined,
+                                                      color:
+                                                          effectiveTabIndex == 0
+                                                              ? primary
+                                                              : Colors.grey
+                                                                  .shade700,
+                                                    ),
+                                                    title: Text(
+                                                      s.t('nav_home'),
+                                                      style: TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        fontSize: 13.5,
+                                                        color:
+                                                            effectiveTabIndex ==
+                                                                    0
+                                                                ? primary
+                                                                : Colors
+                                                                    .black87,
+                                                      ),
+                                                    ),
+                                                    onTap: () {
+                                                      Navigator.pop(context);
+                                                      selectTab(0);
+                                                    },
+                                                  ),
+                                                  if (pinnedSidebarItems
+                                                      .isNotEmpty) ...[
+                                                    Padding(
+                                                      padding:
+                                                          const EdgeInsets
+                                                              .fromLTRB(
+                                                              8, 8, 8, 4),
+                                                      child: Text(
+                                                        s.t('sidebar_pinned'),
+                                                        style: TextStyle(
+                                                          fontSize: 11,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          color: Colors
+                                                              .grey.shade600,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    for (final item
+                                                        in pinnedSidebarItems)
+                                                      ListTile(
+                                                        dense: true,
+                                                        visualDensity:
+                                                            VisualDensity
+                                                                .compact,
+                                                        shape:
+                                                            RoundedRectangleBorder(
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(9),
+                                                        ),
+                                                        selected:
+                                                            effectiveTabIndex ==
+                                                                item.index,
+                                                        selectedTileColor:
+                                                            primary.withValues(
+                                                                alpha: 0.12),
+                                                        leading: Icon(
+                                                          item.icon,
+                                                          size: 19,
+                                                          color:
+                                                              effectiveTabIndex ==
+                                                                      item.index
+                                                                  ? primary
+                                                                  : Colors.grey
+                                                                      .shade700,
+                                                        ),
+                                                        title: Text(
+                                                          item.label,
+                                                          style:
+                                                              const TextStyle(
+                                                            fontSize: 13,
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                          ),
+                                                        ),
+                                                        onTap: () {
+                                                          Navigator.pop(
+                                                              context);
+                                                          selectTab(item.index);
+                                                        },
+                                                      ),
+                                                  ],
+                                                  const SizedBox(height: 6),
+                                                  for (final cat
+                                                      in sidebarCategories) ...[
+                                                    Builder(
+                                                      builder: (ctx) {
+                                                        final isOpen =
+                                                            _expandedCategoryId ==
+                                                                cat.id;
+                                                        final hasActive = cat
+                                                            .items
+                                                            .any((it) =>
+                                                                it.index ==
+                                                                effectiveTabIndex);
+                                                        return Column(
+                                                          children: [
+                                                            const SizedBox(
+                                                                height: 4),
+                                                            InkWell(
+                                                              onTap: () =>
+                                                                  setState(() {
+                                                                _expandedCategoryId =
+                                                                    isOpen
+                                                                        ? null
+                                                                        : cat
+                                                                            .id;
+                                                              }),
+                                                              borderRadius:
+                                                                  BorderRadius
+                                                                      .circular(
+                                                                          10),
+                                                              child: Container(
+                                                                padding:
+                                                                    const EdgeInsets
+                                                                        .symmetric(
+                                                                  horizontal:
+                                                                      10,
+                                                                  vertical: 9,
+                                                                ),
+                                                                decoration:
+                                                                    BoxDecoration(
+                                                                  color: isOpen ||
+                                                                          hasActive
+                                                                      ? primary.withValues(
+                                                                          alpha:
+                                                                              0.08)
+                                                                      : Colors
+                                                                          .grey
+                                                                          .shade100,
+                                                                  borderRadius:
+                                                                      BorderRadius
+                                                                          .circular(
+                                                                              10),
+                                                                ),
+                                                                child: Row(
+                                                                  children: [
+                                                                    Icon(
+                                                                      cat.icon,
+                                                                      size: 17,
+                                                                      color: isOpen ||
+                                                                              hasActive
+                                                                          ? primary
+                                                                          : Colors
+                                                                              .grey
+                                                                              .shade700,
+                                                                    ),
+                                                                    const SizedBox(
+                                                                        width:
+                                                                            9),
+                                                                    Expanded(
+                                                                      child:
+                                                                          Text(
+                                                                        cat.title,
+                                                                        style:
+                                                                            TextStyle(
+                                                                          fontSize:
+                                                                              13,
+                                                                          fontWeight:
+                                                                              FontWeight.w800,
+                                                                          color: isOpen || hasActive
+                                                                              ? primary
+                                                                              : Colors.black87,
+                                                                        ),
+                                                                      ),
+                                                                    ),
+                                                                    Icon(
+                                                                      isOpen
+                                                                          ? Icons
+                                                                              .expand_less_rounded
+                                                                          : Icons
+                                                                              .expand_more_rounded,
+                                                                      size: 19,
+                                                                      color: isOpen ||
+                                                                              hasActive
+                                                                          ? primary
+                                                                          : Colors
+                                                                              .grey
+                                                                              .shade600,
+                                                                    ),
+                                                                  ],
+                                                                ),
+                                                              ),
+                                                            ),
+                                                            if (isOpen)
+                                                              for (final item
+                                                                  in cat.items)
+                                                                ListTile(
+                                                                  dense: true,
+                                                                  contentPadding:
+                                                                      const EdgeInsets
+                                                                          .only(
+                                                                    left: 20,
+                                                                    right: 8,
+                                                                  ),
+                                                                  visualDensity:
+                                                                      VisualDensity
+                                                                          .compact,
+                                                                  shape:
+                                                                      RoundedRectangleBorder(
+                                                                    borderRadius:
+                                                                        BorderRadius
+                                                                            .circular(9),
+                                                                  ),
+                                                                  selected:
+                                                                      effectiveTabIndex ==
+                                                                          item.index,
+                                                                  selectedTileColor:
+                                                                      primary.withValues(
+                                                                          alpha:
+                                                                              0.12),
+                                                                  leading: Icon(
+                                                                    effectiveTabIndex ==
+                                                                            item
+                                                                                .index
+                                                                        ? item
+                                                                            .selectedIcon
+                                                                        : item
+                                                                            .icon,
+                                                                    size: 18,
+                                                                    color: effectiveTabIndex ==
+                                                                            item
+                                                                                .index
+                                                                        ? primary
+                                                                        : Colors
+                                                                            .grey
+                                                                            .shade700,
+                                                                  ),
+                                                                  title: Text(
+                                                                    item.label,
+                                                                    style:
+                                                                        TextStyle(
+                                                                      fontSize:
+                                                                          12.5,
+                                                                      fontWeight: effectiveTabIndex ==
+                                                                              item.index
+                                                                          ? FontWeight
+                                                                              .w700
+                                                                          : FontWeight
+                                                                              .w500,
+                                                                      color: effectiveTabIndex ==
+                                                                              item.index
+                                                                          ? primary
+                                                                          : Colors
+                                                                              .black87,
+                                                                    ),
+                                                                  ),
+                                                                  onTap: () {
+                                                                    Navigator.pop(
+                                                                        ctx);
+                                                                    selectTab(item
+                                                                        .index);
+                                                                  },
+                                                                ),
+                                                          ],
+                                                        );
+                                                      },
+                                                    ),
+                                                  ],
+                                                ],
+                                              ),
+                                            ),
+                                            const Divider(height: 1),
+                                            ListTile(
+                                              dense: true,
+                                              leading: Icon(
+                                                Icons.logout,
+                                                color: Colors.red.shade700,
+                                                size: 19,
+                                              ),
+                                              title: Text(
+                                                s.t('sign_out'),
+                                                style: TextStyle(
+                                                  color: Colors.red.shade700,
+                                                  fontWeight: FontWeight.w700,
+                                                  fontSize: 13,
+                                                ),
+                                              ),
+                                              onTap: () async {
+                                                Navigator.pop(context);
+                                                final ok = await UiHelpers
+                                                    .confirmDialog(
+                                                  context,
+                                                  title:
+                                                      s.t('confirm_sign_out'),
+                                                  message: s.t('sign_out_q'),
+                                                  confirmLabel: s.t('sign_out'),
+                                                  cancelLabel: s.t('cancel'),
+                                                  isDestructive: true,
+                                                );
+                                                if (ok) {
+                                                  await FirebaseAuth.instance
+                                                      .signOut();
+                                                }
+                                              },
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    body: allPages[effectiveTabIndex],
                                     bottomNavigationBar: NavigationBar(
                                       height: 60,
                                       selectedIndex: mobileNavIndex,
@@ -2151,11 +2873,15 @@ class _HomeShellState extends State<HomeShell> {
 }
 
 class _SidebarCategory {
+  final String id;
   final String title;
+  final IconData icon;
   final List<_SidebarItem> items;
 
   const _SidebarCategory({
+    required this.id,
     required this.title,
+    required this.icon,
     required this.items,
   });
 }

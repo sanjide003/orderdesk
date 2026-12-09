@@ -8,6 +8,7 @@ import '../models/order_model.dart';
 import '../models/product_model.dart';
 import '../models/purchase_models.dart';
 import '../models/staff_models.dart';
+import '../models/voucher_models.dart';
 import 'inventory_service.dart';
 import 'pincode_service.dart';
 
@@ -59,6 +60,7 @@ class PassbookRow {
   final StaffAdvanceModel? staffAdvance;
   final PayrollRunModel? payrollRun;
   final CreditDebitNoteModel? creditDebitNote;
+  final PaymentVoucherModel? paymentVoucher;
 
   const PassbookRow({
     required this.date,
@@ -73,6 +75,7 @@ class PassbookRow {
     this.staffAdvance,
     this.payrollRun,
     this.creditDebitNote,
+    this.paymentVoucher,
   });
 }
 
@@ -600,6 +603,7 @@ class AccountingService {
     List<StaffAdvanceModel> staffAdvances = const [],
     List<PayrollRunModel> payrollRuns = const [],
     List<CreditDebitNoteModel> creditDebitNotes = const [],
+    List<PaymentVoucherModel> paymentVouchers = const [],
   }) {
     final activeAccounts = accounts.where((a) => !a.isDeleted).toList();
     final activeEntries = entries.where((e) => !e.isDeleted).toList();
@@ -615,8 +619,21 @@ class AccountingService {
 
     final orderSums = <String, double>{};
     for (final o in activeOrders) {
+      final directPaid = _round2(o.effectivePaidAmount - o.voucherAllocatedAmount);
+      if (directPaid <= 0.005) continue;
+      if (o.paymentBreakdown.isNotEmpty) {
+        final totalSplit = o.paymentBreakdown.values.fold<double>(0, (s, v) => s + v);
+        if (totalSplit > 0) {
+          final ratio = directPaid / totalSplit;
+          for (final entry in o.paymentBreakdown.entries) {
+            final accId = resolveAccountIdForPaymentMode(entry.key, activeAccounts);
+            orderSums[accId] = _round2((orderSums[accId] ?? 0) + (entry.value * ratio));
+          }
+          continue;
+        }
+      }
       final accId = resolveAccountIdForPaymentMode(o.paymentMode, activeAccounts);
-      orderSums[accId] = _round2((orderSums[accId] ?? 0) + o.effectivePaidAmount);
+      orderSums[accId] = _round2((orderSums[accId] ?? 0) + directPaid);
     }
 
     final purchaseSums = <String, double>{};
@@ -624,7 +641,7 @@ class AccountingService {
       for (final p in activePurchases) {
         if (p.payments.isNotEmpty) {
           for (final pay in p.payments) {
-            if (pay.amount <= 0) continue;
+            if (pay.amount <= 0 || pay.voucherId.isNotEmpty) continue;
             final accId = pay.accountId.isNotEmpty ? pay.accountId : 'acc_bank';
             purchaseSums[accId] = _round2((purchaseSums[accId] ?? 0) + pay.amount);
           }
@@ -632,6 +649,18 @@ class AccountingService {
           final accId = p.accountId.isNotEmpty ? p.accountId : 'acc_bank';
           purchaseSums[accId] = _round2((purchaseSums[accId] ?? 0) + p.paidAmount);
         }
+      }
+    }
+
+    for (final pv in paymentVouchers) {
+      if (pv.isDeleted || pv.totalAmount <= 0) continue;
+      final accId = pv.accountId.isNotEmpty
+          ? pv.accountId
+          : resolveAccountIdForPaymentMode(pv.paymentMode, activeAccounts);
+      if (pv.isPaymentIn) {
+        orderSums[accId] = _round2((orderSums[accId] ?? 0) + pv.totalAmount);
+      } else if (linkPurchasePayments) {
+        purchaseSums[accId] = _round2((purchaseSums[accId] ?? 0) + pv.totalAmount);
       }
     }
 
@@ -703,6 +732,7 @@ class AccountingService {
     List<StaffAdvanceModel> staffAdvances = const [],
     List<PayrollRunModel> payrollRuns = const [],
     List<CreditDebitNoteModel> creditDebitNotes = const [],
+    List<PaymentVoucherModel> paymentVouchers = const [],
   }) {
     final activeAccounts = allAccounts.where((a) => !a.isDeleted).toList();
     final accNames = {for (final a in activeAccounts) a.id: a.name};
@@ -719,6 +749,7 @@ class AccountingService {
       StaffAdvanceModel? staffAdvance,
       PayrollRunModel? payrollRun,
       CreditDebitNoteModel? note,
+      PaymentVoucherModel? voucher,
     })>[];
 
     for (final o in orders) {
@@ -726,23 +757,52 @@ class AccountingService {
           o.isPromotional ||
           o.isRto ||
           o.effectivePaidAmount <= 0) continue;
+      final directPaid = _round2(o.effectivePaidAmount - o.voucherAllocatedAmount);
+      if (directPaid <= 0.005) continue;
+      final dt = o.paidAt ?? o.createdAt;
+      if (o.paymentBreakdown.isNotEmpty) {
+        final totalSplit = o.paymentBreakdown.values.fold<double>(0, (s, v) => s + v);
+        if (totalSplit > 0) {
+          final ratio = directPaid / totalSplit;
+          for (final entry in o.paymentBreakdown.entries) {
+            final mappedId = resolveAccountIdForPaymentMode(entry.key, activeAccounts);
+            if (mappedId == account.id) {
+              raw.add((
+                date: dt,
+                title: '${o.customerName} (${o.displayInvoiceNumber})',
+                subtitle: 'POS Split Receipt · ${entry.key}',
+                sourceType: 'order',
+                delta: _round2(entry.value * ratio),
+                entry: null,
+                order: o,
+                purchase: null,
+                staffAdvance: null,
+                payrollRun: null,
+                note: null,
+                voucher: null,
+              ));
+            }
+          }
+          continue;
+        }
+      }
       final mappedId =
           resolveAccountIdForPaymentMode(o.paymentMode, activeAccounts);
       if (mappedId != account.id) continue;
-      final dt = o.paidAt ?? o.createdAt;
       raw.add((
         date: dt,
         title: '${o.customerName} (${o.displayInvoiceNumber})',
         subtitle:
             'Order Receipt · ${o.paymentMode.isEmpty ? o.paymentStatus : o.paymentMode}',
         sourceType: 'order',
-        delta: o.effectivePaidAmount,
+        delta: directPaid,
         entry: null,
         order: o,
         purchase: null,
         staffAdvance: null,
         payrollRun: null,
         note: null,
+        voucher: null,
       ));
     }
 
@@ -751,7 +811,7 @@ class AccountingService {
         if (p.isDeleted || p.paidAmount <= 0) continue;
         if (p.payments.isNotEmpty) {
           for (final pay in p.payments) {
-            if (pay.amount <= 0) continue;
+            if (pay.amount <= 0 || pay.voucherId.isNotEmpty) continue;
             final accId = pay.accountId.isNotEmpty ? pay.accountId : 'acc_bank';
             if (accId != account.id) continue;
             raw.add((
@@ -766,6 +826,7 @@ class AccountingService {
               staffAdvance: null,
               payrollRun: null,
               note: null,
+              voucher: null,
             ));
           }
         } else {
@@ -783,10 +844,36 @@ class AccountingService {
               staffAdvance: null,
               payrollRun: null,
               note: null,
+              voucher: null,
             ));
           }
         }
       }
+    }
+
+    for (final pv in paymentVouchers) {
+      if (pv.isDeleted || pv.totalAmount <= 0) continue;
+      if (!pv.isPaymentIn && !linkPurchasePayments) continue;
+      final accId = pv.accountId.isNotEmpty
+          ? pv.accountId
+          : resolveAccountIdForPaymentMode(pv.paymentMode, activeAccounts);
+      if (accId != account.id) continue;
+      raw.add((
+        date: pv.date,
+        title:
+            '${pv.isPaymentIn ? "Payment-In" : "Payment-Out"}: ${pv.partyName} (${pv.displayVoucherNumber})',
+        subtitle:
+            '${pv.paymentMode}${pv.allocations.isNotEmpty ? " · ${pv.allocations.length} bill(s)" : ""}',
+        sourceType: pv.isPaymentIn ? 'payment_in' : 'payment_out',
+        delta: pv.isPaymentIn ? pv.totalAmount : -pv.totalAmount,
+        entry: null,
+        order: null,
+        purchase: null,
+        staffAdvance: null,
+        payrollRun: null,
+        note: null,
+        voucher: pv,
+      ));
     }
 
     for (final adv in staffAdvances) {
@@ -807,6 +894,7 @@ class AccountingService {
         staffAdvance: adv,
         payrollRun: null,
         note: null,
+        voucher: null,
       ));
     }
 
@@ -828,6 +916,7 @@ class AccountingService {
         staffAdvance: null,
         payrollRun: run,
         note: null,
+        voucher: null,
       ));
     }
 
@@ -849,6 +938,7 @@ class AccountingService {
         staffAdvance: null,
         payrollRun: null,
         note: n,
+        voucher: null,
       ));
     }
 
@@ -867,6 +957,7 @@ class AccountingService {
           staffAdvance: null,
           payrollRun: null,
           note: null,
+          voucher: null,
         ));
       } else if (e.isExpense && e.accountId == account.id) {
         raw.add((
@@ -881,6 +972,7 @@ class AccountingService {
           staffAdvance: null,
           payrollRun: null,
           note: null,
+          voucher: null,
         ));
       } else if (e.isContra) {
         if (e.accountId == account.id) {
@@ -897,6 +989,7 @@ class AccountingService {
             staffAdvance: null,
             payrollRun: null,
             note: null,
+            voucher: null,
           ));
         }
         if (e.toAccountId == account.id) {
@@ -913,6 +1006,7 @@ class AccountingService {
             staffAdvance: null,
             payrollRun: null,
             note: null,
+            voucher: null,
           ));
         }
       }
@@ -937,6 +1031,7 @@ class AccountingService {
         staffAdvance: r.staffAdvance,
         payrollRun: r.payrollRun,
         creditDebitNote: r.note,
+        paymentVoucher: r.voucher,
       ));
     }
 
@@ -1127,6 +1222,7 @@ class AccountingService {
     required List<PayrollRunModel> payrollRuns,
     required BusinessProfile profile,
     List<CreditDebitNoteModel> creditDebitNotes = const [],
+    List<PaymentVoucherModel> paymentVouchers = const [],
     Gstr3bSummary? gstr3b,
   }) {
     final accSummaries = buildAccountSummaries(
@@ -1138,6 +1234,7 @@ class AccountingService {
       staffAdvances: staffAdvances,
       payrollRuns: payrollRuns,
       creditDebitNotes: creditDebitNotes,
+      paymentVouchers: paymentVouchers,
     );
     final cashBankTotal = accSummaries.fold<double>(
         0, (sum, a) => _round2(sum + a.currentBalance));
@@ -1984,6 +2081,9 @@ class AccountingService {
     required CustomerModel customer,
     required List<OrderModel> orders,
     List<CreditDebitNoteModel> creditNotes = const [],
+    List<PaymentVoucherModel> paymentVouchers = const [],
+    DateTime? start,
+    DateTime? end,
   }) {
     final normName = customer.name.trim().toLowerCase();
     final normPhone = customer.phone.replaceAll(RegExp(r'[^0-9]'), '');
@@ -2012,19 +2112,37 @@ class AccountingService {
       events.add((
         date: o.createdAt,
         refNo: o.displayInvoiceNumber,
-        desc: 'Sales Invoice (${o.status})',
+        desc: o.isPosOrder ? 'Mobile POS Invoice' : 'Sales Invoice (${o.status})',
         debit: o.totalAmount,
         credit: 0,
       ));
-      if (o.effectivePaidAmount > 0) {
+      final directPaid = _round2(o.effectivePaidAmount - o.voucherAllocatedAmount);
+      if (directPaid > 0.005) {
         events.add((
           date: o.paidAt ?? o.createdAt,
           refNo: o.displayInvoiceNumber,
           desc: 'Payment Received (${o.paymentMode.isEmpty ? o.paymentStatus : o.paymentMode})',
           debit: 0,
-          credit: o.effectivePaidAmount,
+          credit: directPaid,
         ));
       }
+    }
+
+    for (final pv in paymentVouchers) {
+      if (pv.isDeleted || !pv.isPaymentIn || pv.totalAmount <= 0) continue;
+      final match = (pv.partyId.isNotEmpty && pv.partyId == customer.id) ||
+          matchesCustomer(pv.partyName, pv.partyPhone);
+      if (!match) continue;
+      final allocDesc = pv.allocations.isNotEmpty
+          ? ' (${pv.allocations.map((a) => a.billNumber).join(", ")})'
+          : (pv.advanceAmount > 0 ? ' (Advance)' : '');
+      events.add((
+        date: pv.date,
+        refNo: pv.displayVoucherNumber,
+        desc: 'Payment-In · ${pv.paymentMode}$allocDesc',
+        debit: 0,
+        credit: pv.totalAmount,
+      ));
     }
 
     for (final n in creditNotes) {
@@ -2039,27 +2157,31 @@ class AccountingService {
       ));
     }
 
-    events.sort((a, b) => a.date.compareTo(b.date));
-    double running = 0;
-    return events.map((e) {
-      running = _round2(running + e.debit - e.credit);
-      return PartyStatementRow(
-        date: e.date,
-        refNo: e.refNo,
-        description: e.desc,
-        debit: e.debit,
-        credit: e.credit,
-        runningBalance: running,
-      );
-    }).toList();
+    return _finalizePartyStatement(events, start: start, end: end, creditIsPositive: false);
   }
 
   static List<PartyStatementRow> buildSupplierStatementMovements({
     required SupplierModel supplier,
     required List<PurchaseModel> purchases,
     List<CreditDebitNoteModel> debitNotes = const [],
+    List<PaymentVoucherModel> paymentVouchers = const [],
+    DateTime? start,
+    DateTime? end,
   }) {
     final normName = supplier.name.trim().toLowerCase();
+    final normPhone = supplier.phone.replaceAll(RegExp(r'[^0-9]'), '');
+
+    bool matchesSupplier(String id, String name, String phone) {
+      if (id.isNotEmpty && id == supplier.id) return true;
+      final p = phone.replaceAll(RegExp(r'[^0-9]'), '');
+      if (normPhone.length >= 10 &&
+          p.length >= 10 &&
+          p.endsWith(normPhone.substring(normPhone.length - 10))) {
+        return true;
+      }
+      return name.trim().toLowerCase() == normName;
+    }
+
     final events = <({
       DateTime date,
       String refNo,
@@ -2093,6 +2215,7 @@ class AccountingService {
       ));
       if (p.payments.isNotEmpty) {
         for (final pay in p.payments) {
+          if (pay.voucherId.isNotEmpty || pay.amount <= 0) continue;
           events.add((
             date: pay.date,
             refNo: p.billNumber,
@@ -2112,6 +2235,21 @@ class AccountingService {
       }
     }
 
+    for (final pv in paymentVouchers) {
+      if (pv.isDeleted || !pv.isPaymentOut || pv.totalAmount <= 0) continue;
+      if (!matchesSupplier(pv.partyId, pv.partyName, pv.partyPhone)) continue;
+      final allocDesc = pv.allocations.isNotEmpty
+          ? ' (${pv.allocations.map((a) => a.billNumber).join(", ")})'
+          : (pv.advanceAmount > 0 ? ' (Advance)' : '');
+      events.add((
+        date: pv.date,
+        refNo: pv.displayVoucherNumber,
+        desc: 'Payment-Out · ${pv.paymentMode}$allocDesc',
+        debit: pv.totalAmount,
+        credit: 0,
+      ));
+    }
+
     for (final n in debitNotes) {
       if (n.isDeleted || !n.isDebitNote) continue;
       if (n.partyName.trim().toLowerCase() != normName) continue;
@@ -2124,19 +2262,80 @@ class AccountingService {
       ));
     }
 
+    return _finalizePartyStatement(events, start: start, end: end, creditIsPositive: true);
+  }
+
+  static List<PartyStatementRow> _finalizePartyStatement(
+    List<({DateTime date, String refNo, String desc, double debit, double credit})>
+        events, {
+    DateTime? start,
+    DateTime? end,
+    required bool creditIsPositive,
+  }) {
     events.sort((a, b) => a.date.compareTo(b.date));
+    final startDay =
+        start != null ? DateTime(start.year, start.month, start.day) : null;
+    final endDay = end != null
+        ? DateTime(end.year, end.month, end.day, 23, 59, 59, 999)
+        : null;
+
     double running = 0;
-    return events.map((e) {
-      running = _round2(running + e.credit - e.debit);
-      return PartyStatementRow(
+    final out = <PartyStatementRow>[];
+    bool openingEmitted = startDay == null;
+
+    for (final e in events) {
+      final delta = creditIsPositive ? (e.credit - e.debit) : (e.debit - e.credit);
+      if (startDay != null && e.date.isBefore(startDay)) {
+        running = _round2(running + delta);
+        continue;
+      }
+      if (!openingEmitted) {
+        openingEmitted = true;
+        if (running.abs() > 0.005) {
+          out.add(PartyStatementRow(
+            date: startDay!,
+            refNo: 'B/F',
+            description: 'Opening Balance Brought Forward',
+            debit: !creditIsPositive && running > 0
+                ? running
+                : (creditIsPositive && running < 0 ? -running : 0),
+            credit: creditIsPositive && running > 0
+                ? running
+                : (!creditIsPositive && running < 0 ? -running : 0),
+            runningBalance: running,
+          ));
+        }
+      }
+      if (endDay != null && e.date.isAfter(endDay)) {
+        continue;
+      }
+      running = _round2(running + delta);
+      out.add(PartyStatementRow(
         date: e.date,
         refNo: e.refNo,
         description: e.desc,
         debit: e.debit,
         credit: e.credit,
         runningBalance: running,
-      );
-    }).toList();
+      ));
+    }
+
+    if (!openingEmitted && running.abs() > 0.005 && startDay != null) {
+      out.add(PartyStatementRow(
+        date: startDay,
+        refNo: 'B/F',
+        description: 'Opening Balance Brought Forward',
+        debit: !creditIsPositive && running > 0
+            ? running
+            : (creditIsPositive && running < 0 ? -running : 0),
+        credit: creditIsPositive && running > 0
+            ? running
+            : (!creditIsPositive && running < 0 ? -running : 0),
+        runningBalance: running,
+      ));
+    }
+
+    return out;
   }
 
   static List<SkuProfitabilityRow> buildSkuProfitability({

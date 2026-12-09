@@ -550,6 +550,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
         final salesModules = [
           _DashboardModuleDef(
+            keyId: 'mobile_pos',
+            icon: Icons.point_of_sale_rounded,
+            color: primary,
+            title: s.t('tile_mobile_pos'),
+            onTap: () => widget.onNavigateTab(23),
+          ),
+          _DashboardModuleDef(
             keyId: 'new_order',
             icon: Icons.add_shopping_cart_rounded,
             color: primary,
@@ -560,17 +567,59 @@ class _DashboardScreenState extends State<DashboardScreen> {
             keyId: 'orders',
             icon: Icons.receipt_long_rounded,
             color: Colors.blue.shade700,
-            title: s.t('tile_orders'),
+            title: s.t('tile_sale_invoice'),
             onTap: () => widget.onNavigateTab(3),
           ),
-          if (widget.onOpenQuotationsReturns != null)
-            _DashboardModuleDef(
-              keyId: 'quotations_returns',
-              icon: Icons.assignment_return_rounded,
-              color: Colors.deepOrange.shade600,
-              title: s.t('tile_quotations_returns'),
-              onTap: widget.onOpenQuotationsReturns!,
-            ),
+          _DashboardModuleDef(
+            keyId: 'payment_in',
+            icon: Icons.south_west_rounded,
+            color: const Color(0xFF15803D),
+            title: s.t('tile_payment_in'),
+            onTap: () => widget.onNavigateTab(27),
+          ),
+          _DashboardModuleDef(
+            keyId: 'sale_return',
+            icon: Icons.assignment_return_rounded,
+            color: Colors.deepOrange.shade600,
+            title: s.t('tile_sale_return'),
+            onTap: () => widget.onNavigateTab(28),
+          ),
+          _DashboardModuleDef(
+            keyId: 'quotations_returns',
+            icon: Icons.request_quote_rounded,
+            color: Colors.teal.shade700,
+            title: s.t('tile_estimate_quotation'),
+            onTap: widget.onOpenQuotationsReturns ??
+                () => widget.onNavigateTab(20),
+          ),
+          _DashboardModuleDef(
+            keyId: 'proforma_invoice',
+            icon: Icons.description_rounded,
+            color: Colors.indigo.shade600,
+            title: s.t('tile_proforma_invoice'),
+            onTap: () => widget.onNavigateTab(24),
+          ),
+          _DashboardModuleDef(
+            keyId: 'sale_order',
+            icon: Icons.shopping_cart_checkout_rounded,
+            color: Colors.cyan.shade700,
+            title: s.t('tile_sale_order'),
+            onTap: () => widget.onNavigateTab(25),
+          ),
+          _DashboardModuleDef(
+            keyId: 'delivery_challan',
+            icon: Icons.local_shipping_rounded,
+            color: Colors.blueGrey.shade700,
+            title: s.t('tile_delivery_challan'),
+            onTap: () => widget.onNavigateTab(26),
+          ),
+          _DashboardModuleDef(
+            keyId: 'customer_ledger',
+            icon: Icons.menu_book_rounded,
+            color: Colors.indigo.shade800,
+            title: s.t('tile_customer_ledger'),
+            onTap: () => widget.onNavigateTab(29),
+          ),
           _DashboardModuleDef(
             keyId: 'bills',
             icon: Icons.picture_as_pdf_rounded,
@@ -578,6 +627,53 @@ class _DashboardScreenState extends State<DashboardScreen> {
             title: s.t('tile_bills_print'),
             onTap: widget.onOpenBills,
           ),
+        ]
+            .where((m) =>
+                RolePermissionMatrix.canAccessTab(widget.currentRole, m.keyId))
+            .toList();
+
+        final purchaseModules = [
+          _DashboardModuleDef(
+            keyId: 'purchases',
+            icon: Icons.shopping_bag_rounded,
+            color: Colors.deepOrange.shade700,
+            title: s.t('tile_purchase_bills'),
+            onTap: widget.onOpenPurchases,
+          ),
+          _DashboardModuleDef(
+            keyId: 'payment_out',
+            icon: Icons.north_east_rounded,
+            color: Colors.red.shade700,
+            title: s.t('tile_payment_out'),
+            onTap: () => widget.onNavigateTab(31),
+          ),
+          _DashboardModuleDef(
+            keyId: 'purchase_return',
+            icon: Icons.keyboard_return_rounded,
+            color: Colors.amber.shade800,
+            title: s.t('tile_purchase_return'),
+            onTap: () => widget.onNavigateTab(32),
+          ),
+          _DashboardModuleDef(
+            keyId: 'purchase_order',
+            icon: Icons.assignment_rounded,
+            color: Colors.brown.shade700,
+            title: s.t('tile_purchase_order'),
+            onTap: () => widget.onNavigateTab(30),
+          ),
+          _DashboardModuleDef(
+            keyId: 'supplier_ledger',
+            icon: Icons.account_balance_wallet_rounded,
+            color: Colors.blueGrey.shade800,
+            title: s.t('tile_supplier_ledger'),
+            onTap: () => widget.onNavigateTab(33),
+          ),
+        ]
+            .where((m) =>
+                RolePermissionMatrix.canAccessTab(widget.currentRole, m.keyId))
+            .toList();
+
+        final inventoryMfgModules = [
           _DashboardModuleDef(
             keyId: 'products',
             icon: Icons.inventory_2_rounded,
@@ -585,25 +681,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
             title: s.t('tile_products'),
             onTap: widget.onOpenProducts,
           ),
-        ]
-            .where((m) =>
-                RolePermissionMatrix.canAccessTab(widget.currentRole, m.keyId))
-            .toList();
-
-        final purchaseMfgModules = [
           _DashboardModuleDef(
             keyId: 'raw_materials',
             icon: Icons.grain_rounded,
             color: Colors.brown.shade700,
             title: s.t('tile_raw_materials'),
             onTap: widget.onOpenRawMaterials,
-          ),
-          _DashboardModuleDef(
-            keyId: 'purchases',
-            icon: Icons.shopping_bag_rounded,
-            color: Colors.deepOrange.shade700,
-            title: s.t('tile_purchases'),
-            onTap: widget.onOpenPurchases,
           ),
           _DashboardModuleDef(
             keyId: 'production',
@@ -738,7 +821,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         final allModulesMap = <String, _DashboardModuleDef>{
           for (final m in [
             ...salesModules,
-            ...purchaseMfgModules,
+            ...purchaseModules,
+            ...inventoryMfgModules,
             ...accountsGstModules,
             ...customersWaModules,
             ...systemModules,
@@ -892,15 +976,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ],
             if (salesModules.isNotEmpty) ...[
               workspaceSection(
-                s.t('ws_sales_billing'),
+                s.t('ws_sale_suite'),
                 salesModules.map(buildModuleTile).toList(),
               ),
               const SizedBox(height: 10),
             ],
-            if (purchaseMfgModules.isNotEmpty) ...[
+            if (purchaseModules.isNotEmpty) ...[
               workspaceSection(
-                s.t('ws_purchase_manufacturing'),
-                purchaseMfgModules.map(buildModuleTile).toList(),
+                s.t('ws_purchase_suite'),
+                purchaseModules.map(buildModuleTile).toList(),
+              ),
+              const SizedBox(height: 10),
+            ],
+            if (inventoryMfgModules.isNotEmpty) ...[
+              workspaceSection(
+                s.t('ws_inventory_mfg'),
+                inventoryMfgModules.map(buildModuleTile).toList(),
               ),
               const SizedBox(height: 10),
             ],

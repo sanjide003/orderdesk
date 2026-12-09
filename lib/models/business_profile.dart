@@ -1,3 +1,5 @@
+import 'voucher_models.dart';
+
 class CustomProfileField {
   final String key;
   final String label;
@@ -88,6 +90,9 @@ class BusinessProfile {
   final bool blockCreditLimitExceeded;
   final String lockedPeriodMonth; // e.g. '2026-11' prevents edits on or before month
 
+  // Phase 11 Configurable Document Numbering Series
+  final Map<String, DocumentSeriesConfig> documentSeries;
+
   const BusinessProfile({
     required this.brandName,
     this.legalName = '',
@@ -126,7 +131,23 @@ class BusinessProfile {
     this.pinnedTabs = defaultPinnedTabs,
     this.blockCreditLimitExceeded = false,
     this.lockedPeriodMonth = '',
+    this.documentSeries = const {},
   });
+
+  DocumentSeriesConfig seriesFor(String typeKey) {
+    final defaults = DocumentSeriesConfig.defaults(invoicePrefix: invoicePrefix);
+    return documentSeries[typeKey] ??
+        defaults[typeKey] ??
+        const DocumentSeriesConfig(prefix: 'DOC-');
+  }
+
+  Map<String, DocumentSeriesConfig> get effectiveDocumentSeries {
+    final defaults = DocumentSeriesConfig.defaults(invoicePrefix: invoicePrefix);
+    return {
+      for (final key in VoucherTypeKey.allKeys)
+        key: documentSeries[key] ?? defaults[key]!,
+    };
+  }
 
   factory BusinessProfile.fromMap(Map<String, dynamic> map) {
     final rawCustom = (map['customFields'] as List<dynamic>? ?? []);
@@ -194,7 +215,30 @@ class BusinessProfile {
       blockCreditLimitExceeded:
           (map['blockCreditLimitExceeded'] ?? false) as bool,
       lockedPeriodMonth: (map['lockedPeriodMonth'] ?? '') as String,
+      documentSeries: _parseSeriesMap(
+        map['documentSeries'],
+        invoicePrefix: (map['invoicePrefix'] ?? 'INV-') as String,
+      ),
     );
+  }
+
+  static Map<String, DocumentSeriesConfig> _parseSeriesMap(
+    dynamic raw, {
+    required String invoicePrefix,
+  }) {
+    final defaults = DocumentSeriesConfig.defaults(invoicePrefix: invoicePrefix);
+    if (raw is! Map) return defaults;
+    final out = Map<String, DocumentSeriesConfig>.from(defaults);
+    for (final entry in raw.entries) {
+      final k = '${entry.key}';
+      if (entry.value is Map) {
+        out[k] = DocumentSeriesConfig.fromMap(
+          Map<String, dynamic>.from(entry.value as Map),
+          defaultPrefix: defaults[k]?.prefix ?? 'DOC-',
+        );
+      }
+    }
+    return out;
   }
 
   Map<String, dynamic> toMap() => {
@@ -235,6 +279,10 @@ class BusinessProfile {
         'pinnedTabs': pinnedTabs,
         'blockCreditLimitExceeded': blockCreditLimitExceeded,
         'lockedPeriodMonth': lockedPeriodMonth,
+        'documentSeries': {
+          for (final entry in effectiveDocumentSeries.entries)
+            entry.key: entry.value.toMap(),
+        },
       };
 
   BusinessProfile copyWith({
@@ -275,6 +323,7 @@ class BusinessProfile {
     List<String>? pinnedTabs,
     bool? blockCreditLimitExceeded,
     String? lockedPeriodMonth,
+    Map<String, DocumentSeriesConfig>? documentSeries,
   }) {
     return BusinessProfile(
       brandName: brandName ?? this.brandName,
@@ -327,6 +376,7 @@ class BusinessProfile {
       blockCreditLimitExceeded:
           blockCreditLimitExceeded ?? this.blockCreditLimitExceeded,
       lockedPeriodMonth: lockedPeriodMonth ?? this.lockedPeriodMonth,
+      documentSeries: documentSeries ?? this.documentSeries,
     );
   }
 }

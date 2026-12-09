@@ -214,6 +214,7 @@ class PurchasePayment {
   final String accountId;
   final String paymentMode;
   final String notes;
+  final String voucherId;
 
   const PurchasePayment({
     required this.id,
@@ -222,6 +223,7 @@ class PurchasePayment {
     required this.accountId,
     this.paymentMode = 'Bank Transfer',
     this.notes = '',
+    this.voucherId = '',
   });
 
   factory PurchasePayment.fromMap(Map<String, dynamic> map) {
@@ -232,6 +234,7 @@ class PurchasePayment {
       accountId: (map['accountId'] ?? 'acc_bank') as String,
       paymentMode: (map['paymentMode'] ?? 'Bank Transfer') as String,
       notes: (map['notes'] ?? '') as String,
+      voucherId: (map['voucherId'] ?? '') as String,
     );
   }
 
@@ -242,6 +245,7 @@ class PurchasePayment {
         'accountId': accountId,
         'paymentMode': paymentMode,
         'notes': notes,
+        'voucherId': voucherId,
       };
 }
 
@@ -270,6 +274,8 @@ class PurchaseModel {
   final String accountId;
   final String paymentMode;
   final List<PurchasePayment> payments;
+  final String sourcePoId;
+  final String sourcePoNumber;
   final String notes;
   final bool isDeleted;
   final DateTime? deletedAt;
@@ -303,6 +309,8 @@ class PurchaseModel {
     this.accountId = 'acc_bank',
     this.paymentMode = 'Bank Transfer',
     this.payments = const [],
+    this.sourcePoId = '',
+    this.sourcePoNumber = '',
     this.notes = '',
     this.isDeleted = false,
     this.deletedAt,
@@ -339,6 +347,8 @@ class PurchaseModel {
     required String accountId,
     required String paymentMode,
     List<PurchasePayment>? existingPayments,
+    String sourcePoId = '',
+    String sourcePoNumber = '',
     String notes = '',
     DateTime? createdAt,
   }) {
@@ -475,6 +485,8 @@ class PurchaseModel {
       accountId: accountId,
       paymentMode: paymentMode,
       payments: resolvedPayments,
+      sourcePoId: sourcePoId,
+      sourcePoNumber: sourcePoNumber,
       notes: notes,
       createdAt: createdAt ?? DateTime.now(),
     );
@@ -513,6 +525,8 @@ class PurchaseModel {
           .map((e) =>
               PurchasePayment.fromMap(Map<String, dynamic>.from(e as Map)))
           .toList(),
+      sourcePoId: (map['sourcePoId'] ?? '') as String,
+      sourcePoNumber: (map['sourcePoNumber'] ?? '') as String,
       notes: (map['notes'] ?? '') as String,
       isDeleted: (map['isDeleted'] ?? false) as bool,
       deletedAt:
@@ -545,6 +559,8 @@ class PurchaseModel {
         'accountId': accountId,
         'paymentMode': paymentMode,
         'payments': payments.map((e) => e.toMap()).toList(),
+        'sourcePoId': sourcePoId,
+        'sourcePoNumber': sourcePoNumber,
         'notes': notes,
         'isDeleted': isDeleted,
         'deletedAt': deletedAt != null ? Timestamp.fromDate(deletedAt!) : null,
@@ -576,6 +592,8 @@ class PurchaseModel {
     String? accountId,
     String? paymentMode,
     List<PurchasePayment>? payments,
+    String? sourcePoId,
+    String? sourcePoNumber,
     String? notes,
     bool? isDeleted,
     DateTime? deletedAt,
@@ -606,6 +624,8 @@ class PurchaseModel {
       accountId: accountId ?? this.accountId,
       paymentMode: paymentMode ?? this.paymentMode,
       payments: payments ?? this.payments,
+      sourcePoId: sourcePoId ?? this.sourcePoId,
+      sourcePoNumber: sourcePoNumber ?? this.sourcePoNumber,
       notes: notes ?? this.notes,
       isDeleted: isDeleted ?? this.isDeleted,
       deletedAt: deletedAt ?? this.deletedAt,

@@ -5,6 +5,7 @@ import '../models/business_profile.dart';
 import '../models/delivery_rules.dart';
 import '../models/order_model.dart';
 import '../models/purchase_models.dart';
+import '../models/voucher_models.dart';
 import '../services/app_strings.dart';
 import '../services/firestore_service.dart';
 import '../services/pincode_service.dart';
@@ -81,6 +82,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   // Phase 7 & 8 Enterprise Controls
   late bool _blockCreditLimitExceeded;
   late TextEditingController _lockedPeriodMonthCtrl;
+
+  // Phase 11 Document Number Series
+  late Map<String, DocumentSeriesConfig> _documentSeries;
+  final Map<String, TextEditingController> _seriesPrefixCtrls = {};
+  final Map<String, TextEditingController> _seriesNextCtrls = {};
+  final Map<String, TextEditingController> _seriesPadCtrls = {};
 
   static const List<int> _presetColors = [
     0xFF0F766E,
@@ -166,6 +173,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _defaultPayrollPaymentMode = profile.defaultPayrollPaymentMode;
     _blockCreditLimitExceeded = profile.blockCreditLimitExceeded;
     _lockedPeriodMonthCtrl.text = profile.lockedPeriodMonth;
+    _documentSeries =
+        Map<String, DocumentSeriesConfig>.from(profile.effectiveDocumentSeries);
+    for (final c in _seriesPrefixCtrls.values) {
+      c.dispose();
+    }
+    for (final c in _seriesNextCtrls.values) {
+      c.dispose();
+    }
+    for (final c in _seriesPadCtrls.values) {
+      c.dispose();
+    }
+    _seriesPrefixCtrls.clear();
+    _seriesNextCtrls.clear();
+    _seriesPadCtrls.clear();
+    for (final key in VoucherTypeKey.allKeys) {
+      final cfg =
+          _documentSeries[key] ?? const DocumentSeriesConfig(prefix: 'DOC-');
+      _seriesPrefixCtrls[key] = TextEditingController(text: cfg.prefix);
+      _seriesNextCtrls[key] = TextEditingController(text: '${cfg.nextNumber}');
+      _seriesPadCtrls[key] = TextEditingController(text: '${cfg.padding}');
+    }
   }
 
   @override
@@ -193,6 +221,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _belowCtrl.dispose();
     _lockedPeriodMonthCtrl.dispose();
     for (final c in _customValueCtrls) {
+      c.dispose();
+    }
+    for (final c in _seriesPrefixCtrls.values) {
+      c.dispose();
+    }
+    for (final c in _seriesNextCtrls.values) {
+      c.dispose();
+    }
+    for (final c in _seriesPadCtrls.values) {
       c.dispose();
     }
     super.dispose();
@@ -371,6 +408,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
           defaultPayrollPaymentMode: _defaultPayrollPaymentMode,
           blockCreditLimitExceeded: _blockCreditLimitExceeded,
           lockedPeriodMonth: _lockedPeriodMonthCtrl.text.trim(),
+          documentSeries: {
+            for (final key in VoucherTypeKey.allKeys)
+              key: (_documentSeries[key] ??
+                      const DocumentSeriesConfig(prefix: 'DOC-'))
+                  .copyWith(
+                prefix: _seriesPrefixCtrls[key]?.text.trim().isNotEmpty == true
+                    ? _seriesPrefixCtrls[key]!.text.trim()
+                    : (_documentSeries[key]?.prefix ?? 'DOC-'),
+                nextNumber: (int.tryParse(
+                            _seriesNextCtrls[key]?.text.trim() ?? '') ??
+                        _documentSeries[key]?.nextNumber ??
+                        1)
+                    .clamp(1, 9999999),
+                padding: (int.tryParse(
+                            _seriesPadCtrls[key]?.text.trim() ?? '') ??
+                        _documentSeries[key]?.padding ??
+                        4)
+                    .clamp(2, 8),
+              ),
+          },
         ),
       );
       await widget.service.saveDeliveryRules(
@@ -1193,6 +1250,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           },
                         ),
                       ),
+                      const SizedBox(height: 10),
+                      _CardBox(
+                        title: s.t('doc_series_title'),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              s.t('doc_series_sub'),
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: Colors.grey.shade600,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            for (final typeKey in VoucherTypeKey.allKeys) ...[
+                              _buildSeriesRow(
+                                typeKey: typeKey,
+                                s: s,
+                                primary: primary,
+                              ),
+                              const Divider(height: 14),
+                            ],
+                            SizedBox(
+                              width: double.infinity,
+                              child: FilledButton.icon(
+                                onPressed: _saving
+                                    ? null
+                                    : () => _saveSettings(liveProfile, s),
+                                icon: const Icon(Icons.save, size: 18),
+                                label: Text(s.t('save_settings')),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                       const SizedBox(height: 12),
                       SizedBox(
                         width: double.infinity,
@@ -1233,6 +1325,163 @@ class _SettingsScreenState extends State<SettingsScreen> {
           },
         );
       },
+    );
+  }
+
+  String _seriesLabel(AppStrings s, String typeKey) {
+    switch (typeKey) {
+      case VoucherTypeKey.saleInvoice:
+        return s.t('tile_sale_invoice');
+      case VoucherTypeKey.mobilePos:
+        return s.t('tile_mobile_pos');
+      case VoucherTypeKey.quotation:
+        return s.t('tile_estimate_quotation');
+      case VoucherTypeKey.proforma:
+        return s.t('tile_proforma_invoice');
+      case VoucherTypeKey.saleOrder:
+        return s.t('tile_sale_order');
+      case VoucherTypeKey.deliveryChallan:
+        return s.t('tile_delivery_challan');
+      case VoucherTypeKey.paymentIn:
+        return s.t('tile_payment_in');
+      case VoucherTypeKey.creditNote:
+        return s.t('tile_sale_return');
+      case VoucherTypeKey.purchaseOrder:
+        return s.t('tile_purchase_order');
+      case VoucherTypeKey.purchaseBill:
+        return s.t('tile_purchase_bills');
+      case VoucherTypeKey.paymentOut:
+        return s.t('tile_payment_out');
+      case VoucherTypeKey.debitNote:
+        return s.t('tile_purchase_return');
+      default:
+        return typeKey;
+    }
+  }
+
+  Widget _buildSeriesRow({
+    required String typeKey,
+    required AppStrings s,
+    required Color primary,
+  }) {
+    final cfg =
+        _documentSeries[typeKey] ?? const DocumentSeriesConfig(prefix: 'DOC-');
+    final pCtrl = _seriesPrefixCtrls[typeKey];
+    final nCtrl = _seriesNextCtrls[typeKey];
+    final dCtrl = _seriesPadCtrls[typeKey];
+    final previewText = cfg
+        .copyWith(
+          prefix: pCtrl?.text.trim().isNotEmpty == true
+              ? pCtrl!.text.trim()
+              : cfg.prefix,
+          nextNumber: (int.tryParse(nCtrl?.text.trim() ?? '') ?? cfg.nextNumber)
+              .clamp(1, 9999999),
+          padding: (int.tryParse(dCtrl?.text.trim() ?? '') ?? cfg.padding)
+              .clamp(2, 8),
+        )
+        .preview(DateTime.now());
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                _seriesLabel(s, typeKey),
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: primary.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                '${s.t("preview_label")}: $previewText',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: primary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              flex: 3,
+              child: TextField(
+                controller: pCtrl,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  labelText: s.t('invoice_prefix'),
+                  isDense: true,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              flex: 2,
+              child: TextField(
+                controller: nCtrl,
+                keyboardType: TextInputType.number,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  labelText: s.t('next_seq_label'),
+                  isDense: true,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              flex: 2,
+              child: TextField(
+                controller: dCtrl,
+                keyboardType: TextInputType.number,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  labelText: s.t('padding_digits_label'),
+                  isDense: true,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          controlAffinity: ListTileControlAffinity.leading,
+          title: Text(
+            s.t('include_fy_label'),
+            style: const TextStyle(fontSize: 12),
+          ),
+          value: cfg.includeFy,
+          onChanged: (v) {
+            if (v == null) return;
+            setState(() {
+              _documentSeries[typeKey] = cfg.copyWith(includeFy: v);
+            });
+          },
+        ),
+      ],
     );
   }
 }
