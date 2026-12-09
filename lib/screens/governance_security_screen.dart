@@ -9,6 +9,7 @@ import '../services/file_export_bridge.dart';
 import '../services/firestore_service.dart';
 import '../services/pdf_document_service.dart';
 import '../services/ui_helpers.dart';
+import '../services/whatsapp_service.dart';
 import '../widgets/compact_ui.dart';
 
 class GovernanceSecurityScreen extends StatefulWidget {
@@ -83,7 +84,23 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
     }
   }
 
-  Future<void> _openStaffInviteDialog([StaffRoleAccess? roleItem]) async {
+  Future<void> _sendResetEmail(String email) async {
+    final s = widget.s;
+    final res = await widget.service.sendStaffPasswordResetEmail(email);
+    if (!mounted) return;
+    if (res == 'sent') {
+      UiHelpers.showFeedback(context, '${s.t('reset_password_sent')} $email');
+    } else {
+      final errDetail = res.startsWith('error:')
+          ? res.replaceFirst('error:', '')
+          : s.t('reset_password_failed');
+      UiHelpers.showFeedback(context, errDetail, isError: true);
+    }
+  }
+
+  Future<void> _openStaffInviteDialog(
+    [StaffRoleAccess? roleItem, String? tempPassword]
+  ) async {
     final s = widget.s;
     final appOrigin = Uri.base.scheme.startsWith('http')
         ? Uri.base.origin
@@ -91,13 +108,18 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
     final emailText = roleItem?.email ?? '<staff-email@company.com>';
     final roleName =
         roleItem != null ? _roleLabel(roleItem.role) : s.t('role_sales');
-    final inviteMessage = [
+    final cleanPass = (tempPassword ?? '').trim();
+    final inviteLines = <String>[
       '${widget.profile.brandName} — OrderDesk ERP Staff Access',
       'App Link: $appOrigin',
       'Login Email: $emailText',
       'Assigned Role: $roleName',
-      'Please sign in with the email & temporary password shared by the admin.',
-    ].join('\n');
+      if (cleanPass.isNotEmpty) 'Temporary Password: $cleanPass',
+      if (cleanPass.isEmpty)
+        'Sign in with your password (or use Forgot Password / Activate Login on the sign-in screen).',
+    ];
+    final inviteMessage = inviteLines.join('\n');
+    final phoneCtrl = TextEditingController();
 
     await showDialog(
       context: context,
@@ -111,15 +133,13 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  '1. Assign the staff email & role here in "Team Roles".\n'
-                  '2. Open Firebase Console -> Authentication -> Users -> Add user with the exact same email and set a password.\n'
-                  '3. Copy the invite message below and send it to the staff member.',
+                  s.t('staff_invite_summary'),
                   style: TextStyle(
                       fontSize: 12.5,
-                      height: 1.45,
+                      height: 1.4,
                       color: Colors.grey.shade800),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
@@ -129,7 +149,19 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                   ),
                   child: SelectableText(
                     inviteMessage,
-                    style: const TextStyle(fontSize: 12, height: 1.35),
+                    style: const TextStyle(fontSize: 12, height: 1.38),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  decoration: InputDecoration(
+                    labelText: s.t('staff_phone_optional'),
+                    prefixIcon: const Icon(Icons.phone_outlined, size: 18),
+                    isDense: true,
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
                   ),
                 ),
               ],
@@ -141,7 +173,7 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
             onPressed: () => Navigator.pop(dCtx),
             child: Text(s.t('close')),
           ),
-          FilledButton.icon(
+          OutlinedButton.icon(
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: inviteMessage));
               if (dCtx.mounted) Navigator.pop(dCtx);
@@ -149,12 +181,36 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                 UiHelpers.showFeedback(context, s.t('copy_invite_msg'));
               }
             },
-            icon: const Icon(Icons.copy_rounded, size: 17),
+            icon: const Icon(Icons.copy_rounded, size: 16),
             label: Text(s.t('copy_invite_msg')),
+          ),
+          FilledButton.icon(
+            onPressed: () async {
+              final ok = await WhatsAppService.openDirectChat(
+                phone: phoneCtrl.text.trim(),
+                message: inviteMessage,
+                logMeta: WhatsAppLogMeta(
+                  recipientName: roleItem?.name ?? emailText,
+                  stage: 'staff_invite',
+                  lang: s.lang,
+                ),
+                logWhenEmptyPhone: true,
+              );
+              if (dCtx.mounted) Navigator.pop(dCtx);
+              if (!ok && mounted) {
+                await Clipboard.setData(ClipboardData(text: inviteMessage));
+                if (mounted) {
+                  UiHelpers.showFeedback(context, s.t('copy_invite_msg'));
+                }
+              }
+            },
+            icon: const Icon(Icons.send_rounded, size: 16),
+            label: Text(s.t('send_whatsapp_invite')),
           ),
         ],
       ),
     );
+    phoneCtrl.dispose();
   }
 
   Future<void> _openRoleDialog({StaffRoleAccess? existing}) async {
@@ -164,9 +220,11 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
     final passCtrl = TextEditingController();
     String role = existing?.role ?? 'sales';
     bool active = existing?.active ?? true;
-    bool createLogin = false;
     bool obscurePass = true;
     bool saving = false;
+
+    StaffRoleAccess? savedRoleForInvite;
+    String? createdPasswordForInvite;
 
     await showDialog(
       context: context,
@@ -176,6 +234,7 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 TextField(
                   controller: emailCtrl,
@@ -222,40 +281,38 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                   value: active,
                   onChanged: (v) => setDlg(() => active = v),
                 ),
-                if (existing == null) ...[
-                  SwitchListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      s.t('create_staff_login_toggle'),
-                      style: const TextStyle(fontSize: 12.5),
-                    ),
-                    value: createLogin,
-                    onChanged: (v) => setDlg(() => createLogin = v),
-                  ),
-                  if (createLogin) ...[
-                    const SizedBox(height: 4),
-                    TextField(
-                      controller: passCtrl,
-                      obscureText: obscurePass,
-                      decoration: InputDecoration(
-                        labelText: '${s.t('password')} (min 6 chars)',
-                        isDense: true,
-                        border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10)),
-                        suffixIcon: IconButton(
-                          icon: Icon(
-                            obscurePass
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                            size: 18,
-                          ),
-                          onPressed: () =>
-                              setDlg(() => obscurePass = !obscurePass),
-                        ),
+                const SizedBox(height: 4),
+                TextField(
+                  controller: passCtrl,
+                  obscureText: obscurePass,
+                  decoration: InputDecoration(
+                    labelText: s.t('staff_password_optional_label'),
+                    helperText: s.t('staff_password_optional_hint'),
+                    helperMaxLines: 2,
+                    isDense: true,
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        obscurePass
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                        size: 18,
                       ),
+                      onPressed: () =>
+                          setDlg(() => obscurePass = !obscurePass),
                     ),
-                  ],
+                  ),
+                ),
+                if (existing != null) ...[
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: saving
+                        ? null
+                        : () => _sendResetEmail(existing.email),
+                    icon: const Icon(Icons.lock_reset_outlined, size: 17),
+                    label: Text(s.t('reset_password_email')),
+                  ),
                 ],
               ],
             ),
@@ -270,14 +327,13 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                   ? null
                   : () async {
                       final cleanEmail = emailCtrl.text.trim().toLowerCase();
+                      final rawPass = passCtrl.text.trim();
                       if (!cleanEmail.contains('@')) {
                         UiHelpers.showFeedback(dCtx, s.t('fill_required_fields'),
                             isError: true);
                         return;
                       }
-                      if (existing == null &&
-                          createLogin &&
-                          passCtrl.text.trim().length < 6) {
+                      if (rawPass.isNotEmpty && rawPass.length < 6) {
                         UiHelpers.showFeedback(
                           dCtx,
                           '${s.t('password')}: min 6 chars',
@@ -287,26 +343,29 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                       }
                       setDlg(() => saving = true);
                       try {
-                        await widget.service.saveStaffRole(StaffRoleAccess(
+                        final roleRecord = StaffRoleAccess(
                           id: StaffRoleAccess.normalizeEmailId(cleanEmail),
                           email: cleanEmail,
                           name: nameCtrl.text.trim(),
                           role: role,
                           active: active,
                           updatedAt: DateTime.now(),
-                        ));
+                        );
+                        await widget.service.saveStaffRole(roleRecord);
 
                         String feedbackMsg = s.t('saved');
                         bool isErrFeedback = false;
 
-                        if (existing == null && createLogin) {
+                        if (rawPass.isNotEmpty) {
                           final authStatus =
                               await widget.service.createStaffAuthLogin(
                             email: cleanEmail,
-                            password: passCtrl.text.trim(),
+                            password: rawPass,
                           );
                           if (authStatus == 'created') {
                             feedbackMsg = s.t('staff_login_created');
+                            savedRoleForInvite = roleRecord;
+                            createdPasswordForInvite = rawPass;
                           } else if (authStatus == 'already_exists') {
                             feedbackMsg = s.t('staff_login_exists');
                           } else if (authStatus == 'email_auth_disabled') {
@@ -345,6 +404,15 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
     emailCtrl.dispose();
     nameCtrl.dispose();
     passCtrl.dispose();
+
+    if (mounted &&
+        savedRoleForInvite != null &&
+        createdPasswordForInvite != null) {
+      await _openStaffInviteDialog(
+        savedRoleForInvite,
+        createdPasswordForInvite,
+      );
+    }
   }
 
   @override
@@ -502,6 +570,14 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                                                 size: 18),
                                             onPressed: () =>
                                                 _openStaffInviteDialog(r),
+                                          ),
+                                          IconButton(
+                                            tooltip: s.t('reset_password_email'),
+                                            icon: const Icon(
+                                                Icons.lock_reset_outlined,
+                                                size: 19),
+                                            onPressed: () =>
+                                                _sendResetEmail(r.email),
                                           ),
                                           IconButton(
                                             icon: const Icon(

@@ -14,20 +14,73 @@ class _LoginScreenState extends State<LoginScreen> {
   final _passwordCtrl = TextEditingController();
   bool _loading = false;
   bool _obscure = true;
+  bool _activateStaffMode = false;
   String? _error;
+  String? _info;
 
-  Future<void> _signIn() async {
+  @override
+  void dispose() {
+    _emailCtrl.dispose();
+    _passwordCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final email = _emailCtrl.text.trim();
+    final pass = _passwordCtrl.text.trim();
+    if (!email.contains('@') || pass.length < 6) {
+      setState(() {
+        _error = 'Enter a valid email and 6+ character password';
+        _info = null;
+      });
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
+      _info = null;
     });
     try {
-      await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: _emailCtrl.text.trim(),
-        password: _passwordCtrl.text.trim(),
-      );
+      if (_activateStaffMode) {
+        await FirebaseAuth.instance.createUserWithEmailAndPassword(
+          email: email,
+          password: pass,
+        );
+      } else {
+        await FirebaseAuth.instance.signInWithEmailAndPassword(
+          email: email,
+          password: pass,
+        );
+      }
     } on FirebaseAuthException catch (e) {
-      setState(() => _error = e.message ?? 'Login failed');
+      setState(() => _error = e.message ?? 'Authentication failed');
+    } catch (e) {
+      setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _sendForgotPassword() async {
+    const s = AppStrings('en');
+    final email = _emailCtrl.text.trim();
+    if (!email.contains('@')) {
+      setState(() {
+        _error = s.t('enter_email_for_reset');
+        _info = null;
+      });
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+      _info = null;
+    });
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+      setState(() => _info = '${s.t('reset_password_sent')} $email');
+    } on FirebaseAuthException catch (e) {
+      setState(() => _error = e.message ?? s.t('reset_password_failed'));
     } catch (e) {
       setState(() => _error = e.toString());
     } finally {
@@ -95,6 +148,25 @@ class _LoginScreenState extends State<LoginScreen> {
                       style:
                           TextStyle(fontSize: 13, color: Colors.grey.shade600),
                     ),
+                    if (_activateStaffMode) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: cs.primary.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          s.t('staff_activate_hint'),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: cs.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 20),
                     TextField(
                       controller: _emailCtrl,
@@ -111,7 +183,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     TextField(
                       controller: _passwordCtrl,
                       obscureText: _obscure,
-                      onSubmitted: (_) => _signIn(),
+                      onSubmitted: (_) => _submit(),
                       decoration: InputDecoration(
                         labelText: s.t('password'),
                         prefixIcon: const Icon(Icons.lock_outline, size: 19),
@@ -130,17 +202,42 @@ class _LoginScreenState extends State<LoginScreen> {
                             borderRadius: BorderRadius.circular(12)),
                       ),
                     ),
+                    if (!_activateStaffMode)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: _loading ? null : _sendForgotPassword,
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 4, vertical: 2),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: Text(
+                            s.t('forgot_password'),
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ),
                     if (_error != null) ...[
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 8),
                       Text(_error!,
                           style: const TextStyle(
                               color: Colors.red, fontSize: 12)),
                     ],
-                    const SizedBox(height: 18),
+                    if (_info != null) ...[
+                      const SizedBox(height: 8),
+                      Text(_info!,
+                          style: TextStyle(
+                              color: Colors.green.shade700,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600)),
+                    ],
+                    const SizedBox(height: 14),
                     SizedBox(
                       height: 46,
                       child: FilledButton(
-                        onPressed: _loading ? null : _signIn,
+                        onPressed: _loading ? null : _submit,
                         style: FilledButton.styleFrom(
                           shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12)),
@@ -152,9 +249,29 @@ class _LoginScreenState extends State<LoginScreen> {
                                 child: CircularProgressIndicator(
                                     strokeWidth: 2, color: Colors.white),
                               )
-                            : Text(s.t('sign_in'),
+                            : Text(
+                                _activateStaffMode
+                                    ? s.t('staff_activate_btn')
+                                    : s.t('sign_in'),
                                 style: const TextStyle(
-                                    fontWeight: FontWeight.w700)),
+                                    fontWeight: FontWeight.w700),
+                              ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: _loading
+                          ? null
+                          : () => setState(() {
+                                _activateStaffMode = !_activateStaffMode;
+                                _error = null;
+                                _info = null;
+                              }),
+                      child: Text(
+                        _activateStaffMode
+                            ? s.t('staff_back_to_signin')
+                            : s.t('staff_activate_toggle'),
+                        style: const TextStyle(fontSize: 12),
                       ),
                     ),
                   ],

@@ -1987,6 +1987,12 @@ class FirestoreService {
         password: password,
       );
       await secondaryAuth.signOut();
+      await logAudit(
+        action: 'CREATE_LOGIN',
+        entityType: 'staff_role',
+        entityId: StaffRoleAccess.normalizeEmailId(email),
+        summary: 'Auto-created Firebase Auth login for ${email.trim().toLowerCase()}',
+      );
       return 'created';
     } on FirebaseAuthException catch (e) {
       switch (e.code) {
@@ -2009,6 +2015,25 @@ class FirestoreService {
           await tempApp.delete();
         } catch (_) {}
       }
+    }
+  }
+
+  Future<String> sendStaffPasswordResetEmail(String email) async {
+    final cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail.contains('@')) return 'invalid_email';
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: cleanEmail);
+      await logAudit(
+        action: 'RESET_PASSWORD_EMAIL',
+        entityType: 'staff_role',
+        entityId: StaffRoleAccess.normalizeEmailId(cleanEmail),
+        summary: 'Sent password reset email to $cleanEmail',
+      );
+      return 'sent';
+    } on FirebaseAuthException catch (e) {
+      return 'error:${e.message ?? e.code}';
+    } catch (e) {
+      return 'error:$e';
     }
   }
 
