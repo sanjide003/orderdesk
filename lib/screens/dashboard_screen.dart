@@ -859,7 +859,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         final systemModules = [
           _DashboardModuleDef(
             keyId: 'erp_plan',
-            icon: Icons.fact_check_rounded,
+            icon: Icons.menu_book_rounded,
             color: primary,
             title: s.t('tile_erp_plan'),
             onTap: widget.onOpenErpPlan,

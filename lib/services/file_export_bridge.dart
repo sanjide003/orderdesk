@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import 'app_strings.dart';
+import 'media_file_cache_stub.dart'
+    if (dart.library.io) 'media_file_cache_io.dart';
 import 'pdf_document_service.dart';
 import 'ui_helpers.dart';
 import 'web_pwa_bridge_stub.dart'
@@ -14,11 +16,13 @@ class ShareMediaAttachment {
   final Uint8List bytes;
   final String filename;
   final String mimeType;
+  final String? cacheKey;
 
   const ShareMediaAttachment({
     required this.bytes,
     required this.filename,
     this.mimeType = 'image/png',
+    this.cacheKey,
   });
 }
 
@@ -65,15 +69,17 @@ class FileExportBridge {
     required String filename,
     required String mimeType,
     String? textPreview,
+    String? cacheKey,
   }) async {
     if (bytes.isEmpty) return;
     final caption = (textPreview != null && textPreview.trim().isNotEmpty)
         ? textPreview.trim()
         : filename;
     try {
-      final xfile = XFile.fromData(
-        bytes,
-        name: filename,
+      final xfile = await MediaFileCachePlatform.materializeXFile(
+        bytes: bytes,
+        cacheKey: cacheKey ?? 'file_${bytes.length}_${filename.hashCode}',
+        filename: filename,
         mimeType: mimeType,
       );
       await SharePlus.instance.share(
@@ -98,7 +104,7 @@ class FileExportBridge {
     }
   }
 
-  /// Shares one or more PNG/binary media attachments alongside a formatted text caption via OS Share Sheet.
+  /// Shares one or more PNG/JPEG media attachments alongside a formatted text caption via OS Share Sheet.
   static Future<bool> shareMultipleFilesWithText({
     required List<ShareMediaAttachment> attachments,
     required String message,
@@ -116,10 +122,18 @@ class FileExportBridge {
     }
 
     try {
-      final xfiles = [
-        for (final a in validFiles)
-          XFile.fromData(a.bytes, name: a.filename, mimeType: a.mimeType),
-      ];
+      final xfiles = <XFile>[];
+      for (final a in validFiles) {
+        xfiles.add(
+          await MediaFileCachePlatform.materializeXFile(
+            bytes: a.bytes,
+            cacheKey:
+                a.cacheKey ?? 'media_${a.bytes.length}_${a.filename.hashCode}',
+            filename: a.filename,
+            mimeType: a.mimeType,
+          ),
+        );
+      }
       await SharePlus.instance.share(
         ShareParams(
           files: xfiles,

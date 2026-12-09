@@ -252,8 +252,7 @@ class _BulkWhatsAppScreenState extends State<BulkWhatsAppScreen> {
       profile: profile,
       attachPaymentQr: TemplateEngine.hasPaymentQrPlaceholder(rawBody) &&
           profile.hasAnyPaymentQr,
-      attachBrandLogo: TemplateEngine.hasBrandLogoPlaceholder(rawBody) &&
-          profile.hasCustomLogo,
+      attachBrandLogo: TemplateEngine.hasBrandLogoPlaceholder(rawBody),
       qrAmount: dueAmt > 0.01 ? dueAmt : null,
       qrNote: current.order?.displayInvoiceNumber.isNotEmpty == true
           ? 'Bill ${current.order!.displayInvoiceNumber}'

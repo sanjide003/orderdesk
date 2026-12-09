@@ -17,6 +17,7 @@ import '../services/firestore_service.dart';
 import '../services/lakfa_seed_data.dart';
 import '../services/sidebar_search_service.dart';
 import '../services/ui_helpers.dart';
+import '../services/whatsapp_service.dart';
 import '../widgets/brand_media_widgets.dart';
 import '../widgets/compact_ui.dart';
 import '../widgets/update_dialog.dart';
@@ -188,6 +189,7 @@ class _HomeShellState extends State<HomeShell> {
                     );
                     final s = AppStrings(activeLang);
                     final primary = Color(activeColorHex);
+                    WhatsAppService.preloadProfileMedia(profile);
 
                 return Theme(
                   data: CompactButtonStyles.applyCompactTheme(
@@ -730,9 +732,9 @@ class _HomeShellState extends State<HomeShell> {
                                         _SidebarItem(
                                           keyId: 'erp_plan',
                                           index: 14,
-                                          icon: Icons.fact_check_outlined,
+                                          icon: Icons.menu_book_outlined,
                                           selectedIcon:
-                                              Icons.fact_check_rounded,
+                                              Icons.menu_book_rounded,
                                           label: s.t('tile_erp_plan'),
                                         ),
                                         _SidebarItem(

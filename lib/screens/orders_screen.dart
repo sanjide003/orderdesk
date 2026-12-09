@@ -1386,9 +1386,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
       attachPaymentQr: !forceTextOnly &&
           (built.includePaymentQr || stage == 'payment') &&
           widget.profile.hasAnyPaymentQr,
-      attachBrandLogo: !forceTextOnly &&
-          built.includeBrandLogo &&
-          widget.profile.hasCustomLogo,
+      attachBrandLogo: !forceTextOnly && built.includeBrandLogo,
       qrAmount: dueAmt,
       qrNote: 'Invoice ${order.displayInvoiceNumber}',
       qrTrRef: order.displayInvoiceNumber,

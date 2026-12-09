@@ -668,8 +668,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
           profile: widget.profile,
           attachPaymentQr: (built.includePaymentQr || built.stage == 'payment') &&
               widget.profile.hasAnyPaymentQr,
-          attachBrandLogo:
-              built.includeBrandLogo && widget.profile.hasCustomLogo,
+          attachBrandLogo: built.includeBrandLogo,
           qrAmount: dueAmt > 0.01 ? dueAmt : effectiveTotal,
           qrNote: 'Bill $invNo',
           qrTrRef: invNo,

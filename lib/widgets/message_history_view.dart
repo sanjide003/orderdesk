@@ -603,8 +603,7 @@ class _OrderReadyMessageBanner extends StatelessWidget {
                       attachPaymentQr: (built.includePaymentQr ||
                               built.stage == 'payment') &&
                           profile.hasAnyPaymentQr,
-                      attachBrandLogo:
-                          built.includeBrandLogo && profile.hasCustomLogo,
+                      attachBrandLogo: built.includeBrandLogo,
                       qrAmount: dueAmt,
                       qrNote: 'Invoice ${order.displayInvoiceNumber}',
                       qrTrRef: order.displayInvoiceNumber,

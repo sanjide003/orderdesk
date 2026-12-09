@@ -33,9 +33,7 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen>
-    with SingleTickerProviderStateMixin {
-  late TabController _settingsTabCtrl;
+class _SettingsScreenState extends State<SettingsScreen> {
   int _activeSettingsTab = 0;
   late TextEditingController _brandCtrl;
   late TextEditingController _legalNameCtrl;
@@ -113,13 +111,6 @@ class _SettingsScreenState extends State<SettingsScreen>
   @override
   void initState() {
     super.initState();
-    _settingsTabCtrl = TabController(length: 4, vsync: this);
-    _settingsTabCtrl.addListener(() {
-      if (!_settingsTabCtrl.indexIsChanging &&
-          _activeSettingsTab != _settingsTabCtrl.index) {
-        setState(() => _activeSettingsTab = _settingsTabCtrl.index);
-      }
-    });
     _brandCtrl = TextEditingController();
     _legalNameCtrl = TextEditingController();
     _taglineCtrl = TextEditingController();
@@ -227,7 +218,6 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   @override
   void dispose() {
-    _settingsTabCtrl.dispose();
     _brandCtrl.dispose();
     _legalNameCtrl.dispose();
     _taglineCtrl.dispose();
@@ -644,52 +634,50 @@ class _SettingsScreenState extends State<SettingsScreen>
                   child: Column(
                     children: [
                       Container(
-                        margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                        margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                        padding: const EdgeInsets.all(3),
                         decoration: BoxDecoration(
                           color: Colors.white,
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(color: Colors.black12),
                         ),
-                        child: TabBar(
-                          controller: _settingsTabCtrl,
-                          isScrollable: true,
-                          tabAlignment: TabAlignment.start,
-                          labelColor: primary,
-                          unselectedLabelColor: Colors.grey.shade700,
-                          indicatorColor: primary,
-                          indicatorWeight: 2.5,
-                          dividerColor: Colors.transparent,
-                          labelStyle: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                          onTap: (idx) {
-                            if (_activeSettingsTab != idx) {
-                              setState(() => _activeSettingsTab = idx);
-                            }
-                          },
-                          tabs: [
-                            Tab(
-                              icon: const Icon(Icons.storefront_outlined,
-                                  size: 17),
-                              iconMargin: const EdgeInsets.only(bottom: 2),
-                              text: s.t('settings_tab_brand'),
+                        child: Row(
+                          children: [
+                            _CompactSettingsSubTab(
+                              icon: Icons.storefront_outlined,
+                              activeIcon: Icons.storefront_rounded,
+                              label: s.t('settings_tab_brand'),
+                              selected: _activeSettingsTab == 0,
+                              primary: primary,
+                              onTap: () =>
+                                  setState(() => _activeSettingsTab = 0),
                             ),
-                            Tab(
-                              icon: const Icon(Icons.qr_code_2_rounded,
-                                  size: 17),
-                              iconMargin: const EdgeInsets.only(bottom: 2),
-                              text: s.t('settings_tab_payment'),
+                            _CompactSettingsSubTab(
+                              icon: Icons.qr_code_2_outlined,
+                              activeIcon: Icons.qr_code_2_rounded,
+                              label: s.t('settings_tab_payment'),
+                              selected: _activeSettingsTab == 1,
+                              primary: primary,
+                              onTap: () =>
+                                  setState(() => _activeSettingsTab = 1),
                             ),
-                            Tab(
-                              icon: const Icon(Icons.tune_rounded, size: 17),
-                              iconMargin: const EdgeInsets.only(bottom: 2),
-                              text: s.t('settings_tab_erp'),
+                            _CompactSettingsSubTab(
+                              icon: Icons.tune_outlined,
+                              activeIcon: Icons.tune_rounded,
+                              label: s.t('settings_tab_erp'),
+                              selected: _activeSettingsTab == 2,
+                              primary: primary,
+                              onTap: () =>
+                                  setState(() => _activeSettingsTab = 2),
                             ),
-                            Tab(
-                              icon: const Icon(Icons.tag_rounded, size: 17),
-                              iconMargin: const EdgeInsets.only(bottom: 2),
-                              text: s.t('settings_tab_system'),
+                            _CompactSettingsSubTab(
+                              icon: Icons.tag_outlined,
+                              activeIcon: Icons.tag_rounded,
+                              label: s.t('settings_tab_system'),
+                              selected: _activeSettingsTab == 3,
+                              primary: primary,
+                              onTap: () =>
+                                  setState(() => _activeSettingsTab = 3),
                             ),
                           ],
                         ),
@@ -2101,6 +2089,75 @@ class _CardBox extends StatelessWidget {
           const SizedBox(height: 8),
           child,
         ],
+      ),
+    );
+  }
+}
+
+class _CompactSettingsSubTab extends StatelessWidget {
+  final IconData icon;
+  final IconData activeIcon;
+  final String label;
+  final bool selected;
+  final Color primary;
+  final VoidCallback onTap;
+
+  const _CompactSettingsSubTab({
+    required this.icon,
+    required this.activeIcon,
+    required this.label,
+    required this.selected,
+    required this.primary,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Material(
+        color: selected
+            ? primary.withValues(alpha: 0.11)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(9),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(9),
+          child: Container(
+            height: 46,
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(9),
+              border: selected
+                  ? Border(
+                      bottom: BorderSide(color: primary, width: 2.2),
+                    )
+                  : null,
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  selected ? activeIcon : icon,
+                  size: 17,
+                  color: selected ? primary : const Color(0xFF475569),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                    color: selected ? primary : const Color(0xFF334155),
+                    height: 1.1,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

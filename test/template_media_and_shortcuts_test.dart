@@ -145,25 +145,56 @@ void main() {
       expect(orderQr.upiUri.contains('am=750.00'), true);
     });
 
-    test('generates PNG QR bytes and resolves QR + Logo attachments', () {
+    test(
+        'detects image formats, composes combined Logo+QR card, and attaches fallback logo',
+        () {
       final profile = makeProfile();
       final qrPng = BrandMediaHelper.generateQrPngBytes(
         profile.resolvePaymentQr(amount: 450).upiUri,
       );
       expect(qrPng.length, greaterThan(8));
-      expect(qrPng.sublist(0, 4), equals([0x89, 0x50, 0x4E, 0x47]));
+      expect(BrandMediaHelper.isPngBytes(qrPng), true);
+      expect(BrandMediaHelper.detectImageFormat(qrPng).ext, 'png');
+      expect(BrandMediaHelper.detectImageFormat(qrPng).mimeType, 'image/png');
 
-      final files = WhatsAppService.buildMediaAttachments(
+      final rawLogo = Uint8List.fromList(base64Decode(tinyPngBase64));
+
+      // Both Logo + QR => single combined crisp PNG card so WhatsApp keeps image & caption
+      final combinedFiles = WhatsAppService.buildMediaAttachments(
         profile: profile,
         includePaymentQr: true,
         includeBrandLogo: true,
         amount: 450,
         trRef: 'INV-009',
       );
-      expect(files.length, 2);
-      expect(files[0].filename, 'UPI_QR_INV-009.png');
-      expect(files[1].filename, 'Brand_Logo.png');
-      expect(files[1].bytes, equals(Uint8List.fromList(base64Decode(tinyPngBase64))));
+      expect(combinedFiles.length, 1);
+      expect(combinedFiles[0].filename, 'Brand_Payment_QR_INV-009.png');
+      expect(combinedFiles[0].mimeType, 'image/png');
+      expect(BrandMediaHelper.isPngBytes(combinedFiles[0].bytes), true);
+
+      // QR only
+      final qrOnly = WhatsAppService.buildMediaAttachments(
+        profile: profile,
+        includePaymentQr: true,
+        includeBrandLogo: false,
+        amount: 450,
+        trRef: 'INV-010',
+      );
+      expect(qrOnly.length, 1);
+      expect(qrOnly[0].filename, 'UPI_QR_INV-010.png');
+      expect(qrOnly[0].mimeType, 'image/png');
+
+      // Fallback logo when profile has no uploaded logo
+      final noCustomLogoProfile = makeProfile(brandLogoBase64: '');
+      final logoFallback = WhatsAppService.buildMediaAttachments(
+        profile: noCustomLogoProfile,
+        includePaymentQr: false,
+        includeBrandLogo: true,
+        fallbackLogoBytes: rawLogo,
+      );
+      expect(logoFallback.length, 1);
+      expect(logoFallback[0].filename, 'Brand_Logo.png');
+      expect(logoFallback[0].bytes, equals(rawLogo));
     });
   });
 }

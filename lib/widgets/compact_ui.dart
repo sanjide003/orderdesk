@@ -72,9 +72,14 @@ class CompactButtonStyles {
         ),
       ),
       chipTheme: base.chipTheme.copyWith(
+        backgroundColor: const Color(0xFFF1F5F9),
         labelPadding: const EdgeInsets.symmetric(horizontal: 5),
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        labelStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+        labelStyle: const TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+          color: Color(0xFF0F172A),
+        ),
       ),
       popupMenuTheme: PopupMenuThemeData(
         color: Colors.white,

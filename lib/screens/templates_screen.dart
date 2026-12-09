@@ -38,6 +38,18 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
   final Map<String, String> _cardLang = {}; // tplId -> 'ml' | 'en' | 'manglish'
 
   @override
+  void initState() {
+    super.initState();
+    WhatsAppService.preloadProfileMedia(widget.profile);
+  }
+
+  @override
+  void didUpdateWidget(covariant TemplatesScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    WhatsAppService.preloadProfileMedia(widget.profile);
+  }
+
+  @override
   void dispose() {
     _phoneCtrl.dispose();
     super.dispose();
@@ -455,18 +467,26 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                                             backgroundColor:
                                                 (v == '{{brand_logo}}' ||
                                                         v == '{{payment_qr}}')
-                                                    ? const Color(0xFF0F766E)
-                                                        .withValues(alpha: 0.08)
-                                                    : null,
+                                                    ? const Color(0xFFE6F4F1)
+                                                    : const Color(0xFFF1F5F9),
+                                            side: BorderSide(
+                                              color: (v == '{{brand_logo}}' ||
+                                                      v == '{{payment_qr}}')
+                                                  ? const Color(0xFF0F766E)
+                                                      .withValues(alpha: 0.35)
+                                                  : const Color(0xFFCBD5E1),
+                                            ),
                                             label: Text(v,
                                                 style: TextStyle(
-                                                  fontSize: 10.5,
+                                                  fontSize: 11,
+                                                  color:
+                                                      const Color(0xFF0F172A),
                                                   fontWeight:
                                                       (v == '{{brand_logo}}' ||
                                                               v ==
                                                                   '{{payment_qr}}')
                                                           ? FontWeight.w700
-                                                          : FontWeight.w500,
+                                                          : FontWeight.w600,
                                                 )),
                                             visualDensity:
                                                 VisualDensity.compact,
@@ -897,8 +917,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                                           widget.profile.hasAnyPaymentQr;
                                   final wantsLogo =
                                       TemplateEngine.hasBrandLogoPlaceholder(
-                                              rawBody) &&
-                                          widget.profile.hasCustomLogo;
+                                          rawBody);
                                   WhatsAppService.sendOrderMessage(
                                     phone: _phoneCtrl.text,
                                     message: rendered,
@@ -906,7 +925,6 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                                     attachPaymentQr: wantsQr,
                                     attachBrandLogo: wantsLogo,
                                     qrNote: tpl.title,
-                                    qrTrRef: tpl.id,
                                     logMeta: WhatsAppLogMeta(
                                       templateId: tpl.id,
                                       templateTitle: tpl.title,
@@ -919,9 +937,13 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                                 icon:
                                     const Icon(Icons.send_rounded, size: 15),
                                 label: Text(
-                                    TemplateEngine.hasPaymentQrPlaceholder(
-                                                tpl.bodyForLang(lang)) &&
-                                            widget.profile.hasAnyPaymentQr
+                                    (TemplateEngine.hasPaymentQrPlaceholder(
+                                                    tpl.bodyForLang(lang)) &&
+                                                widget.profile
+                                                    .hasAnyPaymentQr) ||
+                                            TemplateEngine
+                                                .hasBrandLogoPlaceholder(
+                                                    tpl.bodyForLang(lang))
                                         ? s.t('send_whatsapp_with_qr')
                                         : s.t('send_whatsapp'),
                                     maxLines: 1,
@@ -958,8 +980,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                                         widget.profile.hasAnyPaymentQr;
                                 final wantsLogo =
                                     TemplateEngine.hasBrandLogoPlaceholder(
-                                            rawBody) &&
-                                        widget.profile.hasCustomLogo;
+                                        rawBody);
                                 if (wantsQr || wantsLogo) {
                                   WhatsAppService.sendOrderMessage(
                                     phone: '',
@@ -968,7 +989,6 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                                     attachPaymentQr: wantsQr,
                                     attachBrandLogo: wantsLogo,
                                     qrNote: tpl.title,
-                                    qrTrRef: tpl.id,
                                   );
                                 } else {
                                   WhatsAppService.shareMessage(rendered);

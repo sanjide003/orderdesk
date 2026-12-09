@@ -56,6 +56,117 @@ class BrandMediaHelper {
 
   static String encodeBase64(Uint8List bytes) => base64Encode(bytes);
 
+  static bool isPngBytes(Uint8List bytes) =>
+      bytes.length >= 4 &&
+      bytes[0] == 0x89 &&
+      bytes[1] == 0x50 &&
+      bytes[2] == 0x4E &&
+      bytes[3] == 0x47;
+
+  static bool isJpegBytes(Uint8List bytes) =>
+      bytes.length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xD8;
+
+  /// Detects actual container format so WhatsApp receives an accurate extension & MIME type.
+  static ({String ext, String mimeType}) detectImageFormat(Uint8List bytes) {
+    if (isJpegBytes(bytes)) {
+      return (ext: 'jpg', mimeType: 'image/jpeg');
+    }
+    return (ext: 'png', mimeType: 'image/png');
+  }
+
+  /// Ensures bytes are valid PNG or JPEG; transcodes any other format (e.g. WebP) to PNG.
+  static Uint8List ensureShareableImageBytes(Uint8List bytes) {
+    if (bytes.isEmpty) return bytes;
+    if (isPngBytes(bytes) || isJpegBytes(bytes)) return bytes;
+    try {
+      final decoded = img.decodeImage(bytes);
+      if (decoded != null) {
+        return Uint8List.fromList(img.encodePng(decoded));
+      }
+    } catch (_) {}
+    return bytes;
+  }
+
+  /// Composes a single crisp Branded Payment Card PNG containing Brand Logo + Payment QR
+  /// so WhatsApp receives one unified image along with the full formatted caption text.
+  static Uint8List composeLogoAndQrCardPng({
+    required Uint8List logoBytes,
+    required Uint8List qrBytes,
+    int widthPx = 480,
+  }) {
+    try {
+      final logoImg = img.decodeImage(logoBytes);
+      final qrImg = img.decodeImage(qrBytes);
+      if (qrImg == null) return ensureShareableImageBytes(qrBytes);
+      if (logoImg == null) return ensureShareableImageBytes(qrBytes);
+
+      const pad = 28;
+      const topAccentH = 8;
+      const maxLogoH = 92;
+      const maxLogoW = 240;
+      const gap = 18;
+      final qrTargetSize = widthPx - pad * 2;
+
+      final logoScale = math.min(
+        maxLogoW / math.max(1, logoImg.width),
+        maxLogoH / math.max(1, logoImg.height),
+      );
+      final resizedLogo = img.copyResize(
+        logoImg,
+        width: math.max(24, (logoImg.width * logoScale).round()),
+        height: math.max(24, (logoImg.height * logoScale).round()),
+        interpolation: img.Interpolation.average,
+      );
+
+      final resizedQr = img.copyResize(
+        qrImg,
+        width: qrTargetSize,
+        height: qrTargetSize,
+        interpolation: img.Interpolation.nearest,
+      );
+
+      final totalHeight = topAccentH +
+          pad +
+          resizedLogo.height +
+          gap +
+          resizedQr.height +
+          pad;
+
+      final canvas = img.Image(width: widthPx, height: totalHeight);
+      img.fill(canvas, color: img.ColorRgb8(255, 255, 255));
+      // Subtle teal top accent stripe
+      img.fillRect(
+        canvas,
+        x1: 0,
+        y1: 0,
+        x2: widthPx - 1,
+        y2: topAccentH - 1,
+        color: img.ColorRgb8(15, 118, 110),
+      );
+      // Thin soft divider below logo
+      final logoX = ((widthPx - resizedLogo.width) / 2).round();
+      final logoY = topAccentH + pad - 6;
+      img.compositeImage(canvas, resizedLogo, dstX: logoX, dstY: logoY);
+
+      final dividerY = logoY + resizedLogo.height + (gap ~/ 2);
+      img.fillRect(
+        canvas,
+        x1: pad,
+        y1: dividerY,
+        x2: widthPx - pad - 1,
+        y2: dividerY,
+        color: img.ColorRgb8(226, 232, 240),
+      );
+
+      final qrY = logoY + resizedLogo.height + gap;
+      img.compositeImage(canvas, resizedQr, dstX: pad, dstY: qrY);
+
+      return Uint8List.fromList(img.encodePng(canvas));
+    } catch (_) {
+      return ensureShareableImageBytes(qrBytes);
+    }
+  }
+
   /// Generates a high-contrast black-on-white PNG image of any UPI / QR string.
   static Uint8List generateQrPngBytes(
     String data, {
