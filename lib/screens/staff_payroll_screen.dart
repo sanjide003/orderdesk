@@ -37,6 +37,9 @@ class _StaffPayrollScreenState extends State<StaffPayrollScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabCtrl;
   late DateTime _selectedMonth;
+  DateFilterSelection _advDateFilter = DateFilterSelection.today;
+  final TextEditingController _advSearchCtrl = TextEditingController();
+  String _advSearch = '';
   bool _busy = false;
 
   @override
@@ -50,6 +53,7 @@ class _StaffPayrollScreenState extends State<StaffPayrollScreen>
   @override
   void dispose() {
     _tabCtrl.dispose();
+    _advSearchCtrl.dispose();
     super.dispose();
   }
 
@@ -1624,7 +1628,18 @@ class _StaffPayrollScreenState extends State<StaffPayrollScreen>
     required DateFormat df,
     required AppStrings s,
   }) {
-    final activeAdv = advances.where((a) => !a.isDeleted).toList();
+    final q = _advSearch.trim().toLowerCase();
+    final activeAdv = advances.where((a) {
+      if (a.isDeleted) return false;
+      if (!_advDateFilter.matches(a.date)) return false;
+      if (q.isNotEmpty) {
+        final match = a.staffName.toLowerCase().contains(q) ||
+            a.notes.toLowerCase().contains(q) ||
+            a.paymentMode.toLowerCase().contains(q);
+        if (!match) return false;
+      }
+      return true;
+    }).toList();
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 920),
@@ -1660,9 +1675,62 @@ class _StaffPayrollScreenState extends State<StaffPayrollScreen>
                 ],
               ),
             ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 36,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: CompactSearchField(
+                      controller: _advSearchCtrl,
+                      hintText: s.t('search'),
+                      hasText: _advSearch.isNotEmpty,
+                      onChanged: (v) => setState(() => _advSearch = v),
+                      onClear: () {
+                        _advSearchCtrl.clear();
+                        setState(() => _advSearch = '');
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  CompactDateFilterButton(
+                    selection: _advDateFilter,
+                    onChanged: (sel) => setState(() => _advDateFilter = sel),
+                    s: s,
+                    primaryColor: primary,
+                    maxWidth: 130,
+                  ),
+                ],
+              ),
+            ),
             const SizedBox(height: 10),
             if (activeAdv.isEmpty)
-              _emptyBox(s.t('no_advances_yet'))
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.black12),
+                ),
+                child: Column(
+                  children: [
+                    Text(
+                      _advDateFilter.isAll
+                          ? s.t('no_advances_yet')
+                          : s.t('no_records_for_date'),
+                      style: TextStyle(
+                          color: Colors.grey.shade600, fontSize: 12.5),
+                    ),
+                    CompactDateEmptyHint(
+                      s: s,
+                      selection: _advDateFilter,
+                      primaryColor: primary,
+                      onShowAllDates: () => setState(
+                          () => _advDateFilter = DateFilterSelection.all),
+                    ),
+                  ],
+                ),
+              )
             else
               for (final adv in activeAdv)
                 Container(

@@ -57,12 +57,14 @@ class DocumentSeriesConfig {
   final int nextNumber;
   final int padding;
   final bool includeFy;
+  final bool? includeDate; // null = follow global BusinessProfile.includeDateInSeries
 
   const DocumentSeriesConfig({
     required this.prefix,
     this.nextNumber = 1,
     this.padding = 4,
     this.includeFy = false,
+    this.includeDate,
   });
 
   static String fiscalYearTag(DateTime date) {
@@ -72,31 +74,63 @@ class DocumentSeriesConfig {
     return '$y1-$y2';
   }
 
-  String format(int seq, DateTime date) {
+  static String dateCodeTag(DateTime date) {
+    final yy = (date.year % 100).toString().padLeft(2, '0');
+    final mm = date.month.toString().padLeft(2, '0');
+    final dd = date.day.toString().padLeft(2, '0');
+    return '$yy$mm$dd';
+  }
+
+  bool effectiveIncludeDate(bool globalIncludeDate) =>
+      includeDate ?? globalIncludeDate;
+
+  String format(
+    int seq,
+    DateTime date, {
+    bool globalIncludeDate = true,
+  }) {
     final cleanPrefix = prefix.trim().isEmpty ? 'DOC-' : prefix.trim();
     final safeSeq = seq < 1 ? 1 : seq;
     final padded = safeSeq.toString().padLeft(padding.clamp(1, 8), '0');
+    final useDate = effectiveIncludeDate(globalIncludeDate);
+
     if (includeFy) {
       final base = cleanPrefix.replaceAll(RegExp(r'[-/]+$'), '');
+      if (useDate) {
+        return '$base/${fiscalYearTag(date)}/${dateCodeTag(date)}/$padded';
+      }
       return '$base/${fiscalYearTag(date)}/$padded';
     }
+
+    if (useDate) {
+      if (cleanPrefix.endsWith('/')) {
+        return '$cleanPrefix${dateCodeTag(date)}/$padded';
+      }
+      final base = cleanPrefix.replaceAll(RegExp(r'[-/]+$'), '');
+      return '$base-${dateCodeTag(date)}-$padded';
+    }
+
     final needsDash = !cleanPrefix.endsWith('-') && !cleanPrefix.endsWith('/');
     return needsDash ? '$cleanPrefix-$padded' : '$cleanPrefix$padded';
   }
 
-  String preview(DateTime date) => format(nextNumber, date);
+  String preview(DateTime date, {bool globalIncludeDate = true}) =>
+      format(nextNumber, date, globalIncludeDate: globalIncludeDate);
 
   DocumentSeriesConfig copyWith({
     String? prefix,
     int? nextNumber,
     int? padding,
     bool? includeFy,
+    bool? includeDate,
+    bool clearIncludeDate = false,
   }) {
     return DocumentSeriesConfig(
       prefix: prefix ?? this.prefix,
       nextNumber: nextNumber ?? this.nextNumber,
       padding: padding ?? this.padding,
       includeFy: includeFy ?? this.includeFy,
+      includeDate: clearIncludeDate ? null : (includeDate ?? this.includeDate),
     );
   }
 
@@ -109,6 +143,8 @@ class DocumentSeriesConfig {
       nextNumber: ((map['nextNumber'] ?? 1) as num).toInt().clamp(1, 9999999),
       padding: ((map['padding'] ?? 4) as num).toInt().clamp(2, 8),
       includeFy: (map['includeFy'] ?? false) as bool,
+      includeDate:
+          map['includeDate'] is bool ? map['includeDate'] as bool : null,
     );
   }
 
@@ -117,6 +153,7 @@ class DocumentSeriesConfig {
         'nextNumber': nextNumber,
         'padding': padding,
         'includeFy': includeFy,
+        if (includeDate != null) 'includeDate': includeDate,
       };
 
   static Map<String, DocumentSeriesConfig> defaults({

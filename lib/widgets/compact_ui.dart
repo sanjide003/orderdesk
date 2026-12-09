@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import '../services/app_strings.dart';
 
 class CompactButtonStyles {
   static const double controlHeight = 35.0;
@@ -489,6 +491,301 @@ class CompactHeaderBar extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+enum DateFilterPreset {
+  today,
+  yesterday,
+  thisMonth,
+  lastMonth,
+  custom,
+  all,
+}
+
+class DateFilterSelection {
+  final DateFilterPreset preset;
+  final DateTime? customStart;
+  final DateTime? customEnd;
+
+  const DateFilterSelection({
+    this.preset = DateFilterPreset.today,
+    this.customStart,
+    this.customEnd,
+  });
+
+  static const DateFilterSelection today =
+      DateFilterSelection(preset: DateFilterPreset.today);
+  static const DateFilterSelection yesterday =
+      DateFilterSelection(preset: DateFilterPreset.yesterday);
+  static const DateFilterSelection thisMonth =
+      DateFilterSelection(preset: DateFilterPreset.thisMonth);
+  static const DateFilterSelection all =
+      DateFilterSelection(preset: DateFilterPreset.all);
+
+  bool get isToday => preset == DateFilterPreset.today;
+  bool get isAll => preset == DateFilterPreset.all;
+
+  (DateTime?, DateTime?) resolveBounds({DateTime? reference}) {
+    final now = reference ?? DateTime.now();
+    switch (preset) {
+      case DateFilterPreset.today:
+        final s = DateTime(now.year, now.month, now.day);
+        final e = DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
+        return (s, e);
+      case DateFilterPreset.yesterday:
+        final y = DateTime(now.year, now.month, now.day)
+            .subtract(const Duration(days: 1));
+        final e = DateTime(y.year, y.month, y.day, 23, 59, 59, 999);
+        return (y, e);
+      case DateFilterPreset.thisMonth:
+        final s = DateTime(now.year, now.month, 1);
+        final e = DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
+        return (s, e);
+      case DateFilterPreset.lastMonth:
+        final s = DateTime(now.year, now.month - 1, 1);
+        final lastDay = DateTime(now.year, now.month, 0);
+        final e =
+            DateTime(lastDay.year, lastDay.month, lastDay.day, 23, 59, 59, 999);
+        return (s, e);
+      case DateFilterPreset.custom:
+        if (customStart == null && customEnd == null) return (null, null);
+        final start = customStart ?? customEnd!;
+        final end = customEnd ?? customStart!;
+        final orderedStart = start.isAfter(end) ? end : start;
+        final orderedEnd = start.isAfter(end) ? start : end;
+        final s =
+            DateTime(orderedStart.year, orderedStart.month, orderedStart.day);
+        final e = DateTime(orderedEnd.year, orderedEnd.month, orderedEnd.day,
+            23, 59, 59, 999);
+        return (s, e);
+      case DateFilterPreset.all:
+        return (null, null);
+    }
+  }
+
+  bool matches(DateTime dt, {DateTime? reference}) {
+    final (start, end) = resolveBounds(reference: reference);
+    if (start != null && dt.isBefore(start)) return false;
+    if (end != null && dt.isAfter(end)) return false;
+    return true;
+  }
+
+  String label(AppStrings s) {
+    switch (preset) {
+      case DateFilterPreset.today:
+        return s.t('date_today');
+      case DateFilterPreset.yesterday:
+        return s.t('date_yesterday');
+      case DateFilterPreset.thisMonth:
+        return s.t('date_this_month');
+      case DateFilterPreset.lastMonth:
+        return s.t('date_last_month');
+      case DateFilterPreset.custom:
+        if (customStart != null && customEnd != null) {
+          final df = DateFormat('dd MMM');
+          if (customStart!.year == customEnd!.year &&
+              customStart!.month == customEnd!.month &&
+              customStart!.day == customEnd!.day) {
+            return DateFormat('dd MMM yy').format(customStart!);
+          }
+          return '${df.format(customStart!)}–${df.format(customEnd!)}';
+        }
+        return s.t('date_custom_range');
+      case DateFilterPreset.all:
+        return s.t('date_all');
+    }
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is DateFilterSelection &&
+        other.preset == preset &&
+        other.customStart == customStart &&
+        other.customEnd == customEnd;
+  }
+
+  @override
+  int get hashCode => Object.hash(preset, customStart, customEnd);
+}
+
+class CompactDateFilterButton extends StatelessWidget {
+  final DateFilterSelection selection;
+  final ValueChanged<DateFilterSelection> onChanged;
+  final AppStrings s;
+  final Color primaryColor;
+  final double maxWidth;
+
+  const CompactDateFilterButton({
+    super.key,
+    required this.selection,
+    required this.onChanged,
+    required this.s,
+    required this.primaryColor,
+    this.maxWidth = 148,
+  });
+
+  Future<void> _pickCustomRange(BuildContext context) async {
+    final now = DateTime.now();
+    final initialStart =
+        selection.customStart ?? now.subtract(const Duration(days: 7));
+    final initialEnd = selection.customEnd ?? now;
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(now.year + 2, 12, 31),
+      initialDateRange: DateTimeRange(
+        start: initialStart.isAfter(initialEnd) ? initialEnd : initialStart,
+        end: initialStart.isAfter(initialEnd) ? initialStart : initialEnd,
+      ),
+    );
+    if (picked != null) {
+      onChanged(DateFilterSelection(
+        preset: DateFilterPreset.custom,
+        customStart: picked.start,
+        customEnd: picked.end,
+      ));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final activeHighlight = !selection.isToday;
+    final labelText = selection.label(s);
+    return PopupMenuButton<DateFilterPreset>(
+      tooltip: s.t('date_range'),
+      onSelected: (preset) async {
+        if (preset == DateFilterPreset.custom) {
+          await _pickCustomRange(context);
+          return;
+        }
+        onChanged(DateFilterSelection(preset: preset));
+      },
+      itemBuilder: (_) => [
+        for (final entry in [
+          (DateFilterPreset.today, s.t('date_today')),
+          (DateFilterPreset.yesterday, s.t('date_yesterday')),
+          (DateFilterPreset.thisMonth, s.t('date_this_month')),
+          (DateFilterPreset.lastMonth, s.t('date_last_month')),
+          (DateFilterPreset.custom, s.t('date_custom_range')),
+          (DateFilterPreset.all, s.t('date_all')),
+        ])
+          PopupMenuItem<DateFilterPreset>(
+            value: entry.$1,
+            height: 38,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  selection.preset == entry.$1
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_off,
+                  size: 16,
+                  color:
+                      selection.preset == entry.$1 ? primaryColor : Colors.grey,
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    entry.$2,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          minHeight: CompactButtonStyles.controlHeight,
+          maxHeight: CompactButtonStyles.controlHeight,
+          maxWidth: maxWidth,
+        ),
+        child: Container(
+          height: CompactButtonStyles.controlHeight,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          decoration: BoxDecoration(
+            color: activeHighlight
+                ? primaryColor.withValues(alpha: 0.08)
+                : Colors.white,
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(
+              color: activeHighlight ? primaryColor : Colors.black26,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.date_range_rounded,
+                size: 15,
+                color: activeHighlight ? primaryColor : Colors.grey.shade800,
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  labelText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  softWrap: false,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: activeHighlight
+                        ? primaryColor
+                        : const Color(0xFF1E293B),
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              Icon(
+                Icons.arrow_drop_down_rounded,
+                size: 17,
+                color: activeHighlight ? primaryColor : Colors.grey.shade700,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class CompactDateEmptyHint extends StatelessWidget {
+  final AppStrings s;
+  final DateFilterSelection selection;
+  final VoidCallback onShowAllDates;
+  final Color primaryColor;
+
+  const CompactDateEmptyHint({
+    super.key,
+    required this.s,
+    required this.selection,
+    required this.onShowAllDates,
+    required this.primaryColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (selection.isAll) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: OutlinedButton.icon(
+        style: CompactButtonStyles.outlined(
+          fg: primaryColor,
+          borderColor: primaryColor.withValues(alpha: 0.45),
+        ),
+        onPressed: onShowAllDates,
+        icon: const Icon(Icons.calendar_view_month_rounded, size: 15),
+        label: CompactButtonStyles.singleLineLabel(s.t('show_all_dates')),
       ),
     );
   }

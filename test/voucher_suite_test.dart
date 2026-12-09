@@ -10,6 +10,7 @@ import 'package:orderdesk/services/accounting_service.dart';
 import 'package:orderdesk/services/excel_export_service.dart';
 import 'package:orderdesk/services/pdf_document_service.dart';
 import 'package:orderdesk/services/sidebar_search_service.dart';
+import 'package:orderdesk/widgets/compact_ui.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -41,14 +42,18 @@ void main() {
       expect(DocumentSeriesConfig.fiscalYearTag(DateTime(2027, 1, 15)), '26-27');
     });
 
-    test('formats series numbers with padding and optional FY tag', () {
+    test('formats series numbers with YYMMDD date code by default and optional FY tag', () {
       const plain = DocumentSeriesConfig(
         prefix: 'POS-',
         nextNumber: 7,
         padding: 4,
         includeFy: false,
       );
-      expect(plain.preview(DateTime(2026, 5, 10)), 'POS-0007');
+      expect(plain.preview(DateTime(2026, 5, 10)), 'POS-260510-0007');
+      expect(
+        plain.preview(DateTime(2026, 5, 10), globalIncludeDate: false),
+        'POS-0007',
+      );
 
       const withFy = DocumentSeriesConfig(
         prefix: 'PI-',
@@ -56,10 +61,25 @@ void main() {
         padding: 5,
         includeFy: true,
       );
-      expect(withFy.preview(DateTime(2026, 5, 10)), 'PI/26-27/00042');
+      expect(withFy.preview(DateTime(2026, 5, 10)), 'PI/26-27/260510/00042');
+      expect(
+        withFy.preview(DateTime(2026, 5, 10), globalIncludeDate: false),
+        'PI/26-27/00042',
+      );
+
+      final overriddenOff = plain.copyWith(includeDate: false);
+      expect(
+        overriddenOff.preview(DateTime(2026, 12, 8), globalIncludeDate: true),
+        'POS-0007',
+      );
+      final overriddenOn = plain.copyWith(includeDate: true);
+      expect(
+        overriddenOn.preview(DateTime(2026, 12, 8), globalIncludeDate: false),
+        'POS-261208-0007',
+      );
     });
 
-    test('BusinessProfile resolves defaults for all 12 voucher keys and respects overrides', () {
+    test('BusinessProfile defaults includeDateInSeries to true and resolves all 12 voucher keys', () {
       final profile = BusinessProfile(
         brandName: testProfile.brandName,
         tagline: testProfile.tagline,
@@ -82,14 +102,88 @@ void main() {
         },
       );
 
+      expect(profile.includeDateInSeries, true);
       final effective = profile.effectiveDocumentSeries;
       expect(effective.keys.length, VoucherTypeKey.allKeys.length);
       expect(profile.seriesFor(VoucherTypeKey.saleInvoice).prefix, 'MS-');
       expect(
-        profile.seriesFor(VoucherTypeKey.purchaseOrder).preview(DateTime(2026, 6, 1)),
+        profile
+            .seriesFor(VoucherTypeKey.saleInvoice)
+            .preview(DateTime(2026, 12, 8),
+                globalIncludeDate: profile.includeDateInSeries),
+        'MS-261208-0001',
+      );
+      expect(
+        profile
+            .seriesFor(VoucherTypeKey.purchaseOrder)
+            .preview(DateTime(2026, 6, 1),
+                globalIncludeDate: profile.includeDateInSeries),
+        'MPO/26-27/260601/015',
+      );
+      expect(
+        profile
+            .seriesFor(VoucherTypeKey.purchaseOrder)
+            .preview(DateTime(2026, 6, 1), globalIncludeDate: false),
         'MPO/26-27/015',
       );
       expect(profile.seriesFor(VoucherTypeKey.deliveryChallan).prefix, 'DC-');
+    });
+  });
+
+  group('DateFilterSelection presets, bounds and matching', () {
+    final ref = DateTime(2026, 12, 8, 15, 30);
+
+    test('today preset matches today boundaries and excludes yesterday/tomorrow', () {
+      const filter = DateFilterSelection.today;
+      final (start, end) = filter.resolveBounds(reference: ref);
+      expect(start, DateTime(2026, 12, 8, 0, 0, 0));
+      expect(end, DateTime(2026, 12, 8, 23, 59, 59, 999));
+
+      expect(filter.matches(DateTime(2026, 12, 8, 0, 0), reference: ref), true);
+      expect(filter.matches(DateTime(2026, 12, 8, 23, 59), reference: ref), true);
+      expect(filter.matches(DateTime(2026, 12, 7, 23, 59), reference: ref), false);
+      expect(filter.matches(DateTime(2026, 12, 9, 0, 0), reference: ref), false);
+    });
+
+    test('yesterday, thisMonth, lastMonth, custom and all resolve properly', () {
+      expect(
+        DateFilterSelection.yesterday
+            .matches(DateTime(2026, 12, 7, 12, 0), reference: ref),
+        true,
+      );
+      expect(
+        DateFilterSelection.yesterday
+            .matches(DateTime(2026, 12, 8, 9, 0), reference: ref),
+        false,
+      );
+
+      expect(
+        DateFilterSelection.thisMonth
+            .matches(DateTime(2026, 12, 1, 0, 0), reference: ref),
+        true,
+      );
+      expect(
+        DateFilterSelection.thisMonth
+            .matches(DateTime(2026, 11, 30, 23, 59), reference: ref),
+        false,
+      );
+
+      const lastMonth = DateFilterSelection(preset: DateFilterPreset.lastMonth);
+      expect(lastMonth.matches(DateTime(2026, 11, 15), reference: ref), true);
+      expect(lastMonth.matches(DateTime(2026, 12, 1), reference: ref), false);
+
+      final custom = DateFilterSelection(
+        preset: DateFilterPreset.custom,
+        customStart: DateTime(2026, 12, 5),
+        customEnd: DateTime(2026, 12, 2), // intentionally reversed to test ordering
+      );
+      expect(custom.matches(DateTime(2026, 12, 3, 18, 0), reference: ref), true);
+      expect(custom.matches(DateTime(2026, 12, 6, 0, 0), reference: ref), false);
+
+      expect(
+        DateFilterSelection.all.matches(DateTime(2020, 1, 1), reference: ref),
+        true,
+      );
     });
   });
 

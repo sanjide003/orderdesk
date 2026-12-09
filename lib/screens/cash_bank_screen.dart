@@ -38,6 +38,15 @@ class CashBankScreen extends StatefulWidget {
 
 class _CashBankScreenState extends State<CashBankScreen> {
   String _selectedAccountId = '';
+  DateFilterSelection _dateFilter = DateFilterSelection.today;
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _search = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
   Future<void> _openAccountSheet({CashAccount? existing}) async {
     final s = widget.s;
@@ -454,6 +463,19 @@ class _CashBankScreenState extends State<CashBankScreen> {
                               payrollRuns: payrollRuns,
                               paymentVouchers: paymentVouchers,
                             );
+                            final qLower = _search.toLowerCase();
+                            final filteredPassbook = passbook.where((row) {
+                              if (!_dateFilter.matches(row.date)) return false;
+                              if (qLower.isNotEmpty) {
+                                return row.title
+                                        .toLowerCase()
+                                        .contains(qLower) ||
+                                    row.subtitle
+                                        .toLowerCase()
+                                        .contains(qLower);
+                              }
+                              return true;
+                            }).toList();
 
             final bodyContent = Center(
               child: ConstrainedBox(
@@ -547,7 +569,7 @@ class _CashBankScreenState extends State<CashBankScreen> {
                                     .buildCashBankPassbookXlsx(
                                   summaries: summaries,
                                   selectedAccountName: activeAcc.name,
-                                  passbookRows: passbook,
+                                  passbookRows: filteredPassbook,
                                 );
                                 if (!context.mounted) return;
                                 await FileExportBridge.saveOrShareExport(
@@ -564,7 +586,7 @@ class _CashBankScreenState extends State<CashBankScreen> {
                                     .buildCashBankPassbookPdf(
                                   summaries: summaries,
                                   accountName: activeAcc.name,
-                                  passbookRows: passbook,
+                                  passbookRows: filteredPassbook,
                                   profile: widget.profile,
                                 );
                                 if (!context.mounted) return;
@@ -681,12 +703,41 @@ class _CashBankScreenState extends State<CashBankScreen> {
                       ),
                     const SizedBox(height: 10),
                     Text(
-                      '${s.t("passbook_statement")} — ${activeAcc.name}',
+                      '${s.t("passbook_statement")} — ${activeAcc.name} (${filteredPassbook.length})',
                       style: const TextStyle(
                           fontWeight: FontWeight.w800, fontSize: 13.5),
                     ),
                     const SizedBox(height: 8),
-                    if (passbook.isEmpty)
+                    SizedBox(
+                      height: 36,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: CompactSearchField(
+                              controller: _searchCtrl,
+                              hintText: s.t('search'),
+                              hasText: _search.isNotEmpty,
+                              onChanged: (v) =>
+                                  setState(() => _search = v.trim()),
+                              onClear: () {
+                                _searchCtrl.clear();
+                                setState(() => _search = '');
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          CompactDateFilterButton(
+                            selection: _dateFilter,
+                            onChanged: (sel) =>
+                                setState(() => _dateFilter = sel),
+                            s: s,
+                            primaryColor: primary,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (filteredPassbook.isEmpty)
                       Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
@@ -694,12 +745,23 @@ class _CashBankScreenState extends State<CashBankScreen> {
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(color: Colors.black12),
                         ),
-                        child: Center(
-                          child: Text(
-                            s.t('no_vouchers_yet'),
-                            style: TextStyle(
-                                color: Colors.grey.shade600, fontSize: 12.5),
-                          ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              s.t('no_records_for_date'),
+                              style: TextStyle(
+                                  color: Colors.grey.shade600, fontSize: 12.5),
+                            ),
+                            CompactDateEmptyHint(
+                              s: s,
+                              selection: _dateFilter,
+                              primaryColor: primary,
+                              onShowAllDates: () => setState(
+                                () => _dateFilter = DateFilterSelection.all,
+                              ),
+                            ),
+                          ],
                         ),
                       )
                     else
@@ -712,10 +774,10 @@ class _CashBankScreenState extends State<CashBankScreen> {
                         child: ListView.separated(
                           shrinkWrap: true,
                           physics: const NeverScrollableScrollPhysics(),
-                          itemCount: passbook.length,
+                          itemCount: filteredPassbook.length,
                           separatorBuilder: (_, __) => const Divider(height: 1),
                           itemBuilder: (ctx, i) {
-                            final row = passbook[i];
+                            final row = filteredPassbook[i];
                             final positive = row.delta >= 0;
                             final c = positive
                                 ? const Color(0xFF16A34A)

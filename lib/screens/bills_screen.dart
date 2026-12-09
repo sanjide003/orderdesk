@@ -38,6 +38,7 @@ class _BillsScreenState extends State<BillsScreen> {
   final Set<String> _selectedIds = {};
   String _searchQuery = '';
   String _filterMode = 'all'; // all, ready, dispatched, unpaid
+  DateFilterSelection _dateFilter = DateFilterSelection.today;
   bool _twoSlipsPerPage = true;
   bool _busy = false;
 
@@ -49,6 +50,9 @@ class _BillsScreenState extends State<BillsScreen> {
 
   List<OrderModel> _filteredOrders(List<OrderModel> orders) {
     return orders.where((o) {
+      if (!_dateFilter.matches(o.createdAt)) {
+        return false;
+      }
       if (_filterMode == 'ready' &&
           o.status != 'Address Received' &&
           o.status != 'Confirmed') {
@@ -365,33 +369,60 @@ class _BillsScreenState extends State<BillsScreen> {
               setState(() => _searchQuery = '');
             },
           ),
-          line2Trailing: CompactDropdownBox<String>(
-            value: _filterMode,
-            accentColor: primary,
-            maxWidth: 145,
-            items: [
-              DropdownMenuItem(value: 'all', child: Text(s.t('all'))),
-              DropdownMenuItem(
-                  value: 'ready', child: Text(s.t('filter_ready_dispatch'))),
-              const DropdownMenuItem(
-                  value: 'dispatched', child: Text('Dispatched')),
-              DropdownMenuItem(
-                  value: 'unpaid', child: Text(s.t('pending_pay'))),
-              DropdownMenuItem(
-                  value: 'promo', child: Text(s.t('filter_promotion'))),
+          line2Trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CompactDateFilterButton(
+                selection: _dateFilter,
+                onChanged: (sel) => setState(() => _dateFilter = sel),
+                s: s,
+                primaryColor: primary,
+                maxWidth: 112,
+              ),
+              const SizedBox(width: 6),
+              CompactDropdownBox<String>(
+                value: _filterMode,
+                accentColor: primary,
+                maxWidth: 112,
+                items: [
+                  DropdownMenuItem(value: 'all', child: Text(s.t('all'))),
+                  DropdownMenuItem(
+                      value: 'ready', child: Text(s.t('filter_ready_dispatch'))),
+                  const DropdownMenuItem(
+                      value: 'dispatched', child: Text('Dispatched')),
+                  DropdownMenuItem(
+                      value: 'unpaid', child: Text(s.t('pending_pay'))),
+                  DropdownMenuItem(
+                      value: 'promo', child: Text(s.t('filter_promotion'))),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _filterMode = v);
+                },
+              ),
             ],
-            onChanged: (v) {
-              if (v != null) setState(() => _filterMode = v);
-            },
           ),
         ),
         if (_busy) const LinearProgressIndicator(minHeight: 2),
         Expanded(
           child: orders.isEmpty
               ? Center(
-                  child: Text(
-                    s.t('no_orders_yet'),
-                    style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        s.t('no_orders_yet'),
+                        style: TextStyle(
+                            color: Colors.grey.shade600, fontSize: 13),
+                      ),
+                      CompactDateEmptyHint(
+                        s: s,
+                        selection: _dateFilter,
+                        primaryColor: primary,
+                        onShowAllDates: () => setState(
+                          () => _dateFilter = DateFilterSelection.all,
+                        ),
+                      ),
+                    ],
                   ),
                 )
               : Center(

@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
 import '../models/business_profile.dart';
 import '../models/customer_model.dart';
 import '../models/delivery_rules.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
 import '../models/template_model.dart';
+import '../models/voucher_models.dart';
 import '../services/accounting_service.dart';
 import '../services/app_strings.dart';
 import '../services/delivery_calculator.dart';
@@ -516,10 +516,11 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
         ? 'Address Received'
         : _orderStatus;
     final now = DateTime.now();
-    final prefix = widget.profile.invoicePrefix.trim().isEmpty
-        ? 'INV-'
-        : widget.profile.invoicePrefix.trim();
-    final invNo = '$prefix${DateFormat('yyMMdd-HHmm').format(now)}';
+    final invNo = await widget.service.allocateNextDocumentNumber(
+      VoucherTypeKey.saleInvoice,
+      widget.profile,
+      date: now,
+    );
     final resolvedCustomerName = _nameCtrl.text.trim().isEmpty
         ? 'Customer'
         : _nameCtrl.text.trim();

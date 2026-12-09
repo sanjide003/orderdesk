@@ -41,31 +41,13 @@ class PartyLedgerScreen extends StatefulWidget {
 class _PartyLedgerScreenState extends State<PartyLedgerScreen> {
   final _searchCtrl = TextEditingController();
   String _search = '';
-  String _period = 'all'; // month | last_month | fy | all
+  DateFilterSelection _dateFilter = DateFilterSelection.today;
   String _selectedPartyId = '';
 
   @override
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
-  }
-
-  (DateTime?, DateTime?) _dateRange() {
-    final now = DateTime.now();
-    switch (_period) {
-      case 'month':
-        return (DateTime(now.year, now.month, 1), now);
-      case 'last_month':
-        return (
-          DateTime(now.year, now.month - 1, 1),
-          DateTime(now.year, now.month, 0),
-        );
-      case 'fy':
-        final fyYear = now.month >= 4 ? now.year : now.year - 1;
-        return (DateTime(fyYear, 4, 1), now);
-      default:
-        return (null, null);
-    }
   }
 
   @override
@@ -77,7 +59,7 @@ class _PartyLedgerScreenState extends State<PartyLedgerScreen> {
     final title = widget.isCustomerMode
         ? s.t('tile_customer_ledger')
         : s.t('tile_supplier_ledger');
-    final range = _dateRange();
+    final range = _dateFilter.resolveBounds();
 
     return StreamBuilder<List<CustomerModel>>(
       stream: widget.service.watchCustomers(),
@@ -265,10 +247,24 @@ class _PartyLedgerScreenState extends State<PartyLedgerScreen> {
                               Expanded(
                                 child: selected.rows.isEmpty
                                     ? Center(
-                                        child: Text(
-                                          'No ledger entries in this period',
-                                          style: TextStyle(
-                                              color: Colors.grey.shade600),
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              s.t('no_records_for_date'),
+                                              style: TextStyle(
+                                                  color: Colors.grey.shade600),
+                                            ),
+                                            CompactDateEmptyHint(
+                                              s: s,
+                                              selection: _dateFilter,
+                                              primaryColor: primary,
+                                              onShowAllDates: () => setState(
+                                                () => _dateFilter =
+                                                    DateFilterSelection.all,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       )
                                     : ListView.builder(
@@ -405,26 +401,12 @@ class _PartyLedgerScreenState extends State<PartyLedgerScreen> {
                                   setState(() => _search = '');
                                 },
                               ),
-                              line2Trailing: CompactDropdownBox<String>(
-                                value: _period,
-                                accentColor: primary,
-                                items: [
-                                  DropdownMenuItem(
-                                      value: 'all',
-                                      child: Text(s.t('period_all_time'))),
-                                  DropdownMenuItem(
-                                      value: 'month',
-                                      child: Text(s.t('period_this_month'))),
-                                  DropdownMenuItem(
-                                      value: 'last_month',
-                                      child: Text(s.t('period_last_month'))),
-                                  DropdownMenuItem(
-                                      value: 'fy',
-                                      child: Text(s.t('period_this_fy'))),
-                                ],
-                                onChanged: (v) {
-                                  if (v != null) setState(() => _period = v);
-                                },
+                              line2Trailing: CompactDateFilterButton(
+                                selection: _dateFilter,
+                                onChanged: (sel) =>
+                                    setState(() => _dateFilter = sel),
+                                s: s,
+                                primaryColor: primary,
                               ),
                             ),
                             if (!isWide && parties.isNotEmpty)

@@ -13,8 +13,6 @@ import '../services/whatsapp_service.dart';
 import 'compact_ui.dart';
 import 'whatsapp_rich_text.dart';
 
-enum MessageTimePreset { all, today, yesterday, last7Days, custom }
-
 class MessageHistoryView extends StatefulWidget {
   final FirestoreService service;
   final AppStrings s;
@@ -44,106 +42,13 @@ class MessageHistoryView extends StatefulWidget {
 class _MessageHistoryViewState extends State<MessageHistoryView> {
   final _searchCtrl = TextEditingController();
   String _query = '';
-  MessageTimePreset _preset = MessageTimePreset.all;
+  DateFilterSelection _dateFilter = DateFilterSelection.today;
   String _modeFilter = '';
-  DateTime? _customStart;
-  DateTime? _customEnd;
 
   @override
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
-  }
-
-  Future<void> _pickCustomDateTimeRange() async {
-    final now = DateTime.now();
-    final initialStart =
-        _customStart ?? DateTime(now.year, now.month, now.day);
-    final initialEnd = _customEnd ?? now;
-
-    final pickedRange = await showDateRangePicker(
-      context: context,
-      firstDate: DateTime(2023),
-      lastDate: DateTime(now.year + 2),
-      initialDateRange: DateTimeRange(
-        start: DateTime(initialStart.year, initialStart.month, initialStart.day),
-        end: DateTime(initialEnd.year, initialEnd.month, initialEnd.day),
-      ),
-    );
-    if (pickedRange == null || !mounted) return;
-
-    final startTime = await showTimePicker(
-      context: context,
-      helpText: widget.s.t('from_time'),
-      initialTime: TimeOfDay(
-        hour: _customStart?.hour ?? 0,
-        minute: _customStart?.minute ?? 0,
-      ),
-    );
-    if (!mounted) return;
-
-    final endTime = await showTimePicker(
-      context: context,
-      helpText: widget.s.t('to_time'),
-      initialTime: TimeOfDay(
-        hour: _customEnd?.hour ?? 23,
-        minute: _customEnd?.minute ?? 59,
-      ),
-    );
-    if (!mounted) return;
-
-    final sTime = startTime ?? const TimeOfDay(hour: 0, minute: 0);
-    final eTime = endTime ?? const TimeOfDay(hour: 23, minute: 59);
-
-    var startDt = DateTime(
-      pickedRange.start.year,
-      pickedRange.start.month,
-      pickedRange.start.day,
-      sTime.hour,
-      sTime.minute,
-      0,
-    );
-    var endDt = DateTime(
-      pickedRange.end.year,
-      pickedRange.end.month,
-      pickedRange.end.day,
-      eTime.hour,
-      eTime.minute,
-      59,
-    );
-    if (endDt.isBefore(startDt)) {
-      final tmp = startDt;
-      startDt = endDt;
-      endDt = tmp;
-    }
-
-    setState(() {
-      _preset = MessageTimePreset.custom;
-      _customStart = startDt;
-      _customEnd = endDt;
-    });
-  }
-
-  bool _matchesTime(MessageLogModel log) {
-    final local = log.sentAt.toLocal();
-    final now = DateTime.now();
-    final todayStart = DateTime(now.year, now.month, now.day);
-    switch (_preset) {
-      case MessageTimePreset.all:
-        return true;
-      case MessageTimePreset.today:
-        return !local.isBefore(todayStart);
-      case MessageTimePreset.yesterday:
-        final yStart = todayStart.subtract(const Duration(days: 1));
-        return !local.isBefore(yStart) && local.isBefore(todayStart);
-      case MessageTimePreset.last7Days:
-        final wStart = todayStart.subtract(const Duration(days: 6));
-        return !local.isBefore(wStart);
-      case MessageTimePreset.custom:
-        if (_customStart != null && local.isBefore(_customStart!)) return false;
-        if (_customEnd != null && local.isAfter(_customEnd!)) return false;
-        return true;
-    }
   }
 
   String _modeLabel(String mode) {
@@ -243,18 +148,6 @@ class _MessageHistoryViewState extends State<MessageHistoryView> {
         ? FirestoreService.normalizePhoneKey(widget.filterCustomerPhone!)
         : '';
 
-    final timeLabel = _preset == MessageTimePreset.custom &&
-            _customStart != null &&
-            _customEnd != null
-        ? '${DateFormat('dd MMM').format(_customStart!)}–${DateFormat('dd MMM').format(_customEnd!)}'
-        : switch (_preset) {
-            MessageTimePreset.all => s.t('filter_time_all'),
-            MessageTimePreset.today => s.t('filter_time_today'),
-            MessageTimePreset.yesterday => s.t('filter_time_yesterday'),
-            MessageTimePreset.last7Days => s.t('filter_time_7days'),
-            MessageTimePreset.custom => s.t('filter_time_custom'),
-          };
-
     return Column(
       children: [
         CompactHeaderBar(
@@ -279,118 +172,6 @@ class _MessageHistoryViewState extends State<MessageHistoryView> {
                   : const Color(0xFF0F172A),
             ),
           ),
-          line1Trailing: [
-            PopupMenuButton<MessageTimePreset>(
-              tooltip: timeLabel,
-              onSelected: (preset) {
-                if (preset == MessageTimePreset.custom) {
-                  _pickCustomDateTimeRange();
-                } else {
-                  setState(() => _preset = preset);
-                }
-              },
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  value: MessageTimePreset.all,
-                  height: 36,
-                  child: Text(s.t('filter_time_all')),
-                ),
-                PopupMenuItem(
-                  value: MessageTimePreset.today,
-                  height: 36,
-                  child: Text(s.t('filter_time_today')),
-                ),
-                PopupMenuItem(
-                  value: MessageTimePreset.yesterday,
-                  height: 36,
-                  child: Text(s.t('filter_time_yesterday')),
-                ),
-                PopupMenuItem(
-                  value: MessageTimePreset.last7Days,
-                  height: 36,
-                  child: Text(s.t('filter_time_7days')),
-                ),
-                PopupMenuItem(
-                  value: MessageTimePreset.custom,
-                  height: 36,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.date_range_rounded, size: 16, color: primary),
-                      const SizedBox(width: 6),
-                      Text(s.t('filter_time_custom')),
-                    ],
-                  ),
-                ),
-              ],
-              child: Container(
-                height: CompactButtonStyles.controlHeight,
-                padding: const EdgeInsets.symmetric(horizontal: 9),
-                decoration: BoxDecoration(
-                  color: _preset != MessageTimePreset.all
-                      ? primary.withValues(alpha: 0.1)
-                      : Colors.white,
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(
-                    color: _preset != MessageTimePreset.all
-                        ? primary
-                        : Colors.black26,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.schedule_rounded,
-                      size: 15,
-                      color: _preset != MessageTimePreset.all
-                          ? primary
-                          : Colors.grey.shade700,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      timeLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: _preset != MessageTimePreset.all
-                            ? primary
-                            : const Color(0xFF0F172A),
-                      ),
-                    ),
-                    Icon(
-                      Icons.arrow_drop_down_rounded,
-                      size: 16,
-                      color: _preset != MessageTimePreset.all
-                          ? primary
-                          : Colors.grey.shade700,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            if (widget.filterOrderId == null)
-              CompactDropdownBox<String>(
-                value: _modeFilter,
-                accentColor: primary,
-                items: [
-                  DropdownMenuItem(value: '', child: Text(s.t('all'))),
-                  DropdownMenuItem(
-                      value: 'order_stage', child: Text(s.t('mode_order'))),
-                  DropdownMenuItem(
-                      value: 'bulk_queue', child: Text(s.t('mode_bulk'))),
-                  DropdownMenuItem(
-                      value: 'template', child: Text(s.t('mode_template'))),
-                  DropdownMenuItem(
-                      value: 'direct', child: Text(s.t('mode_direct'))),
-                ],
-                onChanged: (v) {
-                  if (v != null) setState(() => _modeFilter = v);
-                },
-              ),
-          ],
           searchField: CompactSearchField(
             controller: _searchCtrl,
             hintText: s.t('search_logs_hint'),
@@ -400,6 +181,40 @@ class _MessageHistoryViewState extends State<MessageHistoryView> {
               _searchCtrl.clear();
               setState(() => _query = '');
             },
+          ),
+          line2Trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CompactDateFilterButton(
+                selection: _dateFilter,
+                onChanged: (sel) => setState(() => _dateFilter = sel),
+                s: s,
+                primaryColor: primary,
+                maxWidth: widget.filterOrderId == null ? 114 : 138,
+              ),
+              if (widget.filterOrderId == null) ...[
+                const SizedBox(width: 6),
+                CompactDropdownBox<String>(
+                  value: _modeFilter,
+                  accentColor: primary,
+                  maxWidth: 102,
+                  items: [
+                    DropdownMenuItem(value: '', child: Text(s.t('all'))),
+                    DropdownMenuItem(
+                        value: 'order_stage', child: Text(s.t('mode_order'))),
+                    DropdownMenuItem(
+                        value: 'bulk_queue', child: Text(s.t('mode_bulk'))),
+                    DropdownMenuItem(
+                        value: 'template', child: Text(s.t('mode_template'))),
+                    DropdownMenuItem(
+                        value: 'direct', child: Text(s.t('mode_direct'))),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _modeFilter = v);
+                  },
+                ),
+              ],
+            ],
           ),
         ),
         Expanded(
@@ -425,7 +240,7 @@ class _MessageHistoryViewState extends State<MessageHistoryView> {
                 if (_modeFilter.isNotEmpty && log.mode != _modeFilter) {
                   return false;
                 }
-                if (!_matchesTime(log)) return false;
+                if (!_dateFilter.matches(log.sentAt.toLocal())) return false;
 
                 if (_query.isNotEmpty) {
                   final q = _query.toLowerCase();
@@ -449,13 +264,22 @@ class _MessageHistoryViewState extends State<MessageHistoryView> {
                             size: 46, color: Colors.grey.shade400),
                         const SizedBox(height: 10),
                         Text(
-                          s.t('no_messages_logged'),
+                          _dateFilter.isAll
+                              ? s.t('no_messages_logged')
+                              : s.t('no_records_for_date'),
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             color: Colors.grey.shade600,
                             fontWeight: FontWeight.w600,
                             fontSize: 13,
                           ),
+                        ),
+                        CompactDateEmptyHint(
+                          s: s,
+                          selection: _dateFilter,
+                          primaryColor: primary,
+                          onShowAllDates: () => setState(
+                              () => _dateFilter = DateFilterSelection.all),
                         ),
                       ],
                     ),
@@ -479,13 +303,22 @@ class _MessageHistoryViewState extends State<MessageHistoryView> {
                               size: 40, color: Colors.grey.shade400),
                           const SizedBox(height: 8),
                           Text(
-                            s.t('no_messages_logged'),
+                            _dateFilter.isAll
+                                ? s.t('no_messages_logged')
+                                : s.t('no_records_for_date'),
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               color: Colors.grey.shade600,
                               fontWeight: FontWeight.w600,
                               fontSize: 12.5,
                             ),
+                          ),
+                          CompactDateEmptyHint(
+                            s: s,
+                            selection: _dateFilter,
+                            primaryColor: primary,
+                            onShowAllDates: () => setState(
+                                () => _dateFilter = DateFilterSelection.all),
                           ),
                         ],
                       ),

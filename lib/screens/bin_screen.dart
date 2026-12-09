@@ -31,6 +31,15 @@ class BinScreen extends StatefulWidget {
 
 class _BinScreenState extends State<BinScreen> {
   int _categoryIndex = 0; // 0=Orders, 1=Products, 2=Templates, 3=Customers
+  DateFilterSelection _dateFilter = DateFilterSelection.today;
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _search = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -198,6 +207,25 @@ class _BinScreenState extends State<BinScreen> {
                                               ),
                                             ),
                                         ],
+                                        searchField: CompactSearchField(
+                                          controller: _searchCtrl,
+                                          hintText: s.t('search'),
+                                          hasText: _search.isNotEmpty,
+                                          onChanged: (v) =>
+                                              setState(() => _search = v),
+                                          onClear: () {
+                                            _searchCtrl.clear();
+                                            setState(() => _search = '');
+                                          },
+                                        ),
+                                        line2Trailing: CompactDateFilterButton(
+                                          selection: _dateFilter,
+                                          onChanged: (sel) => setState(
+                                              () => _dateFilter = sel),
+                                          s: s,
+                                          primaryColor: primary,
+                                          maxWidth: 132,
+                                        ),
                                       ),
                                       Expanded(
                                         child: _buildList(
@@ -241,13 +269,24 @@ class _BinScreenState extends State<BinScreen> {
     required List<TemplateModel> templates,
     required List<CustomerModel> customers,
   }) {
+    final q = _search.trim().toLowerCase();
+    bool matchesDeleted(DateTime? dt) =>
+        dt == null || _dateFilter.matches(dt.toLocal());
+
     if (_categoryIndex == 0) {
-      if (orders.isEmpty) return _emptyView(s);
+      final filteredOrders = orders.where((o) {
+        if (!matchesDeleted(o.deletedAt)) return false;
+        if (q.isEmpty) return true;
+        return o.customerName.toLowerCase().contains(q) ||
+            o.phone.toLowerCase().contains(q) ||
+            o.invoiceNumber.toLowerCase().contains(q);
+      }).toList();
+      if (filteredOrders.isEmpty) return _emptyView(s, primary);
       return ListView.builder(
         padding: const EdgeInsets.all(12),
-        itemCount: orders.length,
+        itemCount: filteredOrders.length,
         itemBuilder: (ctx, i) {
-          final o = orders[i];
+          final o = filteredOrders[i];
           return _binCard(
             context,
             s: s,
@@ -269,12 +308,17 @@ class _BinScreenState extends State<BinScreen> {
       );
     }
     if (_categoryIndex == 1) {
-      if (products.isEmpty) return _emptyView(s);
+      final filteredProducts = products.where((p) {
+        if (!matchesDeleted(p.deletedAt)) return false;
+        if (q.isEmpty) return true;
+        return p.name.toLowerCase().contains(q);
+      }).toList();
+      if (filteredProducts.isEmpty) return _emptyView(s, primary);
       return ListView.builder(
         padding: const EdgeInsets.all(12),
-        itemCount: products.length,
+        itemCount: filteredProducts.length,
         itemBuilder: (ctx, i) {
-          final p = products[i];
+          final p = filteredProducts[i];
           return _binCard(
             context,
             s: s,
@@ -290,12 +334,18 @@ class _BinScreenState extends State<BinScreen> {
       );
     }
     if (_categoryIndex == 2) {
-      if (templates.isEmpty) return _emptyView(s);
+      final filteredTemplates = templates.where((t) {
+        if (!matchesDeleted(t.deletedAt)) return false;
+        if (q.isEmpty) return true;
+        return t.title.toLowerCase().contains(q) ||
+            t.bodyMl.toLowerCase().contains(q);
+      }).toList();
+      if (filteredTemplates.isEmpty) return _emptyView(s, primary);
       return ListView.builder(
         padding: const EdgeInsets.all(12),
-        itemCount: templates.length,
+        itemCount: filteredTemplates.length,
         itemBuilder: (ctx, i) {
-          final t = templates[i];
+          final t = filteredTemplates[i];
           return _binCard(
             context,
             s: s,
@@ -311,12 +361,18 @@ class _BinScreenState extends State<BinScreen> {
       );
     }
 
-    if (customers.isEmpty) return _emptyView(s);
+    final filteredCustomers = customers.where((c) {
+      if (!matchesDeleted(c.deletedAt)) return false;
+      if (q.isEmpty) return true;
+      return c.name.toLowerCase().contains(q) ||
+          c.phone.toLowerCase().contains(q);
+    }).toList();
+    if (filteredCustomers.isEmpty) return _emptyView(s, primary);
     return ListView.builder(
       padding: const EdgeInsets.all(12),
-      itemCount: customers.length,
+      itemCount: filteredCustomers.length,
       itemBuilder: (ctx, i) {
-        final c = customers[i];
+        final c = filteredCustomers[i];
         return _binCard(
           context,
           s: s,
@@ -332,20 +388,31 @@ class _BinScreenState extends State<BinScreen> {
     );
   }
 
-  Widget _emptyView(AppStrings s) {
+  Widget _emptyView(AppStrings s, Color primary) {
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.delete_outline_rounded,
-              size: 52, color: Colors.grey.shade400),
-          const SizedBox(height: 10),
-          Text(
-            s.t('bin_empty'),
-            style: TextStyle(
-                color: Colors.grey.shade600, fontWeight: FontWeight.w600),
-          ),
-        ],
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.delete_outline_rounded,
+                size: 52, color: Colors.grey.shade400),
+            const SizedBox(height: 10),
+            Text(
+              _dateFilter.isAll ? s.t('bin_empty') : s.t('no_records_for_date'),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  color: Colors.grey.shade600, fontWeight: FontWeight.w600),
+            ),
+            CompactDateEmptyHint(
+              s: s,
+              selection: _dateFilter,
+              primaryColor: primary,
+              onShowAllDates: () =>
+                  setState(() => _dateFilter = DateFilterSelection.all),
+            ),
+          ],
+        ),
       ),
     );
   }

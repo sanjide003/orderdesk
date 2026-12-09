@@ -54,6 +54,7 @@ class _MobilePosScreenState extends State<MobilePosScreen> {
   String _selectedCat = 'all';
   String _pricingTier = 'retail';
   String _payMode = 'Cash'; // Cash | UPI | Card/Swipe | Split
+  DateFilterSelection _recentDateFilter = DateFilterSelection.today;
   bool _saving = false;
 
   // key: '${productId}__${packLabel}' -> qty
@@ -461,85 +462,211 @@ class _MobilePosScreenState extends State<MobilePosScreen> {
 
   void _openRecentPosSheet() {
     final s = widget.s;
-    final posOrders = widget.orders
+    final primary = Color(widget.profile.primaryColorHex);
+    final allPosOrders = widget.orders
         .where((o) => !o.isDeleted && o.isPosOrder)
         .toList()
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     final df = DateFormat('dd MMM hh:mm a');
+    final sheetSearchCtrl = TextEditingController();
+    String sheetQuery = '';
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final filteredPos = allPosOrders.where((o) {
+            if (!_recentDateFilter.matches(o.createdAt)) return false;
+            if (sheetQuery.isNotEmpty) {
+              final q = sheetQuery.toLowerCase();
+              return o.customerName.toLowerCase().contains(q) ||
+                  o.phone.toLowerCase().contains(q) ||
+                  o.displayInvoiceNumber.toLowerCase().contains(q) ||
+                  o.paymentMode.toLowerCase().contains(q);
+            }
+            return true;
+          }).toList();
+
+          return Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: Text(
-                    '${s.t("pos_recent_bills")} (${posOrders.length})',
-                    style: const TextStyle(
-                        fontSize: 16, fontWeight: FontWeight.w800),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${s.t("pos_recent_bills")} (${filteredPos.length})',
+                        style: const TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    CompactExportMenu<String>(
+                      primaryColor: primary,
+                      label: s.t('export_menu'),
+                      tooltip: s.t('export_menu'),
+                      items: [
+                        CompactExportEntry(
+                          value: 'pdf',
+                          icon: Icons.picture_as_pdf_outlined,
+                          label: s.t('export_pdf'),
+                        ),
+                        CompactExportEntry(
+                          value: 'xlsx',
+                          icon: Icons.table_view_outlined,
+                          label: s.t('export_excel'),
+                        ),
+                      ],
+                      onSelected: (choice) async {
+                        if (filteredPos.isEmpty) {
+                          UiHelpers.showFeedback(
+                              context, s.t('no_orders_found'));
+                          return;
+                        }
+                        if (choice == 'pdf') {
+                          final bytes =
+                              await PdfDocumentService.buildSalesRegisterPdf(
+                            orders: filteredPos,
+                            profile: widget.profile,
+                          );
+                          if (!context.mounted) return;
+                          await FileExportBridge.presentPdfActions(
+                            context,
+                            bytes: bytes,
+                            filename:
+                                'pos_register_${DateTime.now().millisecondsSinceEpoch}.pdf',
+                            title: s.t('pos_recent_bills'),
+                            s: s,
+                          );
+                        } else if (choice == 'xlsx') {
+                          final bytes =
+                              ExcelExportService.buildOrdersRegisterXlsx(
+                                  filteredPos);
+                          await FileExportBridge.saveOrShareExport(
+                            context,
+                            bytes: bytes,
+                            filename:
+                                'pos_register_${DateTime.now().millisecondsSinceEpoch}.xlsx',
+                            mimeType: FileExportBridge.xlsxMime,
+                            title: s.t('pos_recent_bills'),
+                            s: s,
+                          );
+                        }
+                      },
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 36,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: CompactSearchField(
+                          controller: sheetSearchCtrl,
+                          hintText: s.t('search'),
+                          hasText: sheetQuery.isNotEmpty,
+                          onChanged: (v) =>
+                              setSheetState(() => sheetQuery = v.trim()),
+                          onClear: () {
+                            sheetSearchCtrl.clear();
+                            setSheetState(() => sheetQuery = '');
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      CompactDateFilterButton(
+                        selection: _recentDateFilter,
+                        onChanged: (sel) {
+                          setState(() => _recentDateFilter = sel);
+                          setSheetState(() {});
+                        },
+                        s: s,
+                        primaryColor: primary,
+                        maxWidth: 124,
+                      ),
+                    ],
                   ),
                 ),
-                IconButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  icon: const Icon(Icons.close),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 380,
+                  child: filteredPos.isEmpty
+                      ? Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                s.t('no_records_for_date'),
+                                style: TextStyle(color: Colors.grey.shade600),
+                              ),
+                              CompactDateEmptyHint(
+                                s: s,
+                                selection: _recentDateFilter,
+                                primaryColor: primary,
+                                onShowAllDates: () {
+                                  setState(() =>
+                                      _recentDateFilter = DateFilterSelection.all);
+                                  setSheetState(() {});
+                                },
+                              ),
+                            ],
+                          ),
+                        )
+                      : ListView.builder(
+                          itemCount: filteredPos.take(60).length,
+                          itemBuilder: (_, i) {
+                            final o = filteredPos[i];
+                            return Card(
+                              child: ListTile(
+                                dense: true,
+                                title: Text(
+                                  '${o.displayInvoiceNumber} · ${o.customerName}',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13),
+                                ),
+                                subtitle: Text(
+                                  '${df.format(o.createdAt)} · ${o.paymentMode} · ${o.items.length} item(s)',
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      TemplateEngine.formatMoney(o.totalAmount),
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w800),
+                                    ),
+                                    IconButton(
+                                      icon: const Icon(Icons.print_outlined,
+                                          size: 18),
+                                      onPressed: () {
+                                        Navigator.pop(ctx);
+                                        _showPostSaleReceiptDialog(o);
+                                      },
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
                 ),
               ],
             ),
-            const SizedBox(height: 6),
-            SizedBox(
-              height: 400,
-              child: posOrders.isEmpty
-                  ? const Center(child: Text('No POS bills yet'))
-                  : ListView.builder(
-                      itemCount: posOrders.take(40).length,
-                      itemBuilder: (_, i) {
-                        final o = posOrders[i];
-                        return Card(
-                          child: ListTile(
-                            dense: true,
-                            title: Text(
-                              '${o.displayInvoiceNumber} · ${o.customerName}',
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.w700, fontSize: 13),
-                            ),
-                            subtitle: Text(
-                              '${df.format(o.createdAt)} · ${o.paymentMode} · ${o.items.length} item(s)',
-                              style: const TextStyle(fontSize: 11.5),
-                            ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  TemplateEngine.formatMoney(o.totalAmount),
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w800),
-                                ),
-                                IconButton(
-                                  icon: const Icon(Icons.print_outlined,
-                                      size: 18),
-                                  onPressed: () {
-                                    Navigator.pop(ctx);
-                                    _showPostSaleReceiptDialog(o);
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-            ),
-          ],
-        ),
+          );
+        },
       ),
-    );
+    ).whenComplete(sheetSearchCtrl.dispose);
   }
 
   Widget _buildCartPanel(List<CustomerModel> customers, Color primary,
@@ -931,8 +1058,14 @@ class _MobilePosScreenState extends State<MobilePosScreen> {
           }
         }
 
-        final posOrders =
-            widget.orders.where((o) => !o.isDeleted && o.isPosOrder).toList();
+        final posOrders = widget.orders
+            .where((o) =>
+                !o.isDeleted &&
+                o.isPosOrder &&
+                _recentDateFilter.matches(o.createdAt))
+            .toList();
+        final allPosCount =
+            widget.orders.where((o) => !o.isDeleted && o.isPosOrder).length;
         final cartItems = _buildCartItems();
         final totals = _computeTotals(cartItems);
         final cartCount =
@@ -957,7 +1090,8 @@ class _MobilePosScreenState extends State<MobilePosScreen> {
                     CompactExportEntry(
                       value: 'recent',
                       icon: Icons.history_rounded,
-                      label: '${s.t("pos_recent_bills")} (${posOrders.length})',
+                      label:
+                          '${s.t("pos_recent_bills")} (${posOrders.length}/$allPosCount)',
                     ),
                     CompactExportEntry(
                       value: 'pdf',

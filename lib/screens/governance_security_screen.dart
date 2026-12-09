@@ -36,6 +36,7 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabCtrl;
   final TextEditingController _auditSearchCtrl = TextEditingController();
+  DateFilterSelection _auditDateFilter = DateFilterSelection.today;
   late TextEditingController _lockMonthCtrl;
   late bool _blockOverCreditLimit;
   bool _savingPolicy = false;
@@ -442,6 +443,7 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                 builder: (context, snap) {
                   final q = _auditSearchCtrl.text.trim().toLowerCase();
                   final logs = (snap.data ?? []).where((l) {
+                    if (!_auditDateFilter.matches(l.timestamp)) return false;
                     if (q.isEmpty) return true;
                     return l.summary.toLowerCase().contains(q) ||
                         l.action.toLowerCase().contains(q) ||
@@ -463,66 +465,106 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                             setState(() {});
                           },
                         ),
-                        line2Trailing: CompactExportMenu<String>(
-                          label: s.t('export_menu'),
-                          tooltip: s.t('export_menu'),
-                          primaryColor: primary,
-                          items: [
-                            CompactExportEntry(
-                              value: 'xlsx',
-                              icon: Icons.table_view_outlined,
-                              label: s.t('export_excel'),
+                        line2Trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CompactDateFilterButton(
+                              selection: _auditDateFilter,
+                              onChanged: (sel) =>
+                                  setState(() => _auditDateFilter = sel),
+                              s: s,
+                              primaryColor: primary,
+                              maxWidth: 118,
                             ),
-                            CompactExportEntry(
-                              value: 'pdf',
-                              icon: Icons.picture_as_pdf_outlined,
-                              label: s.t('export_pdf'),
+                            const SizedBox(width: 6),
+                            CompactExportMenu<String>(
+                              label: s.t('export_menu'),
+                              tooltip: s.t('export_menu'),
+                              primaryColor: primary,
+                              showLabelOnCompact: false,
+                              items: [
+                                CompactExportEntry(
+                                  value: 'xlsx',
+                                  icon: Icons.table_view_outlined,
+                                  label: s.t('export_excel'),
+                                ),
+                                CompactExportEntry(
+                                  value: 'pdf',
+                                  icon: Icons.picture_as_pdf_outlined,
+                                  label: s.t('export_pdf'),
+                                ),
+                              ],
+                              onSelected: (choice) async {
+                                if (choice == 'xlsx') {
+                                  final bytes = ExcelExportService
+                                      .buildAnalyticsAndAuditXlsx(
+                                    skuRows: const [],
+                                    paymentSplit: const [],
+                                    expiryAlerts: const [],
+                                    reorderSuggestions: const [],
+                                    auditLogs: logs,
+                                  );
+                                  if (!context.mounted) return;
+                                  await FileExportBridge.saveOrShareExport(
+                                    context,
+                                    bytes: bytes,
+                                    filename: 'orderdesk_audit_log.xlsx',
+                                    mimeType: FileExportBridge.xlsxMime,
+                                    title: s.t('tab_audit_log'),
+                                    s: s,
+                                  );
+                                } else if (choice == 'pdf') {
+                                  final bytes = await PdfDocumentService
+                                      .buildAnalyticsAndAuditPdf(
+                                    skuRows: const [],
+                                    paymentSplit: const [],
+                                    expiryAlerts: const [],
+                                    reorderSuggestions: const [],
+                                    auditLogs: logs,
+                                    profile: widget.profile,
+                                  );
+                                  if (!context.mounted) return;
+                                  await FileExportBridge.presentPdfActions(
+                                    context,
+                                    bytes: bytes,
+                                    filename: 'orderdesk_audit_log.pdf',
+                                    title: s.t('tab_audit_log'),
+                                    s: s,
+                                  );
+                                }
+                              },
                             ),
                           ],
-                          onSelected: (choice) async {
-                            if (choice == 'xlsx') {
-                              final bytes = ExcelExportService
-                                  .buildAnalyticsAndAuditXlsx(
-                                skuRows: const [],
-                                paymentSplit: const [],
-                                expiryAlerts: const [],
-                                reorderSuggestions: const [],
-                                auditLogs: logs,
-                              );
-                              if (!context.mounted) return;
-                              await FileExportBridge.saveOrShareExport(
-                                context,
-                                bytes: bytes,
-                                filename: 'orderdesk_audit_log.xlsx',
-                                mimeType: FileExportBridge.xlsxMime,
-                                title: s.t('tab_audit_log'),
-                                s: s,
-                              );
-                            } else if (choice == 'pdf') {
-                              final bytes = await PdfDocumentService
-                                  .buildAnalyticsAndAuditPdf(
-                                skuRows: const [],
-                                paymentSplit: const [],
-                                expiryAlerts: const [],
-                                reorderSuggestions: const [],
-                                auditLogs: logs,
-                                profile: widget.profile,
-                              );
-                              if (!context.mounted) return;
-                              await FileExportBridge.presentPdfActions(
-                                context,
-                                bytes: bytes,
-                                filename: 'orderdesk_audit_log.pdf',
-                                title: s.t('tab_audit_log'),
-                                s: s,
-                              );
-                            }
-                          },
                         ),
                       ),
                       Expanded(
                         child: logs.isEmpty
-                            ? const Center(child: Text('No audit events recorded yet'))
+                            ? Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(24),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        _auditDateFilter.isAll
+                                            ? 'No audit events recorded yet'
+                                            : s.t('no_records_for_date'),
+                                        style: TextStyle(
+                                            color: Colors.grey.shade600,
+                                            fontWeight: FontWeight.w600),
+                                      ),
+                                      CompactDateEmptyHint(
+                                        s: s,
+                                        selection: _auditDateFilter,
+                                        primaryColor: primary,
+                                        onShowAllDates: () => setState(() =>
+                                            _auditDateFilter =
+                                                DateFilterSelection.all),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              )
                             : ListView.separated(
                                 padding: const EdgeInsets.all(14),
                                 itemCount: logs.length,

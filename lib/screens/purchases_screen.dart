@@ -38,7 +38,7 @@ class PurchasesScreen extends StatefulWidget {
 class _PurchasesScreenState extends State<PurchasesScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabCtrl;
-  String _period = 'month';
+  DateFilterSelection _dateFilter = DateFilterSelection.today;
   String _statusFilter = 'all'; // all, Paid, Partial, Unpaid
   final _searchCtrl = TextEditingController();
   String _searchQuery = '';
@@ -54,23 +54,6 @@ class _PurchasesScreenState extends State<PurchasesScreen>
     _tabCtrl.dispose();
     _searchCtrl.dispose();
     super.dispose();
-  }
-
-  (DateTime?, DateTime?) _dateRange() {
-    final now = DateTime.now();
-    switch (_period) {
-      case 'last_month':
-        final prev = DateTime(now.year, now.month - 1, 1);
-        final end = DateTime(now.year, now.month, 0);
-        return (prev, end);
-      case 'quarter':
-        final qStartMonth = ((now.month - 1) ~/ 3) * 3 + 1;
-        return (DateTime(now.year, qStartMonth, 1), now);
-      case 'all':
-        return (null, null);
-      default:
-        return (DateTime(now.year, now.month, 1), now);
-    }
   }
 
   Future<SupplierModel?> _openSupplierSheet({SupplierModel? existing}) async {
@@ -1406,7 +1389,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
   Widget build(BuildContext context) {
     final s = widget.s;
     final primary = Color(widget.profile.primaryColorHex);
-    final (start, end) = _dateRange();
+    final (start, end) = _dateFilter.resolveBounds();
 
     return StreamBuilder<List<CashAccount>>(
       stream: widget.service.watchCashAccounts(),
@@ -1471,43 +1454,13 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                             child: Row(
                               children: [
                                 Expanded(
-                                  child: Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: CompactDropdownBox<String>(
-                                      value: _period,
-                                      accentColor: primary,
-                                      items: [
-                                        DropdownMenuItem(
-                                          value: 'month',
-                                          child: Text(s.t('period_this_month'),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis),
-                                        ),
-                                        DropdownMenuItem(
-                                          value: 'last_month',
-                                          child: Text(s.t('period_last_month'),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis),
-                                        ),
-                                        DropdownMenuItem(
-                                          value: 'quarter',
-                                          child: Text(
-                                              s.t('period_this_quarter'),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis),
-                                        ),
-                                        DropdownMenuItem(
-                                          value: 'all',
-                                          child: Text(s.t('period_all_time'),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis),
-                                        ),
-                                      ],
-                                      onChanged: (v) {
-                                        if (v != null) {
-                                          setState(() => _period = v);
-                                        }
-                                      },
+                                  child: Text(
+                                    '${s.t("purchases_title")} (${filteredBills.length})',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13.5,
                                     ),
                                   ),
                                 ),
@@ -1740,9 +1693,18 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                     ),
                   ),
                   const SizedBox(width: 6),
+                  CompactDateFilterButton(
+                    selection: _dateFilter,
+                    onChanged: (sel) => setState(() => _dateFilter = sel),
+                    s: s,
+                    primaryColor: primary,
+                    maxWidth: 112,
+                  ),
+                  const SizedBox(width: 6),
                   CompactDropdownBox<String>(
                     value: _statusFilter,
                     accentColor: primary,
+                    maxWidth: 96,
                     items: const [
                       DropdownMenuItem(value: 'all', child: Text('All')),
                       DropdownMenuItem(value: 'Paid', child: Text('Paid')),
@@ -1766,12 +1728,23 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: Colors.black12),
                 ),
-                child: Center(
-                  child: Text(
-                    s.t('no_purchases_yet'),
-                    style:
-                        TextStyle(color: Colors.grey.shade600, fontSize: 13),
-                  ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      s.t('no_purchases_yet'),
+                      style:
+                          TextStyle(color: Colors.grey.shade600, fontSize: 13),
+                    ),
+                    CompactDateEmptyHint(
+                      s: s,
+                      selection: _dateFilter,
+                      primaryColor: primary,
+                      onShowAllDates: () => setState(
+                        () => _dateFilter = DateFilterSelection.all,
+                      ),
+                    ),
+                  ],
                 ),
               )
             else
@@ -2156,6 +2129,14 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                               fontWeight: FontWeight.w800, fontSize: 14.5),
                         ),
                       ),
+                      CompactDateFilterButton(
+                        selection: _dateFilter,
+                        onChanged: (sel) => setState(() => _dateFilter = sel),
+                        s: s,
+                        primaryColor: primary,
+                        maxWidth: 118,
+                      ),
+                      const SizedBox(width: 6),
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
                             visualDensity: VisualDensity.compact),

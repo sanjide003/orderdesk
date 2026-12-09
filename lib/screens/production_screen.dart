@@ -53,7 +53,9 @@ class ProductionScreen extends StatefulWidget {
 class _ProductionScreenState extends State<ProductionScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabCtrl;
-  String _period = 'month';
+  DateFilterSelection _dateFilter = DateFilterSelection.today;
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _search = '';
 
   @override
   void initState() {
@@ -63,24 +65,13 @@ class _ProductionScreenState extends State<ProductionScreen>
 
   @override
   void dispose() {
+    _searchCtrl.dispose();
     _tabCtrl.dispose();
     super.dispose();
   }
 
   String _fmtQty(double q) =>
       q.toStringAsFixed(q == q.roundToDouble() ? 0 : 2);
-
-  bool _inPeriod(DateTime dt) {
-    final now = DateTime.now();
-    if (_period == 'month') {
-      return dt.year == now.year && dt.month == now.month;
-    }
-    if (_period == 'last_month') {
-      final prev = DateTime(now.year, now.month - 1, 1);
-      return dt.year == prev.year && dt.month == prev.month;
-    }
-    return true;
-  }
 
   Future<void> _openBomSheet({
     ProductBomModel? existing,
@@ -1029,9 +1020,16 @@ class _ProductionScreenState extends State<ProductionScreen>
             return StreamBuilder<List<ProductionBatchModel>>(
               stream: widget.service.watchProductionBatches(),
               builder: (context, batchSnap) {
-                final batches = (batchSnap.data ?? [])
-                    .where((b) => _inPeriod(b.productionDate))
-                    .toList();
+                final qLower = _search.toLowerCase();
+                final batches = (batchSnap.data ?? []).where((b) {
+                  if (!_dateFilter.matches(b.productionDate)) return false;
+                  if (qLower.isNotEmpty) {
+                    return b.batchNumber.toLowerCase().contains(qLower) ||
+                        b.productName.toLowerCase().contains(qLower) ||
+                        b.packLabel.toLowerCase().contains(qLower);
+                  }
+                  return true;
+                }).toList();
                 final totalProduced = batches.fold<double>(
                     0, (sum, b) => sum + b.producedQty);
                 final totalCost = batches.fold<double>(
@@ -1165,38 +1163,27 @@ class _ProductionScreenState extends State<ProductionScreen>
                                           child: Row(
                                             children: [
                                               Expanded(
-                                                child: SegmentedButton<String>(
-                                                  segments: [
-                                                    ButtonSegment(
-                                                        value: 'month',
-                                                        label: CompactButtonStyles
-                                                            .singleLineLabel(
-                                                                s.t('period_this_month'),
-                                                                style: const TextStyle(
-                                                                    fontSize:
-                                                                        10.5))),
-                                                    ButtonSegment(
-                                                        value: 'last_month',
-                                                        label: CompactButtonStyles
-                                                            .singleLineLabel(
-                                                                s.t('period_last_month'),
-                                                                style: const TextStyle(
-                                                                    fontSize:
-                                                                        10.5))),
-                                                    ButtonSegment(
-                                                        value: 'all',
-                                                        label: CompactButtonStyles
-                                                            .singleLineLabel(
-                                                                s.t('period_all_time'),
-                                                                style: const TextStyle(
-                                                                    fontSize:
-                                                                        10.5))),
-                                                  ],
-                                                  selected: {_period},
-                                                  onSelectionChanged: (set) =>
-                                                      setState(() =>
-                                                          _period = set.first),
+                                                child: CompactSearchField(
+                                                  controller: _searchCtrl,
+                                                  hintText: s.t('search'),
+                                                  hasText: _search.isNotEmpty,
+                                                  onChanged: (v) => setState(
+                                                      () => _search = v.trim()),
+                                                  onClear: () {
+                                                    _searchCtrl.clear();
+                                                    setState(
+                                                        () => _search = '');
+                                                  },
                                                 ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              CompactDateFilterButton(
+                                                selection: _dateFilter,
+                                                onChanged: (sel) => setState(
+                                                    () => _dateFilter = sel),
+                                                s: s,
+                                                primaryColor: primary,
+                                                maxWidth: 112,
                                               ),
                                               const SizedBox(width: 6),
                                               FilledButton.icon(
@@ -1223,10 +1210,25 @@ class _ProductionScreenState extends State<ProductionScreen>
                                   Expanded(
                                     child: batches.isEmpty
                                         ? Center(
-                                            child: Text(s.t('no_batches_yet'),
-                                                style: TextStyle(
-                                                    color:
-                                                        Colors.grey.shade600)),
+                                            child: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Text(s.t('no_batches_yet'),
+                                                    style: TextStyle(
+                                                        color: Colors
+                                                            .grey.shade600)),
+                                                CompactDateEmptyHint(
+                                                  s: s,
+                                                  selection: _dateFilter,
+                                                  primaryColor: primary,
+                                                  onShowAllDates: () =>
+                                                      setState(
+                                                    () => _dateFilter =
+                                                        DateFilterSelection.all,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
                                           )
                                         : ListView.separated(
                                             padding: const EdgeInsets.fromLTRB(

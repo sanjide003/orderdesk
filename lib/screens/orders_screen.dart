@@ -54,6 +54,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
   String _filterPayment = ''; // '' = All Payment Statuses
   final _searchCtrl = TextEditingController();
   String _searchQuery = '';
+  DateFilterSelection _dateFilter = DateFilterSelection.today;
 
   @override
   void dispose() {
@@ -1656,6 +1657,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
     final pendingCount = widget.orders.where((o) => o.isPaymentPending).length;
 
     final filteredOrders = widget.orders.where((o) {
+      if (!_dateFilter.matches(o.createdAt)) {
+        return false;
+      }
       if (_filterStatus.isNotEmpty && o.status != _filterStatus) {
         return false;
       }
@@ -1791,7 +1795,20 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 setState(() => _searchQuery = '');
               },
             ),
-            line2Trailing: _buildCompactFilterTrigger(s, primary),
+            line2Trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CompactDateFilterButton(
+                  selection: _dateFilter,
+                  onChanged: (sel) => setState(() => _dateFilter = sel),
+                  s: s,
+                  primaryColor: primary,
+                  maxWidth: 112,
+                ),
+                const SizedBox(width: 6),
+                _buildCompactFilterTrigger(s, primary),
+              ],
+            ),
           ),
           Expanded(
             child: filteredOrders.isEmpty
@@ -1807,6 +1824,14 @@ class _OrdersScreenState extends State<OrdersScreen> {
                           style: TextStyle(
                               color: Colors.grey.shade600,
                               fontWeight: FontWeight.w600),
+                        ),
+                        CompactDateEmptyHint(
+                          s: s,
+                          selection: _dateFilter,
+                          primaryColor: primary,
+                          onShowAllDates: () => setState(
+                            () => _dateFilter = DateFilterSelection.all,
+                          ),
                         ),
                       ],
                     ),
@@ -2454,7 +2479,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
       ],
       child: Container(
         height: CompactButtonStyles.controlHeight,
-        constraints: const BoxConstraints(maxWidth: 150),
+        constraints: const BoxConstraints(maxWidth: 112),
         padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
           color: hasActive ? primary.withValues(alpha: 0.1) : Colors.white,

@@ -43,7 +43,7 @@ class GstReportsScreen extends StatefulWidget {
 class _GstReportsScreenState extends State<GstReportsScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabCtrl;
-  String _period = 'month';
+  DateFilterSelection _dateFilter = DateFilterSelection.today;
   bool _busy = false;
 
   @override
@@ -56,31 +56,6 @@ class _GstReportsScreenState extends State<GstReportsScreen>
   void dispose() {
     _tabCtrl.dispose();
     super.dispose();
-  }
-
-  (DateTime?, DateTime?, String) _dateRange() {
-    final now = DateTime.now();
-    switch (_period) {
-      case 'last_month':
-        final prev = DateTime(now.year, now.month - 1, 1);
-        final end = DateTime(now.year, now.month, 0);
-        return (prev, end, widget.s.t('period_last_month'));
-      case 'quarter':
-        final qStartMonth = ((now.month - 1) ~/ 3) * 3 + 1;
-        return (
-          DateTime(now.year, qStartMonth, 1),
-          now,
-          widget.s.t('period_this_quarter'),
-        );
-      case 'all':
-        return (null, null, widget.s.t('period_all_time'));
-      default:
-        return (
-          DateTime(now.year, now.month, 1),
-          now,
-          widget.s.t('period_this_month'),
-        );
-    }
   }
 
   Future<void> _exportPdf({
@@ -132,7 +107,8 @@ class _GstReportsScreenState extends State<GstReportsScreen>
   Widget build(BuildContext context) {
     final s = widget.s;
     final primary = Color(widget.profile.primaryColorHex);
-    final (start, end, periodLabel) = _dateRange();
+    final (start, end) = _dateFilter.resolveBounds();
+    final periodLabel = _dateFilter.label(s);
 
     return StreamBuilder<List<LedgerEntry>>(
       stream: widget.service.watchLedgerEntries(),
@@ -268,38 +244,13 @@ class _GstReportsScreenState extends State<GstReportsScreen>
                         Expanded(
                           child: Align(
                             alignment: Alignment.centerLeft,
-                            child: CompactDropdownBox<String>(
-                              value: _period,
-                              accentColor: primary,
-                              items: [
-                                DropdownMenuItem(
-                                  value: 'month',
-                                  child: Text(s.t('period_this_month'),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'last_month',
-                                  child: Text(s.t('period_last_month'),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'quarter',
-                                  child: Text(s.t('period_this_quarter'),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'all',
-                                  child: Text(s.t('period_all_time'),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis),
-                                ),
-                              ],
-                              onChanged: (v) {
-                                if (v != null) setState(() => _period = v);
-                              },
+                            child: CompactDateFilterButton(
+                              selection: _dateFilter,
+                              onChanged: (sel) =>
+                                  setState(() => _dateFilter = sel),
+                              s: s,
+                              primaryColor: primary,
+                              maxWidth: 165,
                             ),
                           ),
                         ),

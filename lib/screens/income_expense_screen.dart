@@ -35,7 +35,7 @@ class IncomeExpenseScreen extends StatefulWidget {
 }
 
 class _IncomeExpenseScreenState extends State<IncomeExpenseScreen> {
-  String _period = 'month'; // month, last_month, quarter, all
+  DateFilterSelection _dateFilter = DateFilterSelection.today;
   String _typeFilter = 'all'; // all, expense, income, orders
   String _categoryFilter = '';
   final _searchCtrl = TextEditingController();
@@ -46,23 +46,6 @@ class _IncomeExpenseScreenState extends State<IncomeExpenseScreen> {
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
-  }
-
-  (DateTime?, DateTime?) _dateRange() {
-    final now = DateTime.now();
-    switch (_period) {
-      case 'last_month':
-        final prev = DateTime(now.year, now.month - 1, 1);
-        final end = DateTime(now.year, now.month, 0);
-        return (prev, end);
-      case 'quarter':
-        final qStartMonth = ((now.month - 1) ~/ 3) * 3 + 1;
-        return (DateTime(now.year, qStartMonth, 1), now);
-      case 'all':
-        return (null, null);
-      default:
-        return (DateTime(now.year, now.month, 1), now);
-    }
   }
 
   Future<void> _openVoucherSheet({
@@ -805,7 +788,7 @@ class _IncomeExpenseScreenState extends State<IncomeExpenseScreen> {
   Widget build(BuildContext context) {
     final s = widget.s;
     final primary = Color(widget.profile.primaryColorHex);
-    final (start, end) = _dateRange();
+    final (start, end) = _dateFilter.resolveBounds();
     final df = DateFormat('dd MMM yy');
 
     return StreamBuilder<List<CashAccount>>(
@@ -916,9 +899,8 @@ class _IncomeExpenseScreenState extends State<IncomeExpenseScreen> {
 
             unified.sort((a, b) => b.date.compareTo(a.date));
 
-            final hasActiveFilter = _period != 'month' ||
-                _typeFilter != 'all' ||
-                _categoryFilter.isNotEmpty;
+            final hasActiveFilter =
+                _typeFilter != 'all' || _categoryFilter.isNotEmpty;
 
             final bodyContent = Column(
               children: [
@@ -1009,10 +991,14 @@ class _IncomeExpenseScreenState extends State<IncomeExpenseScreen> {
                         ),
                       ],
                       onSelected: (choice) async {
+                        final rangeEntries = allEntries
+                            .where((e) =>
+                                AccountingService.isWithinRange(e.date, start, end))
+                            .toList();
                         if (choice == 'xlsx') {
                           final bytes =
                               ExcelExportService.buildIncomeExpenseXlsx(
-                            entries: allEntries,
+                            entries: rangeEntries,
                             accounts: accounts,
                             recurring: recurringList,
                           );
@@ -1028,7 +1014,7 @@ class _IncomeExpenseScreenState extends State<IncomeExpenseScreen> {
                         } else if (choice == 'pdf') {
                           final bytes = await PdfDocumentService
                               .buildIncomeExpenseStatementPdf(
-                            entries: allEntries,
+                            entries: rangeEntries,
                             accounts: accounts,
                             recurring: recurringList,
                             profile: widget.profile,
@@ -1043,7 +1029,7 @@ class _IncomeExpenseScreenState extends State<IncomeExpenseScreen> {
                           );
                         } else if (choice == 'csv') {
                           final csv = AccountingService.buildLedgerCsv(
-                              allEntries, accNames);
+                              rangeEntries, accNames);
                           if (!context.mounted) return;
                           await FileExportBridge.saveOrShareTextFile(
                             context,
@@ -1159,163 +1145,146 @@ class _IncomeExpenseScreenState extends State<IncomeExpenseScreen> {
                         ),
                   line2Trailing: _showRecurring
                       ? null
-                      : PopupMenuButton<String>(
-                          tooltip: s.t('filter_label'),
-                          onSelected: (v) {
-                            if (v.startsWith('p:')) {
-                              setState(() => _period = v.substring(2));
-                            } else if (v.startsWith('t:')) {
-                              setState(() => _typeFilter = v.substring(2));
-                            } else if (v == 'clear_cat') {
-                              setState(() => _categoryFilter = '');
-                            } else if (v == 'reset_all') {
-                              setState(() {
-                                _period = 'month';
-                                _typeFilter = 'all';
-                                _categoryFilter = '';
-                              });
-                            }
-                          },
-                          itemBuilder: (_) => [
-                            PopupMenuItem(
-                              enabled: false,
-                              height: 28,
-                              child: Text(
-                                s.isMl ? 'കാലയളവ്' : 'Period',
-                                style: const TextStyle(
-                                    fontSize: 11, fontWeight: FontWeight.w800),
-                              ),
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CompactDateFilterButton(
+                              selection: _dateFilter,
+                              onChanged: (sel) =>
+                                  setState(() => _dateFilter = sel),
+                              s: s,
+                              primaryColor: primary,
+                              maxWidth: 112,
                             ),
-                            for (final p in [
-                              ('month', s.t('period_this_month')),
-                              ('last_month', s.t('period_last_month')),
-                              ('quarter', s.t('period_this_quarter')),
-                              ('all', s.t('period_all_time')),
-                            ])
-                              PopupMenuItem(
-                                value: 'p:${p.$1}',
-                                height: 36,
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      _period == p.$1
-                                          ? Icons.radio_button_checked
-                                          : Icons.radio_button_off,
-                                      size: 16,
-                                      color: _period == p.$1
-                                          ? primary
-                                          : Colors.grey,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(p.$2,
-                                        style: const TextStyle(fontSize: 12.5)),
-                                  ],
-                                ),
-                              ),
-                            const PopupMenuDivider(height: 8),
-                            PopupMenuItem(
-                              enabled: false,
-                              height: 28,
-                              child: Text(
-                                s.isMl ? 'എൻട്രി തരം' : 'Entry Type',
-                                style: const TextStyle(
-                                    fontSize: 11, fontWeight: FontWeight.w800),
-                              ),
-                            ),
-                            for (final t in [
-                              ('all', s.t('all_entries')),
-                              ('expense', s.t('expenses_only')),
-                              ('income', s.t('income_only')),
-                              ('orders', s.t('order_sales_sync')),
-                            ])
-                              PopupMenuItem(
-                                value: 't:${t.$1}',
-                                height: 36,
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      _typeFilter == t.$1
-                                          ? Icons.radio_button_checked
-                                          : Icons.radio_button_off,
-                                      size: 16,
-                                      color: _typeFilter == t.$1
-                                          ? primary
-                                          : Colors.grey,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(t.$2,
-                                        style: const TextStyle(fontSize: 12.5)),
-                                  ],
-                                ),
-                              ),
-                            if (_categoryFilter.isNotEmpty) ...[
-                              const PopupMenuDivider(height: 8),
-                              PopupMenuItem(
-                                value: 'clear_cat',
-                                height: 36,
-                                child: Row(
-                                  children: [
-                                    const Icon(Icons.close,
-                                        size: 16, color: Colors.red),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      '${s.t("clear_filters")}: $_categoryFilter',
-                                      style: const TextStyle(
-                                          fontSize: 12, color: Colors.red),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ],
-                          child: Container(
-                            height: CompactButtonStyles.controlHeight,
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            decoration: BoxDecoration(
-                              color: hasActiveFilter
-                                  ? primary.withValues(alpha: 0.1)
-                                  : Colors.white,
-                              borderRadius: BorderRadius.circular(9),
-                              border: Border.all(
-                                color:
-                                    hasActiveFilter ? primary : Colors.black26,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.tune_rounded,
-                                  size: 16,
-                                  color: hasActiveFilter
-                                      ? primary
-                                      : Colors.grey.shade800,
-                                ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  _categoryFilter.isNotEmpty
-                                      ? _categoryFilter
-                                      : s.t('filter_label'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: hasActiveFilter
-                                        ? primary
-                                        : const Color(0xFF1E293B),
+                            const SizedBox(width: 6),
+                            PopupMenuButton<String>(
+                              tooltip: s.t('filter_label'),
+                              onSelected: (v) {
+                                if (v.startsWith('t:')) {
+                                  setState(() => _typeFilter = v.substring(2));
+                                } else if (v == 'clear_cat') {
+                                  setState(() => _categoryFilter = '');
+                                } else if (v == 'reset_all') {
+                                  setState(() {
+                                    _typeFilter = 'all';
+                                    _categoryFilter = '';
+                                  });
+                                }
+                              },
+                              itemBuilder: (_) => [
+                                PopupMenuItem(
+                                  enabled: false,
+                                  height: 28,
+                                  child: Text(
+                                    s.isMl ? 'എൻട്രി തരം' : 'Entry Type',
+                                    style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800),
                                   ),
                                 ),
-                                Icon(
-                                  Icons.arrow_drop_down_rounded,
-                                  size: 17,
-                                  color: hasActiveFilter
-                                      ? primary
-                                      : Colors.grey.shade700,
-                                ),
+                                for (final t in [
+                                  ('all', s.t('all_entries')),
+                                  ('expense', s.t('expenses_only')),
+                                  ('income', s.t('income_only')),
+                                  ('orders', s.t('order_sales_sync')),
+                                ])
+                                  PopupMenuItem(
+                                    value: 't:${t.$1}',
+                                    height: 36,
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          _typeFilter == t.$1
+                                              ? Icons.radio_button_checked
+                                              : Icons.radio_button_off,
+                                          size: 16,
+                                          color: _typeFilter == t.$1
+                                              ? primary
+                                              : Colors.grey,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Text(t.$2,
+                                            style: const TextStyle(
+                                                fontSize: 12.5)),
+                                      ],
+                                    ),
+                                  ),
+                                if (_categoryFilter.isNotEmpty) ...[
+                                  const PopupMenuDivider(height: 8),
+                                  PopupMenuItem(
+                                    value: 'clear_cat',
+                                    height: 36,
+                                    child: Row(
+                                      children: [
+                                        const Icon(Icons.close,
+                                            size: 16, color: Colors.red),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          '${s.t("clear_filters")}: $_categoryFilter',
+                                          style: const TextStyle(
+                                              fontSize: 12, color: Colors.red),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ],
+                              child: Container(
+                                height: CompactButtonStyles.controlHeight,
+                                constraints:
+                                    const BoxConstraints(maxWidth: 108),
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 9),
+                                decoration: BoxDecoration(
+                                  color: hasActiveFilter
+                                      ? primary.withValues(alpha: 0.1)
+                                      : Colors.white,
+                                  borderRadius: BorderRadius.circular(9),
+                                  border: Border.all(
+                                    color: hasActiveFilter
+                                        ? primary
+                                        : Colors.black26,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.tune_rounded,
+                                      size: 15,
+                                      color: hasActiveFilter
+                                          ? primary
+                                          : Colors.grey.shade800,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Flexible(
+                                      child: Text(
+                                        _categoryFilter.isNotEmpty
+                                            ? _categoryFilter
+                                            : s.t('filter_label'),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: hasActiveFilter
+                                              ? primary
+                                              : const Color(0xFF1E293B),
+                                        ),
+                                      ),
+                                    ),
+                                    Icon(
+                                      Icons.arrow_drop_down_rounded,
+                                      size: 16,
+                                      color: hasActiveFilter
+                                          ? primary
+                                          : Colors.grey.shade700,
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
-                          ),
+                          ],
                         ),
                 ),
                 Expanded(
@@ -1519,10 +1488,25 @@ class _IncomeExpenseScreenState extends State<IncomeExpenseScreen> {
                             ))
                       : (unified.isEmpty
                           ? Center(
-                              child: Text(
-                                s.t('no_vouchers_yet'),
-                                style: TextStyle(
-                                    color: Colors.grey.shade600, fontSize: 13),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    s.t('no_vouchers_yet'),
+                                    style: TextStyle(
+                                        color: Colors.grey.shade600,
+                                        fontSize: 13),
+                                  ),
+                                  CompactDateEmptyHint(
+                                    s: s,
+                                    selection: _dateFilter,
+                                    primaryColor: primary,
+                                    onShowAllDates: () => setState(
+                                      () => _dateFilter =
+                                          DateFilterSelection.all,
+                                    ),
+                                  ),
+                                ],
                               ),
                             )
                           : Center(

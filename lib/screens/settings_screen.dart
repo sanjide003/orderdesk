@@ -85,6 +85,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   // Phase 11 Document Number Series
   late Map<String, DocumentSeriesConfig> _documentSeries;
+  late bool _includeDateInSeries;
   final Map<String, TextEditingController> _seriesPrefixCtrls = {};
   final Map<String, TextEditingController> _seriesNextCtrls = {};
   final Map<String, TextEditingController> _seriesPadCtrls = {};
@@ -173,6 +174,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _defaultPayrollPaymentMode = profile.defaultPayrollPaymentMode;
     _blockCreditLimitExceeded = profile.blockCreditLimitExceeded;
     _lockedPeriodMonthCtrl.text = profile.lockedPeriodMonth;
+    _includeDateInSeries = profile.includeDateInSeries;
     _documentSeries =
         Map<String, DocumentSeriesConfig>.from(profile.effectiveDocumentSeries);
     for (final c in _seriesPrefixCtrls.values) {
@@ -408,6 +410,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           defaultPayrollPaymentMode: _defaultPayrollPaymentMode,
           blockCreditLimitExceeded: _blockCreditLimitExceeded,
           lockedPeriodMonth: _lockedPeriodMonthCtrl.text.trim(),
+          includeDateInSeries: _includeDateInSeries,
           documentSeries: {
             for (final key in VoucherTypeKey.allKeys)
               key: (_documentSeries[key] ??
@@ -1272,6 +1275,76 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ),
                               const Divider(height: 14),
                             ],
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: primary.withValues(alpha: 0.06),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                    color: primary.withValues(alpha: 0.25)),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  SwitchListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    dense: true,
+                                    title: Text(
+                                      s.t('include_date_global_label'),
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: primary,
+                                      ),
+                                    ),
+                                    subtitle: Text(
+                                      s.t('include_date_global_sub'),
+                                      style: const TextStyle(fontSize: 11),
+                                    ),
+                                    value: _includeDateInSeries,
+                                    onChanged: (v) {
+                                      setState(() {
+                                        _includeDateInSeries = v;
+                                        for (final k in VoucherTypeKey.allKeys) {
+                                          final existing = _documentSeries[k] ??
+                                              const DocumentSeriesConfig(
+                                                  prefix: 'DOC-');
+                                          _documentSeries[k] = existing.copyWith(
+                                            clearIncludeDate: true,
+                                          );
+                                        }
+                                      });
+                                    },
+                                  ),
+                                  if (VoucherTypeKey.allKeys.any((k) =>
+                                      _documentSeries[k]?.includeDate != null))
+                                    Align(
+                                      alignment: Alignment.centerRight,
+                                      child: TextButton.icon(
+                                        onPressed: () {
+                                          setState(() {
+                                            for (final k
+                                                in VoucherTypeKey.allKeys) {
+                                              final existing =
+                                                  _documentSeries[k];
+                                              if (existing != null) {
+                                                _documentSeries[k] =
+                                                    existing.copyWith(
+                                                  clearIncludeDate: true,
+                                                );
+                                              }
+                                            }
+                                          });
+                                        },
+                                        icon: const Icon(Icons.sync, size: 15),
+                                        label: Text(
+                                            s.t('reset_date_follow_global')),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 12),
                             SizedBox(
                               width: double.infinity,
                               child: FilledButton.icon(
@@ -1379,7 +1452,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
           padding: (int.tryParse(dCtrl?.text.trim() ?? '') ?? cfg.padding)
               .clamp(2, 8),
         )
-        .preview(DateTime.now());
+        .preview(
+          DateTime.now(),
+          globalIncludeDate: _includeDateInSeries,
+        );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1465,21 +1541,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
         const SizedBox(height: 4),
-        CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          controlAffinity: ListTileControlAffinity.leading,
-          title: Text(
-            s.t('include_fy_label'),
-            style: const TextStyle(fontSize: 12),
-          ),
-          value: cfg.includeFy,
-          onChanged: (v) {
-            if (v == null) return;
-            setState(() {
-              _documentSeries[typeKey] = cfg.copyWith(includeFy: v);
-            });
-          },
+        Row(
+          children: [
+            Expanded(
+              child: CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: Text(
+                  s.t('include_fy_label'),
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+                value: cfg.includeFy,
+                onChanged: (v) {
+                  if (v == null) return;
+                  setState(() {
+                    _documentSeries[typeKey] = cfg.copyWith(includeFy: v);
+                  });
+                },
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: Text(
+                  s.t('include_date_series_label'),
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+                value: cfg.effectiveIncludeDate(_includeDateInSeries),
+                onChanged: (v) {
+                  if (v == null) return;
+                  setState(() {
+                    _documentSeries[typeKey] = cfg.copyWith(
+                      includeDate: v == _includeDateInSeries ? null : v,
+                      clearIncludeDate: v == _includeDateInSeries,
+                    );
+                  });
+                },
+              ),
+            ),
+          ],
         ),
       ],
     );

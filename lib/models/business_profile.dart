@@ -92,6 +92,7 @@ class BusinessProfile {
 
   // Phase 11 Configurable Document Numbering Series
   final Map<String, DocumentSeriesConfig> documentSeries;
+  final bool includeDateInSeries;
 
   const BusinessProfile({
     required this.brandName,
@@ -132,6 +133,7 @@ class BusinessProfile {
     this.blockCreditLimitExceeded = false,
     this.lockedPeriodMonth = '',
     this.documentSeries = const {},
+    this.includeDateInSeries = true,
   });
 
   DocumentSeriesConfig seriesFor(String typeKey) {
@@ -219,6 +221,9 @@ class BusinessProfile {
         map['documentSeries'],
         invoicePrefix: (map['invoicePrefix'] ?? 'INV-') as String,
       ),
+      includeDateInSeries: map['includeDateInSeries'] is bool
+          ? map['includeDateInSeries'] as bool
+          : true,
     );
   }
 
@@ -283,6 +288,7 @@ class BusinessProfile {
           for (final entry in effectiveDocumentSeries.entries)
             entry.key: entry.value.toMap(),
         },
+        'includeDateInSeries': includeDateInSeries,
       };
 
   BusinessProfile copyWith({
@@ -324,6 +330,7 @@ class BusinessProfile {
     bool? blockCreditLimitExceeded,
     String? lockedPeriodMonth,
     Map<String, DocumentSeriesConfig>? documentSeries,
+    bool? includeDateInSeries,
   }) {
     return BusinessProfile(
       brandName: brandName ?? this.brandName,
@@ -377,6 +384,7 @@ class BusinessProfile {
           blockCreditLimitExceeded ?? this.blockCreditLimitExceeded,
       lockedPeriodMonth: lockedPeriodMonth ?? this.lockedPeriodMonth,
       documentSeries: documentSeries ?? this.documentSeries,
+      includeDateInSeries: includeDateInSeries ?? this.includeDateInSeries,
     );
   }
 }

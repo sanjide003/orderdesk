@@ -46,6 +46,7 @@ class _SaleDocumentsScreenState extends State<SaleDocumentsScreen> {
   final _searchCtrl = TextEditingController();
   String _search = '';
   String _statusFilter = 'all';
+  DateFilterSelection _dateFilter = DateFilterSelection.today;
   bool _busy = false;
 
   @override
@@ -822,6 +823,9 @@ class _SaleDocumentsScreenState extends State<SaleDocumentsScreen> {
           builder: (context, custSnap) {
             final customers = custSnap.data ?? [];
             final filtered = docs.where((d) {
+              if (!_dateFilter.matches(d.docDate)) {
+                return false;
+              }
               if (_statusFilter != 'all' && d.status != _statusFilter) {
                 return false;
               }
@@ -922,18 +926,33 @@ class _SaleDocumentsScreenState extends State<SaleDocumentsScreen> {
                       setState(() => _search = '');
                     },
                   ),
-                  line2Trailing: CompactDropdownBox<String>(
-                    value: _statusFilter,
-                    accentColor: primary,
-                    items: [
-                      const DropdownMenuItem(value: 'all', child: Text('All')),
-                      ...SaleDocumentModel.statuses.map(
-                        (st) => DropdownMenuItem(value: st, child: Text(st)),
+                  line2Trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CompactDateFilterButton(
+                        selection: _dateFilter,
+                        onChanged: (sel) => setState(() => _dateFilter = sel),
+                        s: s,
+                        primaryColor: primary,
+                        maxWidth: 112,
+                      ),
+                      const SizedBox(width: 6),
+                      CompactDropdownBox<String>(
+                        value: _statusFilter,
+                        accentColor: primary,
+                        maxWidth: 112,
+                        items: [
+                          const DropdownMenuItem(
+                              value: 'all', child: Text('All')),
+                          ...SaleDocumentModel.statuses.map(
+                            (st) => DropdownMenuItem(value: st, child: Text(st)),
+                          ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setState(() => _statusFilter = v);
+                        },
                       ),
                     ],
-                    onChanged: (v) {
-                      if (v != null) setState(() => _statusFilter = v);
-                    },
                   ),
                 ),
                 Expanded(
@@ -951,13 +970,25 @@ class _SaleDocumentsScreenState extends State<SaleDocumentsScreen> {
                                     borderRadius: BorderRadius.circular(14),
                                     border: Border.all(color: Colors.black12),
                                   ),
-                                  child: Center(
-                                    child: Text(
-                                      'No ${_titleLabel(s)} yet',
-                                      style: TextStyle(
-                                          color: Colors.grey.shade600,
-                                          fontSize: 13),
-                                    ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        'No ${_titleLabel(s)} yet',
+                                        style: TextStyle(
+                                            color: Colors.grey.shade600,
+                                            fontSize: 13),
+                                      ),
+                                      CompactDateEmptyHint(
+                                        s: s,
+                                        selection: _dateFilter,
+                                        primaryColor: primary,
+                                        onShowAllDates: () => setState(
+                                          () => _dateFilter =
+                                              DateFilterSelection.all,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],

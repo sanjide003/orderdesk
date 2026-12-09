@@ -58,6 +58,9 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabCtrl;
   final Set<String> _selectedCodIds = {};
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _search = '';
+  DateFilterSelection _dateFilter = DateFilterSelection.today;
   bool _busy = false;
 
   @override
@@ -75,6 +78,7 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
 
   @override
   void dispose() {
+    _searchCtrl.dispose();
     _tabCtrl.dispose();
     super.dispose();
   }
@@ -1516,31 +1520,92 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                           builder: (context, matSnap) {
                             final rawMaterials = matSnap.data ?? [];
 
-                            final codPending = widget.orders
-                                .where((o) =>
-                                    !o.isDeleted &&
-                                    !o.isRto &&
-                                    !o.codRemitted &&
-                                    o.paymentMode.trim().toLowerCase() == 'cod' &&
-                                    o.balanceDue > 0)
-                                .toList();
-                            final rtoOrders = widget.orders
-                                .where((o) => !o.isDeleted && o.isRto)
-                                .toList();
+                            final qLower = _search.toLowerCase();
+                            final filteredQuotations = quotations.where((q) {
+                              if (!_dateFilter.matches(q.createdAt)) {
+                                return false;
+                              }
+                              if (qLower.isNotEmpty) {
+                                return q.displayQuoteNumber
+                                        .toLowerCase()
+                                        .contains(qLower) ||
+                                    q.customerName
+                                        .toLowerCase()
+                                        .contains(qLower) ||
+                                    q.phone.toLowerCase().contains(qLower);
+                              }
+                              return true;
+                            }).toList();
 
-                            final visibleNotes = widget.lockedNoteType == null
+                            final codPending = widget.orders.where((o) {
+                              if (o.isDeleted ||
+                                  o.isRto ||
+                                  o.codRemitted ||
+                                  o.paymentMode.trim().toLowerCase() != 'cod' ||
+                                  o.balanceDue <= 0) {
+                                return false;
+                              }
+                              if (!_dateFilter.matches(o.createdAt)) {
+                                return false;
+                              }
+                              if (qLower.isNotEmpty) {
+                                return o.displayInvoiceNumber
+                                        .toLowerCase()
+                                        .contains(qLower) ||
+                                    o.customerName
+                                        .toLowerCase()
+                                        .contains(qLower) ||
+                                    o.phone.toLowerCase().contains(qLower);
+                              }
+                              return true;
+                            }).toList();
+
+                            final rtoOrders = widget.orders.where((o) {
+                              if (o.isDeleted || !o.isRto) return false;
+                              if (!_dateFilter.matches(o.createdAt)) {
+                                return false;
+                              }
+                              if (qLower.isNotEmpty) {
+                                return o.displayInvoiceNumber
+                                        .toLowerCase()
+                                        .contains(qLower) ||
+                                    o.customerName
+                                        .toLowerCase()
+                                        .contains(qLower) ||
+                                    o.phone.toLowerCase().contains(qLower);
+                              }
+                              return true;
+                            }).toList();
+
+                            final rawVisibleNotes = widget.lockedNoteType == null
                                 ? notes
                                 : notes
                                     .where((n) =>
                                         n.noteType == widget.lockedNoteType)
                                     .toList();
+                            final visibleNotes = rawVisibleNotes.where((n) {
+                              if (!_dateFilter.matches(n.date)) return false;
+                              if (qLower.isNotEmpty) {
+                                return n.noteNumber
+                                        .toLowerCase()
+                                        .contains(qLower) ||
+                                    n.partyName
+                                        .toLowerCase()
+                                        .contains(qLower) ||
+                                    n.reason.toLowerCase().contains(qLower) ||
+                                    n.referenceNumber
+                                        .toLowerCase()
+                                        .contains(qLower);
+                              }
+                              return true;
+                            }).toList();
 
                             final focusedTitle = widget.lockedNoteType ==
                                     'credit_note'
                                 ? '${s.t("tile_sale_return")} (${visibleNotes.length})'
                                 : (widget.lockedNoteType == 'debit_note'
                                     ? '${s.t("tile_purchase_return")} (${visibleNotes.length})'
-                                    : '${s.t("tile_estimate_quotation")} (${quotations.length})');
+                                    : '${s.t("tile_estimate_quotation")} (${filteredQuotations.length})');
 
                             final body = Column(
                               children: [
@@ -1588,10 +1653,10 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                               tabs: [
                                                 Tab(
                                                     text:
-                                                        '${s.t('tab_quotations')} (${quotations.length})'),
+                                                        '${s.t('tab_quotations')} (${filteredQuotations.length})'),
                                                 Tab(
                                                     text:
-                                                        '${s.t('tab_credit_debit_notes')} (${notes.length})'),
+                                                        '${s.t('tab_credit_debit_notes')} (${visibleNotes.length})'),
                                                 Tab(
                                                     text:
                                                         '${s.t('tab_cod_rto')} (${codPending.length}/${rtoOrders.length})'),
@@ -1621,7 +1686,7 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                           if (choice == 'xlsx') {
                                             final bytes = ExcelExportService
                                                 .buildQuotationsAndNotesXlsx(
-                                              quotations: quotations,
+                                              quotations: filteredQuotations,
                                               notes: visibleNotes,
                                               rtoOrders: rtoOrders,
                                             );
@@ -1640,7 +1705,7 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                           } else if (choice == 'pdf') {
                                             final bytes = await PdfDocumentService
                                                 .buildReturnsAndRtoSummaryPdf(
-                                              quotations: quotations,
+                                              quotations: filteredQuotations,
                                               notes: visibleNotes,
                                               rtoOrders: rtoOrders,
                                               profile: widget.profile,
@@ -1662,6 +1727,45 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                     ],
                                   ),
                                 ),
+                                Container(
+                                  decoration: const BoxDecoration(
+                                    color: Colors.white,
+                                    border: Border(
+                                      bottom: BorderSide(
+                                          color: Color(0x14000000), width: 1),
+                                    ),
+                                  ),
+                                  padding:
+                                      const EdgeInsets.fromLTRB(12, 6, 12, 8),
+                                  child: SizedBox(
+                                    height: 36,
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: CompactSearchField(
+                                            controller: _searchCtrl,
+                                            hintText: s.t('search'),
+                                            hasText: _search.isNotEmpty,
+                                            onChanged: (v) => setState(
+                                                () => _search = v.trim()),
+                                            onClear: () {
+                                              _searchCtrl.clear();
+                                              setState(() => _search = '');
+                                            },
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        CompactDateFilterButton(
+                                          selection: _dateFilter,
+                                          onChanged: (sel) => setState(
+                                              () => _dateFilter = sel),
+                                          s: s,
+                                          primaryColor: primary,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                                 Expanded(
                                   child: TabBarView(
                                     controller: _tabCtrl,
@@ -1677,7 +1781,7 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                             children: [
                                               Expanded(
                                                 child: Text(
-                                                  '${quotations.length} ${s.t('tab_quotations')}',
+                                                  '${filteredQuotations.length} ${s.t('tab_quotations')}',
                                                   maxLines: 1,
                                                   overflow:
                                                       TextOverflow.ellipsis,
@@ -1702,10 +1806,21 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                             ],
                                           ),
                                           const SizedBox(height: 10),
-                                          if (quotations.isEmpty)
-                                            _EmptyCard(label: s.t('no_quotations_yet'))
+                                          if (filteredQuotations.isEmpty)
+                                            _EmptyCard(
+                                              label: s.t('no_quotations_yet'),
+                                              hint: CompactDateEmptyHint(
+                                                s: s,
+                                                selection: _dateFilter,
+                                                primaryColor: primary,
+                                                onShowAllDates: () => setState(
+                                                  () => _dateFilter =
+                                                      DateFilterSelection.all,
+                                                ),
+                                              ),
+                                            )
                                           else
-                                            ...quotations.map((q) {
+                                            ...filteredQuotations.map((q) {
                                               final converted = q.status == 'Converted';
                                               return Card(
                                                 margin: const EdgeInsets.only(bottom: 10),
@@ -1939,7 +2054,18 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                           ),
                                           const SizedBox(height: 10),
                                           if (visibleNotes.isEmpty)
-                                            _EmptyCard(label: s.t('no_notes_yet'))
+                                            _EmptyCard(
+                                              label: s.t('no_notes_yet'),
+                                              hint: CompactDateEmptyHint(
+                                                s: s,
+                                                selection: _dateFilter,
+                                                primaryColor: primary,
+                                                onShowAllDates: () => setState(
+                                                  () => _dateFilter =
+                                                      DateFilterSelection.all,
+                                                ),
+                                              ),
+                                            )
                                           else
                                             ...visibleNotes.map((n) {
                                               final color = n.isCreditNote
@@ -2077,7 +2203,19 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                           ),
                                           const SizedBox(height: 8),
                                           if (codPending.isEmpty)
-                                            _EmptyCard(label: 'No pending COD collections')
+                                            _EmptyCard(
+                                              label:
+                                                  'No pending COD collections',
+                                              hint: CompactDateEmptyHint(
+                                                s: s,
+                                                selection: _dateFilter,
+                                                primaryColor: primary,
+                                                onShowAllDates: () => setState(
+                                                  () => _dateFilter =
+                                                      DateFilterSelection.all,
+                                                ),
+                                              ),
+                                            )
                                           else ...[
                                             ...codPending.map((o) {
                                               final checked = _selectedCodIds.contains(o.id);
@@ -2155,7 +2293,18 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                           ),
                                           const SizedBox(height: 8),
                                           if (rtoOrders.isEmpty)
-                                            _EmptyCard(label: 'No RTO orders recorded')
+                                            _EmptyCard(
+                                              label: 'No RTO orders recorded',
+                                              hint: CompactDateEmptyHint(
+                                                s: s,
+                                                selection: _dateFilter,
+                                                primaryColor: primary,
+                                                onShowAllDates: () => setState(
+                                                  () => _dateFilter =
+                                                      DateFilterSelection.all,
+                                                ),
+                                              ),
+                                            )
                                           else
                                             ...rtoOrders.map((o) => Card(
                                                   margin: const EdgeInsets.only(bottom: 8),
@@ -2208,7 +2357,8 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
 
 class _EmptyCard extends StatelessWidget {
   final String label;
-  const _EmptyCard({required this.label});
+  final Widget? hint;
+  const _EmptyCard({required this.label, this.hint});
 
   @override
   Widget build(BuildContext context) {
@@ -2220,7 +2370,14 @@ class _EmptyCard extends StatelessWidget {
         border: Border.all(color: Colors.black12),
       ),
       child: Center(
-        child: Text(label, style: TextStyle(color: Colors.grey.shade600, fontSize: 12.5)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(label,
+                style: TextStyle(color: Colors.grey.shade600, fontSize: 12.5)),
+            if (hint != null) hint!,
+          ],
+        ),
       ),
     );
   }

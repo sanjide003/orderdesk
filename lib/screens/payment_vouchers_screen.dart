@@ -44,6 +44,7 @@ class _PaymentVouchersScreenState extends State<PaymentVouchersScreen> {
   final _searchCtrl = TextEditingController();
   String _search = '';
   String _modeFilter = 'all';
+  DateFilterSelection _dateFilter = DateFilterSelection.today;
 
   bool get isIn => widget.voucherType == PaymentVoucherModel.typeIn;
 
@@ -708,6 +709,9 @@ class _PaymentVouchersScreenState extends State<PaymentVouchersScreen> {
                         final accounts = accSnap.data ?? [];
 
                         final filtered = vouchers.where((v) {
+                          if (!_dateFilter.matches(v.date)) {
+                            return false;
+                          }
                           if (_modeFilter != 'all' &&
                               v.paymentMode != _modeFilter) {
                             return false;
@@ -819,22 +823,37 @@ class _PaymentVouchersScreenState extends State<PaymentVouchersScreen> {
                                   setState(() => _search = '');
                                 },
                               ),
-                              line2Trailing: CompactDropdownBox<String>(
-                                value: _modeFilter,
-                                accentColor: primary,
-                                items: [
-                                  const DropdownMenuItem(
-                                      value: 'all', child: Text('All')),
-                                  ...PaymentVoucherModel.paymentModes.map(
-                                    (m) => DropdownMenuItem(
-                                        value: m, child: Text(m)),
+                              line2Trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  CompactDateFilterButton(
+                                    selection: _dateFilter,
+                                    onChanged: (sel) =>
+                                        setState(() => _dateFilter = sel),
+                                    s: s,
+                                    primaryColor: primary,
+                                    maxWidth: 112,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  CompactDropdownBox<String>(
+                                    value: _modeFilter,
+                                    accentColor: primary,
+                                    maxWidth: 112,
+                                    items: [
+                                      const DropdownMenuItem(
+                                          value: 'all', child: Text('All')),
+                                      ...PaymentVoucherModel.paymentModes.map(
+                                        (m) => DropdownMenuItem(
+                                            value: m, child: Text(m)),
+                                      ),
+                                    ],
+                                    onChanged: (v) {
+                                      if (v != null) {
+                                        setState(() => _modeFilter = v);
+                                      }
+                                    },
                                   ),
                                 ],
-                                onChanged: (v) {
-                                  if (v != null) {
-                                    setState(() => _modeFilter = v);
-                                  }
-                                },
                               ),
                             ),
                             Expanded(
@@ -855,14 +874,28 @@ class _PaymentVouchersScreenState extends State<PaymentVouchersScreen> {
                                                 border: Border.all(
                                                     color: Colors.black12),
                                               ),
-                                              child: Center(
-                                                child: Text(
-                                                  'No $title vouchers yet',
-                                                  style: TextStyle(
-                                                      color:
-                                                          Colors.grey.shade600,
-                                                      fontSize: 13),
-                                                ),
+                                              child: Column(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    'No $title vouchers yet',
+                                                    style: TextStyle(
+                                                        color: Colors
+                                                            .grey.shade600,
+                                                        fontSize: 13),
+                                                  ),
+                                                  CompactDateEmptyHint(
+                                                    s: s,
+                                                    selection: _dateFilter,
+                                                    primaryColor: primary,
+                                                    onShowAllDates: () =>
+                                                        setState(
+                                                      () => _dateFilter =
+                                                          DateFilterSelection
+                                                              .all,
+                                                    ),
+                                                  ),
+                                                ],
                                               ),
                                             ),
                                           ],

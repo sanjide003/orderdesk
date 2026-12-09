@@ -1566,7 +1566,11 @@ class FirestoreService {
         : _db.collection('quotations').doc(quotation.id);
     final quoteNo = quotation.quoteNumber.trim().isNotEmpty
         ? quotation.quoteNumber.trim()
-        : 'QTN-${doc.id.substring(0, 6).toUpperCase()}';
+        : await allocateNextDocumentNumber(
+            VoucherTypeKey.quotation,
+            null,
+            date: quotation.createdAt,
+          );
     final next = quotation.copyWith(id: doc.id, quoteNumber: quoteNo);
     await doc.set(next.toMap(), SetOptions(merge: true));
     return doc.id;
@@ -1584,8 +1588,13 @@ class FirestoreService {
     required bool autoDeductStock,
     String targetStatus = 'Confirmed',
   }) async {
+    final now = DateTime.now();
     final orderRef = _db.collection('orders').doc();
-    final invNo = 'INV-${orderRef.id.substring(0, 6).toUpperCase()}';
+    final invNo = await allocateNextDocumentNumber(
+      VoucherTypeKey.saleInvoice,
+      null,
+      date: now,
+    );
     final order = OrderModel(
       id: orderRef.id,
       customerName: quotation.customerName,
@@ -1610,7 +1619,7 @@ class FirestoreService {
       pricingTier: quotation.pricingTier,
       quotationId: quotation.id,
       notes: quotation.notes,
-      createdAt: DateTime.now(),
+      createdAt: now,
     );
 
     final batch = _db.batch();
@@ -1655,7 +1664,11 @@ class FirestoreService {
         : _db.collection('credit_debit_notes').doc(note.id);
     final resolvedNo = note.noteNumber.trim().isNotEmpty
         ? note.noteNumber.trim()
-        : '${note.isCreditNote ? "CN" : "DN"}-${doc.id.substring(0, 6).toUpperCase()}';
+        : await allocateNextDocumentNumber(
+            note.isCreditNote ? VoucherTypeKey.creditNote : VoucherTypeKey.debitNote,
+            null,
+            date: note.date,
+          );
 
     var finalNote = note.copyWith(id: doc.id, noteNumber: resolvedNo);
 
@@ -2434,25 +2447,44 @@ class FirestoreService {
 
   Future<String> allocateNextDocumentNumber(
     String typeKey,
-    BusinessProfile profile, {
+    BusinessProfile? profile, {
     DateTime? date,
   }) async {
     final when = date ?? DateTime.now();
-    final fallbackSeries = profile.seriesFor(typeKey);
+    final defaults = DocumentSeriesConfig.defaults(
+      invoicePrefix: profile?.invoicePrefix ?? 'INV-',
+    );
+    final fallbackSeries = profile?.seriesFor(typeKey) ??
+        defaults[typeKey] ??
+        const DocumentSeriesConfig(prefix: 'DOC-');
     try {
       final ref = _db.collection('settings').doc('business_profile');
       return await _db.runTransaction<String>((tx) async {
         final snap = await tx.get(ref);
         final data = snap.data() ?? const <String, dynamic>{};
+        final invPrefix =
+            (data['invoicePrefix'] ?? profile?.invoicePrefix ?? 'INV-')
+                as String;
+        final resolvedDefaults =
+            DocumentSeriesConfig.defaults(invoicePrefix: invPrefix);
         final rawSeriesMap = data['documentSeries'];
-        DocumentSeriesConfig cfg = fallbackSeries;
+        DocumentSeriesConfig cfg = profile?.seriesFor(typeKey) ??
+            resolvedDefaults[typeKey] ??
+            fallbackSeries;
         if (rawSeriesMap is Map && rawSeriesMap[typeKey] is Map) {
           cfg = DocumentSeriesConfig.fromMap(
             Map<String, dynamic>.from(rawSeriesMap[typeKey] as Map),
-            defaultPrefix: fallbackSeries.prefix,
+            defaultPrefix: resolvedDefaults[typeKey]?.prefix ?? fallbackSeries.prefix,
           );
         }
-        final allocatedNo = cfg.format(cfg.nextNumber, when);
+        final globalIncludeDate = data['includeDateInSeries'] is bool
+            ? data['includeDateInSeries'] as bool
+            : (profile?.includeDateInSeries ?? true);
+        final allocatedNo = cfg.format(
+          cfg.nextNumber,
+          when,
+          globalIncludeDate: globalIncludeDate,
+        );
         final nextCfg = cfg.copyWith(nextNumber: cfg.nextNumber + 1).toMap();
         if (snap.exists) {
           tx.set(
@@ -2462,7 +2494,7 @@ class FirestoreService {
             },
             SetOptions(merge: true),
           );
-        } else {
+        } else if (profile != null) {
           final initMap = profile.effectiveDocumentSeries.map(
             (k, v) => MapEntry(k, k == typeKey ? nextCfg : v.toMap()),
           );
@@ -2474,11 +2506,26 @@ class FirestoreService {
             },
             SetOptions(merge: true),
           );
+        } else {
+          final initMap = resolvedDefaults.map(
+            (k, v) => MapEntry(k, k == typeKey ? nextCfg : v.toMap()),
+          );
+          tx.set(
+            ref,
+            {
+              'includeDateInSeries': globalIncludeDate,
+              'documentSeries': initMap,
+            },
+            SetOptions(merge: true),
+          );
         }
         return allocatedNo;
       });
     } catch (_) {
-      return fallbackSeries.preview(when);
+      return fallbackSeries.preview(
+        when,
+        globalIncludeDate: profile?.includeDateInSeries ?? true,
+      );
     }
   }
 

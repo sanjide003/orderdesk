@@ -882,6 +882,18 @@ class AppStrings {
     'pos_cart_empty': 'Tap products or scan barcode to add items',
     'pos_checkout_btn': 'Pay & Bill',
     'pos_recent_bills': 'Recent POS',
+    'include_date_global_label': 'Include Date (YYMMDD) in All Document Numbers',
+    'include_date_global_sub': 'Applies YYMMDD (e.g. 261208) to all document series by default. Individual series can still override below/above.',
+    'include_date_series_label': 'Include Date (YYMMDD)',
+    'reset_date_follow_global': 'Sync all series to global',
+    'date_today': 'Today',
+    'date_yesterday': 'Yesterday',
+    'date_this_month': 'This Month',
+    'date_last_month': 'Last Month',
+    'date_custom_range': 'Custom Range...',
+    'date_all': 'All Dates',
+    'show_all_dates': 'Show All Dates',
+    'no_records_for_date': 'No entries for selected date',
   };
 
   static const Map<String, String> _ml = {
@@ -1757,5 +1769,17 @@ class AppStrings {
     'pos_cart_empty': 'ഐറ്റം ചേർക്കാൻ പ്രോഡക്റ്റ് തൊടുക അല്ലെങ്കിൽ ബാർകോഡ് സ്കാൻ ചെയ്യുക',
     'pos_checkout_btn': 'ബിൽ അടയ്ക്കുക',
     'pos_recent_bills': 'പുതിയ POS ബില്ലുകൾ',
+    'include_date_global_label': 'എല്ലാ ഡോക്യുമെന്റ് നമ്പറുകളിലും തീയതി (YYMMDD) ഉൾപ്പെടുത്തുക',
+    'include_date_global_sub': 'എല്ലാ സീരീസുകളിലും ദിവസവും മാസവും (ഉദാ: 261208) ഉൾപ്പെടുത്തുന്നു. ആവശ്യമെങ്കിൽ ഓരോ സീരീസിലും പ്രത്യേകം മാറ്റാം.',
+    'include_date_series_label': 'തീയതി ഉൾപ്പെടുത്തുക (YYMMDD)',
+    'reset_date_follow_global': 'എല്ലാം ഗ്ലോബലിലേക്ക് സജ്ജമാക്കുക',
+    'date_today': 'ഇന്ന്',
+    'date_yesterday': 'ഇന്നലെ',
+    'date_this_month': 'ഈ മാസം',
+    'date_last_month': 'കഴിഞ്ഞ മാസം',
+    'date_custom_range': 'കസ്റ്റം തീയതി...',
+    'date_all': 'എല്ലാ ദിവസവും',
+    'show_all_dates': 'എല്ലാ ദിവസത്തെയും കാണിക്കുക',
+    'no_records_for_date': 'തിരഞ്ഞെടുത്ത തീയതിയിൽ രേഖകളൊന്നുമില്ല',
   };
 }

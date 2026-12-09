@@ -40,6 +40,9 @@ class _StockLedgerScreenState extends State<StockLedgerScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabCtrl;
   String _itemTypeFilter = 'all'; // 'all' | 'raw' | 'finished'
+  DateFilterSelection _dateFilter = DateFilterSelection.today;
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _search = '';
 
   @override
   void initState() {
@@ -49,6 +52,7 @@ class _StockLedgerScreenState extends State<StockLedgerScreen>
 
   @override
   void dispose() {
+    _searchCtrl.dispose();
     _tabCtrl.dispose();
     super.dispose();
   }
@@ -238,10 +242,21 @@ class _StockLedgerScreenState extends State<StockLedgerScreen>
 
             final activeProds =
                 widget.products.where((p) => !p.isDeleted).toList();
+            final qLower = _search.toLowerCase();
             final filteredMovements = movements.where((mv) {
-              if (_itemTypeFilter == 'raw') return mv.itemType == 'raw';
-              if (_itemTypeFilter == 'finished') {
-                return mv.itemType == 'finished';
+              if (!_dateFilter.matches(mv.date)) return false;
+              if (_itemTypeFilter == 'raw' && mv.itemType != 'raw') {
+                return false;
+              }
+              if (_itemTypeFilter == 'finished' &&
+                  mv.itemType != 'finished') {
+                return false;
+              }
+              if (qLower.isNotEmpty) {
+                return mv.itemName.toLowerCase().contains(qLower) ||
+                    mv.packLabel.toLowerCase().contains(qLower) ||
+                    mv.sourceType.toLowerCase().contains(qLower) ||
+                    mv.notes.toLowerCase().contains(qLower);
               }
               return true;
             }).toList();
@@ -335,7 +350,7 @@ class _StockLedgerScreenState extends State<StockLedgerScreen>
                                     ExcelExportService.buildStockLedgerXlsx(
                                   rawMaterials: rawMaterials,
                                   products: activeProds,
-                                  movements: movements,
+                                  movements: filteredMovements,
                                 );
                                 if (!context.mounted) return;
                                 await FileExportBridge.saveOrShareExport(
@@ -351,7 +366,7 @@ class _StockLedgerScreenState extends State<StockLedgerScreen>
                                     .buildStockValuationAndLedgerPdf(
                                   rawMaterials: rawMaterials,
                                   products: activeProds,
-                                  movements: movements,
+                                  movements: filteredMovements,
                                   profile: widget.profile,
                                 );
                                 if (!context.mounted) return;
@@ -477,38 +492,82 @@ class _StockLedgerScreenState extends State<StockLedgerScreen>
                             children: [
                               Padding(
                                 padding:
-                                    const EdgeInsets.fromLTRB(12, 8, 12, 4),
-                                child: SegmentedButton<String>(
-                                  segments: [
-                                    ButtonSegment(
-                                        value: 'all',
-                                        label: Text(s.t('all_items'),
-                                            style:
-                                                const TextStyle(fontSize: 11))),
-                                    ButtonSegment(
-                                        value: 'raw',
-                                        label: Text(
-                                            s.t('tile_raw_materials'),
-                                            style:
-                                                const TextStyle(fontSize: 11))),
-                                    ButtonSegment(
-                                        value: 'finished',
-                                        label: Text(
-                                            s.t('tab_finished_goods'),
-                                            style:
-                                                const TextStyle(fontSize: 11))),
-                                  ],
-                                  selected: {_itemTypeFilter},
-                                  onSelectionChanged: (set) => setState(
-                                      () => _itemTypeFilter = set.first),
+                                    const EdgeInsets.fromLTRB(12, 8, 12, 6),
+                                child: SizedBox(
+                                  height: 36,
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: CompactSearchField(
+                                          controller: _searchCtrl,
+                                          hintText: s.t('search'),
+                                          hasText: _search.isNotEmpty,
+                                          onChanged: (v) => setState(
+                                              () => _search = v.trim()),
+                                          onClear: () {
+                                            _searchCtrl.clear();
+                                            setState(() => _search = '');
+                                          },
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      CompactDateFilterButton(
+                                        selection: _dateFilter,
+                                        onChanged: (sel) =>
+                                            setState(() => _dateFilter = sel),
+                                        s: s,
+                                        primaryColor: primary,
+                                        maxWidth: 112,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      CompactDropdownBox<String>(
+                                        value: _itemTypeFilter,
+                                        accentColor: primary,
+                                        maxWidth: 105,
+                                        items: [
+                                          DropdownMenuItem(
+                                              value: 'all',
+                                              child: Text(s.t('all_items'))),
+                                          DropdownMenuItem(
+                                              value: 'raw',
+                                              child: Text(
+                                                  s.t('tile_raw_materials'))),
+                                          DropdownMenuItem(
+                                              value: 'finished',
+                                              child: Text(
+                                                  s.t('tab_finished_goods'))),
+                                        ],
+                                        onChanged: (v) {
+                                          if (v != null) {
+                                            setState(() => _itemTypeFilter = v);
+                                          }
+                                        },
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                               Expanded(
                                 child: filteredMovements.isEmpty
                                     ? Center(
-                                        child: Text(s.t('no_movements_yet'),
-                                            style: TextStyle(
-                                                color: Colors.grey.shade600)),
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(s.t('no_movements_yet'),
+                                                style: TextStyle(
+                                                    color:
+                                                        Colors.grey.shade600)),
+                                            CompactDateEmptyHint(
+                                              s: s,
+                                              selection: _dateFilter,
+                                              primaryColor: primary,
+                                              onShowAllDates: () => setState(
+                                                () => _dateFilter =
+                                                    DateFilterSelection.all,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       )
                                     : ListView.separated(
                                         padding: const EdgeInsets.fromLTRB(
