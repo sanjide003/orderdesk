@@ -1,4 +1,31 @@
+import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:typed_data';
 import 'voucher_models.dart';
+
+class ResolvedPaymentQr {
+  final bool isCustomImage;
+  final Uint8List? customImageBytes;
+  final String upiUri;
+  final String upiId;
+  final String payeeName;
+  final double? amount;
+
+  const ResolvedPaymentQr({
+    required this.isCustomImage,
+    this.customImageBytes,
+    required this.upiUri,
+    required this.upiId,
+    required this.payeeName,
+    this.amount,
+  });
+
+  bool get hasRenderableQr =>
+      (isCustomImage &&
+          customImageBytes != null &&
+          customImageBytes!.isNotEmpty) ||
+      upiUri.isNotEmpty;
+}
 
 class CustomProfileField {
   final String key;
@@ -58,6 +85,14 @@ class BusinessProfile {
   final int primaryColorHex;
   final List<CustomProfileField> customFields;
 
+  // Brand Logo & Payment QR Code
+  final String brandLogoBase64;
+  final String upiId;
+  final String upiPayeeName;
+  final String paymentQrBase64;
+  final String paymentQrMode; // 'auto_upi' | 'custom_image'
+  final bool showPaymentQrOnBills;
+
   // ERP, Purchase & GST Configuration (Phase 3+)
   final String gstRegime; // 'regular' | 'composition'
   final String defaultPurchaseGstMode; // 'item_wise' | 'bill_level' | 'non_gst'
@@ -116,6 +151,12 @@ class BusinessProfile {
     this.appLanguage = 'en',
     this.primaryColorHex = 0xFF0F766E,
     this.customFields = const [],
+    this.brandLogoBase64 = '',
+    this.upiId = '',
+    this.upiPayeeName = '',
+    this.paymentQrBase64 = '',
+    this.paymentQrMode = 'auto_upi',
+    this.showPaymentQrOnBills = true,
     this.gstRegime = 'regular',
     this.defaultPurchaseGstMode = 'item_wise',
     this.defaultPurchaseTaxInclusive = false,
@@ -135,6 +176,91 @@ class BusinessProfile {
     this.documentSeries = const {},
     this.includeDateInSeries = true,
   });
+
+  static Uint8List? decodeBase64Image(String raw) {
+    final cleaned = raw.trim();
+    if (cleaned.isEmpty) return null;
+    try {
+      final commaIdx = cleaned.indexOf(',');
+      final payload =
+          cleaned.startsWith('data:image/') && commaIdx != -1
+              ? cleaned.substring(commaIdx + 1)
+              : cleaned;
+      final bytes = base64Decode(payload.replaceAll(RegExp(r'\s+'), ''));
+      return bytes.isEmpty ? null : bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Uint8List? get brandLogoBytes => decodeBase64Image(brandLogoBase64);
+  Uint8List? get paymentQrBytes => decodeBase64Image(paymentQrBase64);
+  bool get hasCustomLogo => (brandLogoBytes?.isNotEmpty ?? false);
+  bool get hasValidUpiId {
+    final trimmed = upiId.trim();
+    final atIndex = trimmed.indexOf('@');
+    return atIndex > 0 && atIndex < trimmed.length - 1 && !trimmed.contains(' ');
+  }
+
+  bool get hasCustomPaymentQr => (paymentQrBytes?.isNotEmpty ?? false);
+  bool get hasAnyPaymentQr => hasValidUpiId || hasCustomPaymentQr;
+
+  String get effectivePayeeName {
+    if (upiPayeeName.trim().isNotEmpty) return upiPayeeName.trim();
+    if (legalName.trim().isNotEmpty) return legalName.trim();
+    return brandName.trim().isEmpty ? 'Merchant' : brandName.trim();
+  }
+
+  String buildUpiUri({
+    double? amount,
+    String? note,
+    String? trRef,
+  }) {
+    if (!hasValidUpiId) return '';
+    final params = <String>[
+      'pa=${Uri.encodeQueryComponent(upiId.trim())}',
+      'pn=${Uri.encodeQueryComponent(effectivePayeeName)}',
+      'cu=INR',
+    ];
+    if (amount != null && amount > 0.009) {
+      params.add('am=${amount.toStringAsFixed(2)}');
+    }
+    if (note != null && note.trim().isNotEmpty) {
+      final trimmedNote = note.trim();
+      final clipped = trimmedNote.substring(0, math.min(trimmedNote.length, 60));
+      params.add('tn=${Uri.encodeQueryComponent(clipped)}');
+    }
+    if (trRef != null && trRef.trim().isNotEmpty) {
+      final cleanRef =
+          trRef.trim().replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '');
+      if (cleanRef.isNotEmpty) {
+        final clippedRef = cleanRef.substring(0, math.min(cleanRef.length, 32));
+        params.add('tr=${Uri.encodeQueryComponent(clippedRef)}');
+      }
+    }
+    return 'upi://pay?${params.join('&')}';
+  }
+
+  ResolvedPaymentQr resolvePaymentQr({
+    double? amount,
+    String? note,
+    String? trRef,
+  }) {
+    final customBytes = paymentQrBytes;
+    final hasCustom = customBytes != null && customBytes.isNotEmpty;
+    final uri = buildUpiUri(amount: amount, note: note, trRef: trRef);
+    final preferCustom = paymentQrMode == 'custom_image'
+        ? hasCustom
+        : (!hasValidUpiId && hasCustom);
+    return ResolvedPaymentQr(
+      isCustomImage: preferCustom,
+      customImageBytes: customBytes,
+      upiUri: uri,
+      upiId: upiId.trim(),
+      payeeName: effectivePayeeName,
+      amount: (amount != null && amount > 0.009) ? amount : null,
+    );
+  }
 
   DocumentSeriesConfig seriesFor(String typeKey) {
     final defaults = DocumentSeriesConfig.defaults(invoicePrefix: invoicePrefix);
