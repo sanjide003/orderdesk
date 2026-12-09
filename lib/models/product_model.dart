@@ -10,6 +10,7 @@ class ProductPack {
   final double deliveryCharge;
   final double finishedStock;
   final double unitCogs;
+  final Map<String, double> branchStocks;
 
   const ProductPack({
     required this.label,
@@ -21,7 +22,14 @@ class ProductPack {
     this.deliveryCharge = 0,
     this.finishedStock = 0,
     this.unitCogs = 0,
+    this.branchStocks = const {},
   });
+
+  double stockForUnit(String? unitId) {
+    final key = unitId?.trim() ?? '';
+    if (key.isEmpty || branchStocks.isEmpty) return finishedStock;
+    return branchStocks[key] ?? finishedStock;
+  }
 
   double effectivePriceFor(String tier, {int quantity = 1}) {
     final normalized = tier.trim().toLowerCase();
@@ -46,6 +54,7 @@ class ProductPack {
     double? deliveryCharge,
     double? finishedStock,
     double? unitCogs,
+    Map<String, double>? branchStocks,
   }) {
     return ProductPack(
       label: label ?? this.label,
@@ -57,7 +66,21 @@ class ProductPack {
       deliveryCharge: deliveryCharge ?? this.deliveryCharge,
       finishedStock: finishedStock ?? this.finishedStock,
       unitCogs: unitCogs ?? this.unitCogs,
+      branchStocks: branchStocks ?? this.branchStocks,
     );
+  }
+
+  static Map<String, double> _parseBranchStocks(dynamic raw) {
+    if (raw is! Map) return const {};
+    final out = <String, double>{};
+    for (final entry in raw.entries) {
+      final k = '${entry.key}'.trim();
+      final v = entry.value;
+      if (k.isNotEmpty && v is num) {
+        out[k] = v.toDouble();
+      }
+    }
+    return out;
   }
 
   factory ProductPack.fromMap(Map<String, dynamic> map) {
@@ -71,6 +94,7 @@ class ProductPack {
       deliveryCharge: ((map['deliveryCharge'] ?? 0) as num).toDouble(),
       finishedStock: ((map['finishedStock'] ?? 0) as num).toDouble(),
       unitCogs: ((map['unitCogs'] ?? 0) as num).toDouble(),
+      branchStocks: _parseBranchStocks(map['branchStocks']),
     );
   }
 
@@ -84,6 +108,7 @@ class ProductPack {
         'deliveryCharge': deliveryCharge,
         'finishedStock': finishedStock,
         'unitCogs': unitCogs,
+        if (branchStocks.isNotEmpty) 'branchStocks': branchStocks,
       };
 }
 

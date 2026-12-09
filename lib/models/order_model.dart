@@ -129,10 +129,28 @@ class OrderModel {
   final String sourceChallanId;
   final Map<String, double> paymentBreakdown;
   final double voucherAllocatedAmount;
+  final String unitId;
+  final String unitName;
+  final String channelType; // 'direct' | 'retail' | 'wholesale' | 'distributor'
+  final String approvalStatus; // 'approved' | 'pending_approval' | 'rejected'
+  final String submittedByEmail;
   final bool isDeleted;
   final DateTime createdAt;
   final DateTime? dispatchedAt;
   final DateTime? deletedAt;
+
+  static const List<String> channelTypes = [
+    'direct',
+    'retail',
+    'wholesale',
+    'distributor',
+  ];
+
+  static const List<String> approvalStatuses = [
+    'approved',
+    'pending_approval',
+    'rejected',
+  ];
 
   static const List<String> statuses = [
     'New Inquiry',
@@ -205,6 +223,11 @@ class OrderModel {
     this.sourceChallanId = '',
     this.paymentBreakdown = const {},
     this.voucherAllocatedAmount = 0,
+    this.unitId = '',
+    this.unitName = '',
+    this.channelType = 'direct',
+    this.approvalStatus = 'approved',
+    this.submittedByEmail = '',
     this.isDeleted = false,
     required this.createdAt,
     this.dispatchedAt,
@@ -222,6 +245,10 @@ class OrderModel {
 
   bool get isRto => status == 'RTO';
   bool get isCodOrder => paymentMode.trim().toLowerCase() == 'cod';
+  bool get isPendingApproval => approvalStatus == 'pending_approval';
+  bool get isRejectedOrder => approvalStatus == 'rejected';
+  bool get isApprovedOrder => !isPendingApproval && !isRejectedOrder;
+  bool get isOutletOrder => channelType != 'direct' || unitId.isNotEmpty;
 
   bool get isReviewDue {
     if (reviewSent || isRto || dispatchedAt == null) return false;
@@ -292,6 +319,11 @@ class OrderModel {
     String? sourceChallanId,
     Map<String, double>? paymentBreakdown,
     double? voucherAllocatedAmount,
+    String? unitId,
+    String? unitName,
+    String? channelType,
+    String? approvalStatus,
+    String? submittedByEmail,
     bool? isDeleted,
     DateTime? createdAt,
     DateTime? dispatchedAt,
@@ -338,6 +370,11 @@ class OrderModel {
       paymentBreakdown: paymentBreakdown ?? this.paymentBreakdown,
       voucherAllocatedAmount:
           voucherAllocatedAmount ?? this.voucherAllocatedAmount,
+      unitId: unitId ?? this.unitId,
+      unitName: unitName ?? this.unitName,
+      channelType: channelType ?? this.channelType,
+      approvalStatus: approvalStatus ?? this.approvalStatus,
+      submittedByEmail: submittedByEmail ?? this.submittedByEmail,
       isDeleted: isDeleted ?? this.isDeleted,
       createdAt: createdAt ?? this.createdAt,
       dispatchedAt: dispatchedAt ?? this.dispatchedAt,
@@ -426,6 +463,10 @@ class OrderModel {
       totalAmount: total,
     );
 
+    final rawChannel = ((map['channelType'] ?? 'direct') as String).trim().toLowerCase();
+    final rawApproval =
+        ((map['approvalStatus'] ?? 'approved') as String).trim().toLowerCase();
+
     return OrderModel(
       id: id,
       customerName: (map['customerName'] ?? '') as String,
@@ -471,6 +512,12 @@ class OrderModel {
       paymentBreakdown: _parseBreakdown(map['paymentBreakdown']),
       voucherAllocatedAmount:
           ((map['voucherAllocatedAmount'] ?? 0) as num).toDouble(),
+      unitId: (map['unitId'] ?? '') as String,
+      unitName: (map['unitName'] ?? '') as String,
+      channelType: channelTypes.contains(rawChannel) ? rawChannel : 'direct',
+      approvalStatus:
+          approvalStatuses.contains(rawApproval) ? rawApproval : 'approved',
+      submittedByEmail: (map['submittedByEmail'] ?? '') as String,
       isDeleted: (map['isDeleted'] ?? false) as bool,
       createdAt: parseDate(map['createdAt']),
       dispatchedAt:
@@ -532,6 +579,11 @@ class OrderModel {
         'sourceChallanId': sourceChallanId,
         'paymentBreakdown': paymentBreakdown,
         'voucherAllocatedAmount': voucherAllocatedAmount,
+        'unitId': unitId,
+        'unitName': unitName,
+        'channelType': channelType,
+        'approvalStatus': approvalStatus,
+        'submittedByEmail': submittedByEmail,
         'isDeleted': isDeleted,
         'createdAt': Timestamp.fromDate(createdAt),
         'dispatchedAt':

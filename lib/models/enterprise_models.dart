@@ -459,17 +459,36 @@ class StaffRoleAccess {
   final String id; // normalized email
   final String email;
   final String name;
-  final String role; // 'owner' | 'accountant' | 'sales' | 'warehouse'
+  final String
+      role; // 'owner' | 'accountant' | 'production' | 'outlet_partner' | 'sales' | 'warehouse'
+  final String unitId;
+  final String unitName;
   final bool active;
   final DateTime updatedAt;
 
-  static const List<String> roles = ['owner', 'accountant', 'sales', 'warehouse'];
+  static const List<String> roles = [
+    'owner',
+    'accountant',
+    'production',
+    'outlet_partner',
+    'sales',
+    'warehouse',
+  ];
+
+  static const List<String> leanStartupRoles = [
+    'owner',
+    'accountant',
+    'production',
+    'outlet_partner',
+  ];
 
   const StaffRoleAccess({
     required this.id,
     required this.email,
     this.name = '',
     this.role = 'sales',
+    this.unitId = '',
+    this.unitName = '',
     this.active = true,
     required this.updatedAt,
   });
@@ -481,6 +500,8 @@ class StaffRoleAccess {
     String? email,
     String? name,
     String? role,
+    String? unitId,
+    String? unitName,
     bool? active,
     DateTime? updatedAt,
   }) {
@@ -489,6 +510,8 @@ class StaffRoleAccess {
       email: email ?? this.email,
       name: name ?? this.name,
       role: role ?? this.role,
+      unitId: unitId ?? this.unitId,
+      unitName: unitName ?? this.unitName,
       active: active ?? this.active,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -506,6 +529,8 @@ class StaffRoleAccess {
       email: (map['email'] ?? id) as String,
       name: (map['name'] ?? '') as String,
       role: roles.contains(map['role']) ? map['role'] as String : 'sales',
+      unitId: (map['unitId'] ?? '') as String,
+      unitName: (map['unitName'] ?? '') as String,
       active: (map['active'] ?? true) as bool,
       updatedAt: parseDate(map['updatedAt']),
     );
@@ -515,6 +540,8 @@ class StaffRoleAccess {
         'email': email.trim().toLowerCase(),
         'name': name,
         'role': role,
+        'unitId': unitId,
+        'unitName': unitName,
         'active': active,
         'updatedAt': Timestamp.fromDate(updatedAt),
       };
@@ -621,11 +648,43 @@ class RolePermissionMatrix {
       'purchase_return',
       'erp_plan',
     },
+    'production': {
+      'home',
+      'orders',
+      'sale_order',
+      'delivery_challan',
+      'purchase_order',
+      'bills',
+      'products',
+      'raw_materials',
+      'production',
+      'stock_ledger',
+      'quotations_returns',
+      'sale_return',
+      'purchase_return',
+      'erp_plan',
+    },
+    'outlet_partner': {
+      'outlet_portal',
+    },
   };
 
   static bool isDisabledOrUnassigned(String role) {
     final normalized = role.trim().toLowerCase();
     return normalized == 'disabled' || normalized == 'unassigned';
+  }
+
+  static bool isOutletPartner(String role) =>
+      role.trim().toLowerCase() == 'outlet_partner';
+
+  static bool canApproveOutletOrders(String role) {
+    final normalized = role.trim().toLowerCase();
+    return normalized == 'owner' || normalized == 'accountant';
+  }
+
+  static bool canManageBusinessUnits(String role) {
+    final normalized = role.trim().toLowerCase();
+    return normalized == 'owner' || normalized == 'accountant';
   }
 
   static bool canAccessTab(String role, String keyId) {
@@ -640,6 +699,20 @@ class RolePermissionMatrix {
 
   static bool canDeletePermanent(String role) =>
       role.trim().toLowerCase() == 'owner';
+
+  static StaffRoleAccess? findRoleAssignment({
+    required String? userEmail,
+    required List<StaffRoleAccess> roleAssignments,
+  }) {
+    final normalized = (userEmail ?? '').trim().toLowerCase();
+    if (normalized.isEmpty) return null;
+    for (final r in roleAssignments) {
+      if (r.email.trim().toLowerCase() == normalized) {
+        return r;
+      }
+    }
+    return null;
+  }
 
   static String resolveUserRole({
     required String? userEmail,

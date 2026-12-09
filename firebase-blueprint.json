@@ -67,7 +67,12 @@
         "paymentStatus": { "type": "string" },
         "paymentMode": { "type": "string" },
         "isPromotional": { "type": "boolean" },
-        "isRto": { "type": "boolean" }
+        "isRto": { "type": "boolean" },
+        "unitId": { "type": "string" },
+        "unitName": { "type": "string" },
+        "channelType": { "type": "string", "enum": ["direct", "retail", "wholesale", "distributor"] },
+        "approvalStatus": { "type": "string", "enum": ["approved", "pending_approval", "rejected"] },
+        "submittedByEmail": { "type": "string" }
       }
     },
     "Quotation": {
@@ -175,7 +180,8 @@
         "itemType": { "type": "string", "enum": ["raw", "finished"] },
         "direction": { "type": "string", "enum": ["IN", "OUT"] },
         "qty": { "type": "number" },
-        "sourceType": { "type": "string" }
+        "sourceType": { "type": "string" },
+        "unitId": { "type": "string" }
       }
     },
     "CashAccount": {
@@ -247,12 +253,29 @@
     },
     "StaffRoleAccess": {
       "title": "StaffRoleAccess",
-      "description": "RBAC role assignment keyed by normalized lowercase email",
+      "description": "RBAC role and business unit assignment keyed by normalized lowercase email",
       "type": "object",
       "properties": {
         "email": { "type": "string" },
         "name": { "type": "string" },
-        "role": { "type": "string", "enum": ["owner", "accountant", "sales", "warehouse"] },
+        "role": { "type": "string", "enum": ["owner", "accountant", "production", "outlet_partner", "sales", "warehouse"] },
+        "unitId": { "type": "string" },
+        "unitName": { "type": "string" },
+        "active": { "type": "boolean" }
+      }
+    },
+    "BusinessUnit": {
+      "title": "BusinessUnit",
+      "description": "Startup office, production unit, or future retail/wholesale/distributor expansion channel",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "code": { "type": "string" },
+        "unitType": { "type": "string", "enum": ["main_office", "production", "retail", "wholesale", "distributor"] },
+        "defaultPriceTier": { "type": "string", "enum": ["retail", "wholesale", "distributor"] },
+        "phone": { "type": "string" },
+        "creditLimit": { "type": "number" },
+        "canPlaceOrders": { "type": "boolean" },
         "active": { "type": "boolean" }
       }
     },
@@ -407,6 +430,10 @@
     "/payment_vouchers/{voucherId}": {
       "schema": { "$ref": "#/entities/PaymentVoucher" },
       "description": "Payment-In and Payment-Out vouchers with bill-by-bill allocations"
+    },
+    "/business_units/{unitId}": {
+      "schema": { "$ref": "#/entities/BusinessUnit" },
+      "description": "Startup internal units (Main Office, Production) and expansion sales channels (Retail, Wholesale, Distributor)"
     }
   }
 }

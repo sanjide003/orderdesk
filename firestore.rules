@@ -50,11 +50,28 @@ service cloud.firestore {
       return isActiveUser() && (userRole() in allowed);
     }
 
-    // Team RBAC & Business Settings
+    function userUnitId() {
+      return (hasRoleDoc() && roleData().unitId is string)
+        ? roleData().unitId
+        : '';
+    }
+
+    function isInternalUser() {
+      return isActiveUser() && userRole() != 'outlet_partner';
+    }
+
+    // Team RBAC & Business Units / Expansion Channels
     match /staff_roles/{roleId} {
-      allow get: if isActiveUser() ||
+      allow get: if isInternalUser() ||
         (hasEmail() && roleId == request.auth.token.email.lower());
-      allow list: if isActiveUser();
+      allow list: if isInternalUser();
+      allow write: if isOwner();
+    }
+
+    match /business_units/{unitId} {
+      allow get: if isInternalUser() ||
+        (hasAnyRole(['outlet_partner']) && userUnitId() == unitId);
+      allow list: if isInternalUser();
       allow write: if isOwner();
     }
 
@@ -62,7 +79,7 @@ service cloud.firestore {
       allow read: if isActiveUser();
       allow create, delete: if isOwner();
       allow update: if isOwner() || (
-        isActiveUser() &&
+        isInternalUser() &&
         docId == 'business_profile' &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['appLanguage', 'pinnedTabs', 'documentSeries'])
       );
@@ -78,12 +95,12 @@ service cloud.firestore {
     // Catalog, WhatsApp Templates & Logs
     match /products/{productId} {
       allow read: if isActiveUser();
-      allow create, update: if hasAnyRole(['owner', 'accountant', 'warehouse', 'sales']);
+      allow create, update: if hasAnyRole(['owner', 'accountant', 'production', 'warehouse', 'sales']);
       allow delete: if isOwner();
     }
 
     match /templates/{templateId} {
-      allow read: if isActiveUser();
+      allow read: if isInternalUser();
       allow create, update: if hasAnyRole(['owner', 'sales']);
       allow delete: if isOwner();
     }
@@ -95,34 +112,42 @@ service cloud.firestore {
 
     // Sales CRM, Quotations, Orders & Credit/Debit Notes
     match /customers/{customerId} {
-      allow read: if isActiveUser();
+      allow read: if isInternalUser();
       allow create, update: if hasAnyRole(['owner', 'accountant', 'sales']);
       allow delete: if isOwner();
     }
 
     match /orders/{orderId} {
-      allow read: if isActiveUser();
-      allow create, update: if hasAnyRole(['owner', 'accountant', 'sales', 'warehouse']);
+      allow read: if isInternalUser() ||
+        (hasAnyRole(['outlet_partner']) &&
+          userUnitId() != '' &&
+          resource.data.unitId == userUnitId());
+      allow create: if hasAnyRole(['owner', 'accountant', 'sales', 'production', 'warehouse']) ||
+        (hasAnyRole(['outlet_partner']) &&
+          userUnitId() != '' &&
+          request.resource.data.unitId == userUnitId() &&
+          request.resource.data.approvalStatus == 'pending_approval');
+      allow update: if hasAnyRole(['owner', 'accountant', 'sales', 'production', 'warehouse']);
       allow delete: if isOwner();
     }
 
     match /quotations/{quotationId} {
-      allow read, create, update: if hasAnyRole(['owner', 'accountant', 'sales', 'warehouse']);
+      allow read, create, update: if hasAnyRole(['owner', 'accountant', 'sales', 'production', 'warehouse']);
       allow delete: if isOwner();
     }
 
     match /credit_debit_notes/{noteId} {
-      allow read, create, update: if hasAnyRole(['owner', 'accountant', 'sales', 'warehouse']);
+      allow read, create, update: if hasAnyRole(['owner', 'accountant', 'sales', 'production', 'warehouse']);
       allow delete: if isOwner();
     }
 
     match /sale_documents/{docId} {
-      allow read, create, update: if hasAnyRole(['owner', 'accountant', 'sales', 'warehouse']);
+      allow read, create, update: if hasAnyRole(['owner', 'accountant', 'sales', 'production', 'warehouse']);
       allow delete: if isOwner();
     }
 
     match /purchase_orders/{poId} {
-      allow read, create, update: if hasAnyRole(['owner', 'accountant', 'warehouse']);
+      allow read, create, update: if hasAnyRole(['owner', 'accountant', 'production', 'warehouse']);
       allow delete: if isOwner();
     }
 
@@ -139,32 +164,32 @@ service cloud.firestore {
 
     // Raw Materials, BOM Recipes, Manufacturing & Stock Movements
     match /raw_materials/{materialId} {
-      allow read: if isActiveUser();
-      allow create, update: if hasAnyRole(['owner', 'accountant', 'warehouse']);
+      allow read: if isInternalUser();
+      allow create, update: if hasAnyRole(['owner', 'accountant', 'production', 'warehouse']);
       allow delete: if isOwner();
     }
 
     match /product_boms/{bomId} {
-      allow read: if isActiveUser();
-      allow create, update: if hasAnyRole(['owner', 'accountant', 'warehouse']);
+      allow read: if isInternalUser();
+      allow create, update: if hasAnyRole(['owner', 'accountant', 'production', 'warehouse']);
       allow delete: if isOwner();
     }
 
     match /production_batches/{batchId} {
-      allow read: if hasAnyRole(['owner', 'accountant', 'warehouse']);
-      allow create, update: if hasAnyRole(['owner', 'warehouse']);
+      allow read: if hasAnyRole(['owner', 'accountant', 'production', 'warehouse']);
+      allow create, update: if hasAnyRole(['owner', 'production', 'warehouse']);
       allow delete: if isOwner();
     }
 
     match /stock_movements/{movementId} {
-      allow read: if hasAnyRole(['owner', 'accountant', 'warehouse']);
-      allow create, update: if hasAnyRole(['owner', 'accountant', 'sales', 'warehouse']);
+      allow read: if hasAnyRole(['owner', 'accountant', 'production', 'warehouse']);
+      allow create, update: if hasAnyRole(['owner', 'accountant', 'sales', 'production', 'warehouse']);
       allow delete: if isOwner();
     }
 
     // Suppliers, Purchases, Cash & Bank, Vouchers & Recurring Expenses
     match /suppliers/{supplierId} {
-      allow read: if isActiveUser();
+      allow read: if isInternalUser();
       allow create, update: if hasAnyRole(['owner', 'accountant']);
       allow delete: if isOwner();
     }

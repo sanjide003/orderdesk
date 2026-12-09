@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../firebase_options.dart';
 import '../models/accounting_models.dart';
 import '../models/business_profile.dart';
+import '../models/business_unit_model.dart';
 import '../models/customer_model.dart';
 import '../models/delivery_rules.dart';
 import '../models/enterprise_models.dart';
@@ -245,7 +246,7 @@ class FirestoreService {
 
   Future<String> createOrder(OrderModel order) async {
     final ref = await _db.collection('orders').add(order.toMap());
-    if (order.phone.trim().isNotEmpty) {
+    if (!order.isPendingApproval && order.phone.trim().isNotEmpty) {
       await upsertCustomerFromDetails(
         name: order.customerName,
         phone: order.phone,
@@ -256,6 +257,11 @@ class FirestoreService {
         source: 'order',
       );
     }
+    return ref.id;
+  }
+
+  Future<String> createOutletOrder(OrderModel order) async {
+    final ref = await _db.collection('orders').add(order.toMap());
     return ref.id;
   }
 
@@ -1280,6 +1286,7 @@ class FirestoreService {
 
     final shouldHaveDeducted = autoDeductEnabled &&
         !order.isDeleted &&
+        order.isApprovedOrder &&
         OrderModel.isStockTriggerStatus(order.status);
 
     final prevByKey = <String, OrderItem>{};
@@ -1367,6 +1374,7 @@ class FirestoreService {
           totalValue: ((absQty * unitCogs) * 100).roundToDouble() / 100.0,
           sourceType: order.isPromotional ? 'promo_sample' : 'order_sale',
           sourceId: order.id,
+          unitId: order.unitId,
           date: DateTime.now(),
           notes:
               '${order.isPromotional ? "Promo" : "Order"} ${order.displayInvoiceNumber} (${order.customerName})',
@@ -2107,6 +2115,7 @@ class FirestoreService {
       'staff_advances',
       'payroll_runs',
       'staff_roles',
+      'business_units',
       'sale_documents',
       'purchase_orders',
       'payment_vouchers',
@@ -2457,6 +2466,7 @@ class FirestoreService {
     'staff_advances',
     'payroll_runs',
     'staff_roles',
+    'business_units',
     'sale_documents',
     'purchase_orders',
     'payment_vouchers',
@@ -3437,6 +3447,191 @@ class FirestoreService {
       entityType: voucher.voucherType,
       entityId: voucher.id,
       summary: 'Reversed & deleted ${voucher.displayVoucherNumber}',
+    );
+  }
+
+  // -------------------- Business Units & Multi-Channel Expansion --------------------
+
+  Stream<List<BusinessUnitModel>> watchBusinessUnits({bool activeOnly = false}) {
+    return _db.collection('business_units').snapshots().map((snap) {
+      final list = snap.docs
+          .map((d) => BusinessUnitModel.fromMap(d.id, d.data()))
+          .where((u) => !u.isDeleted && (!activeOnly || u.active))
+          .toList();
+      list.sort((a, b) {
+        final orderA = BusinessUnitModel.unitTypes.indexOf(a.unitType);
+        final orderB = BusinessUnitModel.unitTypes.indexOf(b.unitType);
+        if (orderA != orderB) return orderA.compareTo(orderB);
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
+      return list;
+    });
+  }
+
+  Stream<BusinessUnitModel?> watchBusinessUnit(String unitId) {
+    final clean = unitId.trim();
+    if (clean.isEmpty) return Stream.value(null);
+    return _db.collection('business_units').doc(clean).snapshots().map((doc) {
+      if (!doc.exists || doc.data() == null) return null;
+      return BusinessUnitModel.fromMap(doc.id, doc.data()!);
+    });
+  }
+
+  Stream<List<OrderModel>> watchOrdersForUnit(String unitId) {
+    final clean = unitId.trim();
+    if (clean.isEmpty) return Stream.value(const []);
+    return _db
+        .collection('orders')
+        .where('unitId', isEqualTo: clean)
+        .snapshots()
+        .map((snap) {
+      final list = snap.docs
+          .map((d) => OrderModel.fromMap(d.id, d.data()))
+          .where((o) => !o.isDeleted)
+          .toList();
+      list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      return list;
+    });
+  }
+
+  Future<void> ensureDefaultBusinessUnitsSeeded() async {
+    final snap = await _db.collection('business_units').limit(1).get();
+    if (snap.docs.isNotEmpty) return;
+    final batch = _db.batch();
+    for (final u in BusinessUnitModel.defaultStartupUnits()) {
+      batch.set(
+        _db.collection('business_units').doc(u.id),
+        u.toMap(),
+        SetOptions(merge: true),
+      );
+    }
+    await batch.commit();
+    await logAudit(
+      action: 'SEED_BUSINESS_UNITS',
+      entityType: 'business_unit',
+      summary: 'Initialized default startup units (Main Office & Production Unit)',
+    );
+  }
+
+  Future<String> saveBusinessUnit(BusinessUnitModel unit) async {
+    final docRef = unit.id.trim().isEmpty
+        ? _db.collection('business_units').doc()
+        : _db.collection('business_units').doc(unit.id.trim());
+    final saved = unit.copyWith(id: docRef.id);
+    await docRef.set(saved.toMap(), SetOptions(merge: true));
+    await logAudit(
+      action: unit.id.trim().isEmpty ? 'ADD_BUSINESS_UNIT' : 'EDIT_BUSINESS_UNIT',
+      entityType: 'business_unit',
+      entityId: docRef.id,
+      summary: '${saved.name} (${saved.code}) · ${saved.unitType}',
+    );
+    return docRef.id;
+  }
+
+  Future<void> softDeleteBusinessUnit(String unitId) async {
+    final clean = unitId.trim();
+    if (clean.isEmpty) return;
+    await _db.collection('business_units').doc(clean).set(
+      {
+        'isDeleted': true,
+        'active': false,
+        'deletedAt': Timestamp.fromDate(DateTime.now()),
+      },
+      SetOptions(merge: true),
+    );
+    await logAudit(
+      action: 'DELETE_BUSINESS_UNIT',
+      entityType: 'business_unit',
+      entityId: clean,
+      summary: 'Deactivated / deleted business unit $clean',
+    );
+  }
+
+  Future<OrderModel> approveOutletOrder({
+    required OrderModel order,
+    required BusinessProfile profile,
+    String actorRole = 'owner',
+  }) async {
+    String resolvedInv = order.invoiceNumber.trim();
+    if (resolvedInv.isEmpty && !order.isPromotional) {
+      resolvedInv = await allocateNextDocumentNumber(
+        VoucherTypeKey.saleInvoice,
+        profile,
+        date: order.createdAt,
+      );
+    }
+    final nextStatus =
+        (order.status == 'New Inquiry' || order.status == 'Address Received')
+            ? 'Confirmed'
+            : order.status;
+    final updated = order.copyWith(
+      approvalStatus: 'approved',
+      status: nextStatus,
+      invoiceNumber: resolvedInv,
+    );
+    await _db.collection('orders').doc(order.id).set(
+      {
+        'approvalStatus': 'approved',
+        'status': nextStatus,
+        if (resolvedInv.isNotEmpty) 'invoiceNumber': resolvedInv,
+      },
+      SetOptions(merge: true),
+    );
+    if (order.phone.trim().isNotEmpty) {
+      await upsertCustomerFromDetails(
+        name: order.customerName,
+        phone: order.phone,
+        address: order.address,
+        pincode: order.pincode,
+        district: order.district,
+        state: order.placeOfSupply,
+        source: 'order',
+      );
+    }
+    await syncOrderFinishedStock(
+      orderId: order.id,
+      autoDeductEnabled: profile.autoDeductStockOnOrderConfirm,
+    );
+    await logAudit(
+      action: 'APPROVE_OUTLET_ORDER',
+      entityType: 'order',
+      entityId: order.id,
+      role: actorRole,
+      summary:
+          'Approved ${order.unitName.isNotEmpty ? order.unitName : order.customerName} · ${updated.displayInvoiceNumber} (₹${order.totalAmount.toStringAsFixed(0)})',
+    );
+    return updated;
+  }
+
+  Future<void> rejectOutletOrder({
+    required OrderModel order,
+    String actorRole = 'owner',
+    String reason = '',
+  }) async {
+    final trimmedReason = reason.trim();
+    final updatedNotes = trimmedReason.isEmpty
+        ? order.notes
+        : (order.notes.trim().isEmpty
+            ? 'Rejected: $trimmedReason'
+            : '${order.notes.trim()}\nRejected: $trimmedReason');
+    await _db.collection('orders').doc(order.id).set(
+      {
+        'approvalStatus': 'rejected',
+        if (trimmedReason.isNotEmpty) 'notes': updatedNotes,
+      },
+      SetOptions(merge: true),
+    );
+    await syncOrderFinishedStock(
+      orderId: order.id,
+      autoDeductEnabled: false,
+    );
+    await logAudit(
+      action: 'REJECT_OUTLET_ORDER',
+      entityType: 'order',
+      entityId: order.id,
+      role: actorRole,
+      summary:
+          'Rejected outlet order from ${order.unitName.isNotEmpty ? order.unitName : order.customerName}${trimmedReason.isNotEmpty ? " ($trimmedReason)" : ""}',
     );
   }
 }

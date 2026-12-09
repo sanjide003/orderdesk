@@ -461,6 +461,7 @@ class StockMovementModel {
   final String
       sourceType; // 'purchase' | 'batch_raw' | 'batch_finished' | 'order_sale' | 'promo_sample' | 'adjustment'
   final String sourceId;
+  final String unitId;
   final DateTime date;
   final String notes;
 
@@ -477,6 +478,7 @@ class StockMovementModel {
     this.totalValue = 0,
     required this.sourceType,
     this.sourceId = '',
+    this.unitId = '',
     required this.date,
     this.notes = '',
   });
@@ -495,6 +497,7 @@ class StockMovementModel {
       totalValue: ((map['totalValue'] ?? 0) as num).toDouble(),
       sourceType: (map['sourceType'] ?? 'adjustment') as String,
       sourceId: (map['sourceId'] ?? '') as String,
+      unitId: (map['unitId'] ?? '') as String,
       date: _parseDt(map['date']),
       notes: (map['notes'] ?? '') as String,
     );
@@ -512,6 +515,7 @@ class StockMovementModel {
         'totalValue': totalValue,
         'sourceType': sourceType,
         'sourceId': sourceId,
+        if (unitId.isNotEmpty) 'unitId': unitId,
         'date': Timestamp.fromDate(date),
         'notes': notes,
       };

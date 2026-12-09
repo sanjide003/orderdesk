@@ -232,10 +232,12 @@ class InventoryService {
     bool previouslyDeducted = false,
     List<OrderItem> previousDeductedItems = const [],
     bool autoDeductEnabled = true,
+    bool isApprovedOrder = true,
   }) {
     if (!autoDeductEnabled) return const [];
-    final shouldDeduct =
-        !isDeleted && OrderModel.isStockTriggerStatus(targetStatus);
+    final shouldDeduct = !isDeleted &&
+        isApprovedOrder &&
+        OrderModel.isStockTriggerStatus(targetStatus);
     if (!shouldDeduct) return const [];
 
     final prevByKey = <String, int>{};

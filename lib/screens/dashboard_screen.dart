@@ -364,9 +364,83 @@ class _DashboardScreenState extends State<DashboardScreen> {
               )
             : const SizedBox.shrink();
 
+        final pendingOutletOrders = RolePermissionMatrix.canApproveOutletOrders(
+                widget.currentRole)
+            ? orders.where((o) => o.isPendingApproval).toList()
+            : const <OrderModel>[];
+        final pendingOutletTotal = pendingOutletOrders.fold<double>(
+            0, (sum, o) => sum + o.totalAmount);
+        final pendingApprovalBanner = pendingOutletOrders.isNotEmpty
+            ? Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: InkWell(
+                  onTap: () => widget.onNavigateTab(3),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFFBEB),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: Colors.amber.shade800.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: Colors.amber.shade700.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            Icons.storefront_rounded,
+                            color: Colors.amber.shade900,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${s.t("pending_outlet_approvals")} (${pendingOutletOrders.length})',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12.5,
+                                  color: Colors.amber.shade900,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${pendingOutletOrders.first.unitName.isNotEmpty ? pendingOutletOrders.first.unitName : pendingOutletOrders.first.customerName} · ${TemplateEngine.formatMoney(pendingOutletTotal)}',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: Colors.grey.shade800,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          color: Colors.amber.shade900,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            : const SizedBox.shrink();
+
         final recentOrdersSection = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            pendingApprovalBanner,
             recurringBanner,
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,

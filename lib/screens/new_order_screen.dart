@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/business_profile.dart';
+import '../models/business_unit_model.dart';
 import '../models/customer_model.dart';
 import '../models/delivery_rules.dart';
 import '../models/order_model.dart';
@@ -25,6 +26,7 @@ class NewOrderScreen extends StatefulWidget {
   final List<TemplateModel> templates;
   final AppStrings s;
   final CustomerModel? prefilledCustomer;
+  final List<BusinessUnitModel> businessUnits;
 
   const NewOrderScreen({
     super.key,
@@ -35,6 +37,7 @@ class NewOrderScreen extends StatefulWidget {
     required this.templates,
     required this.s,
     this.prefilledCustomer,
+    this.businessUnits = const [],
   });
 
   @override
@@ -64,6 +67,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   bool _lookingUpPin = false;
   bool _isPromotional = false;
   String _pricingTier = 'retail';
+  String _selectedUnitId = '';
   String? _activeSuggestField;
 
   TextEditingController _qtyControllerFor(String key) {
@@ -383,7 +387,32 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       _supplyVerified = false;
       _isPromotional = false;
       _pricingTier = 'retail';
+      _selectedUnitId = '';
       _activeSuggestField = null;
+    });
+  }
+
+  void _selectBusinessUnit(String unitId) {
+    setState(() {
+      _selectedUnitId = unitId;
+      if (unitId.isEmpty) return;
+      final match = widget.businessUnits.cast<BusinessUnitModel?>().firstWhere(
+            (u) => u != null && u.id == unitId,
+            orElse: () => null,
+          );
+      if (match == null) return;
+      _nameCtrl.text = match.name;
+      if (match.phone.isNotEmpty) _phoneCtrl.text = match.phone;
+      if (match.address.isNotEmpty) _addressCtrl.text = match.address;
+      if (match.pincode.isNotEmpty) _pincodeCtrl.text = match.pincode;
+      if (match.district.isNotEmpty) _districtCtrl.text = match.district;
+      if (match.state.isNotEmpty) _placeOfSupplyCtrl.text = match.state;
+      if (match.gstin.isNotEmpty) _customerGstinCtrl.text = match.gstin;
+      _pricingTier = CustomerModel.priceTiers.contains(match.defaultPriceTier)
+          ? match.defaultPriceTier
+          : 'retail';
+      _activeSuggestField = null;
+      _syncSupplyType();
     });
   }
 
@@ -545,6 +574,12 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       return;
     }
 
+    final selectedUnit = _selectedUnitId.isEmpty
+        ? null
+        : widget.businessUnits.cast<BusinessUnitModel?>().firstWhere(
+              (u) => u != null && u.id == _selectedUnitId,
+              orElse: () => null,
+            );
     final order = OrderModel(
       id: '',
       customerName: resolvedCustomerName,
@@ -573,6 +608,10 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
           : (_paymentStatus == 'Pending' ? null : now),
       isPromotional: _isPromotional,
       pricingTier: _pricingTier,
+      unitId: selectedUnit?.id ?? '',
+      unitName: selectedUnit?.name ?? '',
+      channelType: selectedUnit?.channelType ?? 'direct',
+      approvalStatus: 'approved',
       createdAt: now,
     );
     try {
@@ -794,6 +833,46 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                   ),
                 ],
               ),
+              if (widget.businessUnits
+                  .any((u) => u.active && !u.isDeleted && u.isChannelUnit)) ...[
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: widget.businessUnits.any(
+                    (u) => u.id == _selectedUnitId && u.active && !u.isDeleted,
+                  )
+                      ? _selectedUnitId
+                      : '',
+                  isDense: true,
+                  decoration: InputDecoration(
+                    labelText: s.t('business_unit_optional'),
+                    prefixIcon: const Icon(Icons.storefront_outlined, size: 18),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 10),
+                  ),
+                  items: [
+                    DropdownMenuItem(
+                      value: '',
+                      child: Text(s.t('channel_direct')),
+                    ),
+                    ...widget.businessUnits
+                        .where((u) => u.active && !u.isDeleted && u.isChannelUnit)
+                        .map(
+                          (u) => DropdownMenuItem(
+                            value: u.id,
+                            child: Text(
+                              '${u.name}${u.code.isNotEmpty ? " (${u.code})" : ""}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                  ],
+                  onChanged: (v) => _selectBusinessUnit(v ?? ''),
+                ),
+                const SizedBox(height: 4),
+              ],
               TextField(
                 controller: _phoneCtrl,
                 keyboardType: TextInputType.phone,

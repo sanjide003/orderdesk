@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/business_profile.dart';
 import '../models/delivery_rules.dart';
+import '../models/enterprise_models.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
 import '../models/template_model.dart';
@@ -32,6 +33,7 @@ class OrdersScreen extends StatefulWidget {
   final AppStrings s;
   final VoidCallback? onOpenBin;
   final VoidCallback? onOpenBulkPending;
+  final String currentRole;
 
   const OrdersScreen({
     super.key,
@@ -44,6 +46,7 @@ class OrdersScreen extends StatefulWidget {
     required this.s,
     this.onOpenBin,
     this.onOpenBulkPending,
+    this.currentRole = 'owner',
   });
 
   @override
@@ -53,6 +56,8 @@ class OrdersScreen extends StatefulWidget {
 class _OrdersScreenState extends State<OrdersScreen> {
   String _filterStatus = ''; // '' = All Order Statuses
   String _filterPayment = ''; // '' = All Payment Statuses
+  String _filterChannel = ''; // '' | 'direct' | 'retail' | 'wholesale' | 'distributor'
+  String _filterApproval = ''; // '' | 'pending_approval' | 'approved' | 'rejected'
   final _searchCtrl = TextEditingController();
   String _searchQuery = '';
   DateFilterSelection _dateFilter = DateFilterSelection.today;
@@ -67,6 +72,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
     OrderModel existing, {
     required String targetStatus,
     required List<OrderItem> targetItems,
+    bool? isApprovedOverride,
   }) {
     return InventoryService.checkOrderStockShortages(
       targetStatus: targetStatus,
@@ -76,6 +82,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
       previouslyDeducted: existing.stockDeducted,
       previousDeductedItems: existing.stockDeductedItems,
       autoDeductEnabled: widget.profile.autoDeductStockOnOrderConfirm,
+      isApprovedOrder: isApprovedOverride ?? existing.isApprovedOrder,
     );
   }
 
@@ -1717,6 +1724,129 @@ class _OrdersScreenState extends State<OrdersScreen> {
     }
   }
 
+  String _channelLabel(AppStrings s, String channelType) {
+    switch (channelType) {
+      case 'retail':
+        return s.t('channel_retail');
+      case 'wholesale':
+        return s.t('channel_wholesale');
+      case 'distributor':
+        return s.t('channel_distributor');
+      default:
+        return s.t('channel_direct');
+    }
+  }
+
+  String _approvalLabel(AppStrings s, String approvalStatus) {
+    switch (approvalStatus) {
+      case 'pending_approval':
+        return s.t('pending_approval');
+      case 'rejected':
+        return s.t('rejected_badge');
+      default:
+        return s.t('approved_badge');
+    }
+  }
+
+  Future<void> _approveOutletOrder(OrderModel order) async {
+    if (_checkPeriodLocked(order)) return;
+    final s = widget.s;
+    final shortages = _checkShortagesFor(
+      order,
+      targetStatus: 'Confirmed',
+      targetItems: order.items,
+      isApprovedOverride: true,
+    );
+    if (shortages.isNotEmpty && widget.profile.blockInsufficientStock) {
+      if (mounted) {
+        UiHelpers.showFeedback(
+          context,
+          _formatShortageMessage(s, shortages),
+          isError: true,
+        );
+      }
+      return;
+    }
+    final ok = await UiHelpers.confirmDialog(
+      context,
+      title: s.t('approve_confirm'),
+      message:
+          '${order.unitName.isNotEmpty ? order.unitName : order.customerName} · ${TemplateEngine.formatMoney(order.totalAmount)}',
+      confirmLabel: s.t('approve_confirm'),
+      cancelLabel: s.t('cancel'),
+    );
+    if (!ok) return;
+    try {
+      await widget.service.approveOutletOrder(
+        order: order,
+        profile: widget.profile,
+        actorRole: widget.currentRole,
+      );
+      if (mounted) {
+        final msg = shortages.isNotEmpty
+            ? '${s.t('order_approved_msg')} — ${s.t('shortage_warning')}'
+            : s.t('order_approved_msg');
+        UiHelpers.showFeedback(context, msg);
+      }
+    } catch (_) {
+      if (mounted) {
+        UiHelpers.showFeedback(context, s.t('action_failed'), isError: true);
+      }
+    }
+  }
+
+  Future<void> _rejectOutletOrder(OrderModel order) async {
+    if (_checkPeriodLocked(order)) return;
+    final s = widget.s;
+    final reasonCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          s.t('reject_order'),
+          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+        ),
+        content: TextField(
+          controller: reasonCtrl,
+          maxLines: 2,
+          decoration: InputDecoration(
+            labelText: s.t('rejection_reason'),
+            isDense: true,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(s.t('cancel')),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(s.t('reject_order')),
+          ),
+        ],
+      ),
+    );
+    final reason = reasonCtrl.text.trim();
+    reasonCtrl.dispose();
+    if (confirmed != true) return;
+    try {
+      await widget.service.rejectOutletOrder(
+        order: order,
+        actorRole: widget.currentRole,
+        reason: reason,
+      );
+      if (mounted) {
+        UiHelpers.showFeedback(context, s.t('order_rejected_msg'));
+      }
+    } catch (_) {
+      if (mounted) {
+        UiHelpers.showFeedback(context, s.t('action_failed'), isError: true);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = widget.s;
@@ -1737,13 +1867,28 @@ class _OrdersScreenState extends State<OrdersScreen> {
           return false;
         }
       }
+      if (_filterChannel.isNotEmpty && o.channelType != _filterChannel) {
+        return false;
+      }
+      if (_filterApproval.isNotEmpty && o.approvalStatus != _filterApproval) {
+        return false;
+      }
       if (_searchQuery.isNotEmpty) {
         final q = _searchQuery.toLowerCase();
         final matchName = o.customerName.toLowerCase().contains(q);
         final matchPhone = o.phone.contains(q);
         final matchId = o.id.toLowerCase().contains(q);
         final matchTrack = o.trackingId.toLowerCase().contains(q);
-        if (!matchName && !matchPhone && !matchId && !matchTrack) return false;
+        final matchUnit = o.unitName.toLowerCase().contains(q);
+        final matchChannel = o.channelType.toLowerCase().contains(q);
+        if (!matchName &&
+            !matchPhone &&
+            !matchId &&
+            !matchTrack &&
+            !matchUnit &&
+            !matchChannel) {
+          return false;
+        }
       }
       return true;
     }).toList();
@@ -1981,18 +2126,88 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                         style: TextStyle(
                                             color: Colors.purple.shade700),
                                       )
-                                    else
-                                      TextSpan(
-                                        text: order.isPartialPaid
-                                            ? 'Pay: Partial (${TemplateEngine.formatMoney(order.effectivePaidAmount)}/${TemplateEngine.formatMoney(order.totalAmount)})${order.paymentMode.isNotEmpty ? " · ${order.paymentMode}" : ""}'
-                                            : 'Pay: ${order.paymentStatus}${order.paymentMode.isNotEmpty ? " · ${order.paymentMode}" : ""}',
-                                        style: TextStyle(color: payColor),
-                                      ),
-                                  ],
+                                      else
+                                        TextSpan(
+                                          text: order.isPartialPaid
+                                              ? 'Pay: Partial (${TemplateEngine.formatMoney(order.effectivePaidAmount)}/${TemplateEngine.formatMoney(order.totalAmount)})${order.paymentMode.isNotEmpty ? " · ${order.paymentMode}" : ""}'
+                                              : 'Pay: ${order.paymentStatus}${order.paymentMode.isNotEmpty ? " · ${order.paymentMode}" : ""}',
+                                          style: TextStyle(color: payColor),
+                                        ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                            ],
-                          ),
+                                if (order.isOutletOrder ||
+                                    order.unitName.isNotEmpty ||
+                                    order.isPendingApproval ||
+                                    order.isRejectedOrder) ...[
+                                  const SizedBox(height: 4),
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    children: [
+                                      if (order.isOutletOrder ||
+                                          order.unitName.isNotEmpty)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: primary.withValues(alpha: 0.1),
+                                            borderRadius:
+                                                BorderRadius.circular(6),
+                                          ),
+                                          child: Text(
+                                            order.unitName.isNotEmpty
+                                                ? '${_channelLabel(s, order.channelType)} · ${order.unitName}'
+                                                : _channelLabel(
+                                                    s, order.channelType),
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w700,
+                                              color: primary,
+                                            ),
+                                          ),
+                                        ),
+                                      if (order.isPendingApproval)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: Colors.amber.shade100,
+                                            borderRadius:
+                                                BorderRadius.circular(6),
+                                          ),
+                                          child: Text(
+                                            s.t('pending_approval'),
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w800,
+                                              color: Colors.amber.shade900,
+                                            ),
+                                          ),
+                                        )
+                                      else if (order.isRejectedOrder)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: Colors.red.shade100,
+                                            borderRadius:
+                                                BorderRadius.circular(6),
+                                          ),
+                                          child: Text(
+                                            s.t('rejected_badge'),
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w800,
+                                              color: Colors.red.shade900,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              ],
+                            ),
                           children: [
                             const Divider(),
                             Row(
@@ -2191,6 +2406,57 @@ class _OrdersScreenState extends State<OrdersScreen> {
                               return Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
+                                  if (order.isPendingApproval &&
+                                      RolePermissionMatrix
+                                          .canApproveOutletOrders(
+                                              widget.currentRole)) ...[
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: FilledButton.icon(
+                                            style: FilledButton.styleFrom(
+                                              backgroundColor: primary,
+                                              minimumSize: const Size(0, 36),
+                                              tapTargetSize:
+                                                  MaterialTapTargetSize
+                                                      .shrinkWrap,
+                                            ),
+                                            onPressed: () =>
+                                                _approveOutletOrder(order),
+                                            icon: const Icon(
+                                                Icons.check_circle_outline,
+                                                size: 16),
+                                            label: CompactButtonStyles
+                                                .singleLineLabel(
+                                              s.t('approve_confirm'),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        OutlinedButton.icon(
+                                          style: OutlinedButton.styleFrom(
+                                            foregroundColor:
+                                                Colors.red.shade700,
+                                            side: BorderSide(
+                                                color: Colors.red.shade300),
+                                            minimumSize: const Size(0, 36),
+                                            tapTargetSize: MaterialTapTargetSize
+                                                .shrinkWrap,
+                                          ),
+                                          onPressed: () =>
+                                              _rejectOutletOrder(order),
+                                          icon: const Icon(
+                                              Icons.cancel_outlined,
+                                              size: 16),
+                                          label: CompactButtonStyles
+                                              .singleLineLabel(
+                                            s.t('reject_order'),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                  ],
                                   Row(
                                     children: [
                                       Expanded(
@@ -2449,6 +2715,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
   Widget _buildCompactFilterTrigger(AppStrings s, Color primary) {
     final activeParts = <String>[
+      if (_filterApproval.isNotEmpty) _approvalLabel(s, _filterApproval),
+      if (_filterChannel.isNotEmpty) _channelLabel(s, _filterChannel),
       if (_filterStatus.isNotEmpty) _filterStatus,
       if (_filterPayment.isNotEmpty) _filterPayment,
     ];
@@ -2462,12 +2730,20 @@ class _OrdersScreenState extends State<OrdersScreen> {
           if (val == 'reset') {
             _filterStatus = '';
             _filterPayment = '';
+            _filterChannel = '';
+            _filterApproval = '';
           } else if (val.startsWith('pay:')) {
             final next = val.substring(4);
             _filterPayment = _filterPayment == next ? '' : next;
           } else if (val.startsWith('st:')) {
             final next = val.substring(3);
             _filterStatus = _filterStatus == next ? '' : next;
+          } else if (val.startsWith('ch:')) {
+            final next = val.substring(3);
+            _filterChannel = _filterChannel == next ? '' : next;
+          } else if (val.startsWith('ap:')) {
+            final next = val.substring(3);
+            _filterApproval = _filterApproval == next ? '' : next;
           }
         });
       },
@@ -2487,6 +2763,64 @@ class _OrdersScreenState extends State<OrdersScreen> {
               ],
             ),
           ),
+        PopupMenuItem(
+          enabled: false,
+          height: 28,
+          child: Text(s.t('filter_approval'),
+              style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.grey.shade600)),
+        ),
+        for (final ap in const ['pending_approval', 'approved', 'rejected'])
+          PopupMenuItem(
+            value: 'ap:$ap',
+            height: 34,
+            child: Row(
+              children: [
+                Icon(
+                  _filterApproval == ap
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_off_rounded,
+                  size: 16,
+                  color: _filterApproval == ap ? primary : Colors.grey.shade500,
+                ),
+                const SizedBox(width: 8),
+                Text(_approvalLabel(s, ap),
+                    style: const TextStyle(fontSize: 12.5)),
+              ],
+            ),
+          ),
+        const PopupMenuDivider(),
+        PopupMenuItem(
+          enabled: false,
+          height: 28,
+          child: Text(s.t('filter_channel'),
+              style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.grey.shade600)),
+        ),
+        for (final ch in OrderModel.channelTypes)
+          PopupMenuItem(
+            value: 'ch:$ch',
+            height: 34,
+            child: Row(
+              children: [
+                Icon(
+                  _filterChannel == ch
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_off_rounded,
+                  size: 16,
+                  color: _filterChannel == ch ? primary : Colors.grey.shade500,
+                ),
+                const SizedBox(width: 8),
+                Text(_channelLabel(s, ch),
+                    style: const TextStyle(fontSize: 12.5)),
+              ],
+            ),
+          ),
+        const PopupMenuDivider(),
         PopupMenuItem(
           enabled: false,
           height: 28,

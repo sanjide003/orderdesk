@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/business_profile.dart';
+import '../models/business_unit_model.dart';
 import '../models/customer_model.dart';
 import '../models/delivery_rules.dart';
 import '../models/enterprise_models.dart';
@@ -34,6 +35,7 @@ import 'message_history_screen.dart';
 import 'mobile_pos_screen.dart';
 import 'new_order_screen.dart';
 import 'orders_screen.dart';
+import 'outlet_portal_screen.dart';
 import 'party_ledger_screen.dart';
 import 'payment_vouchers_screen.dart';
 import 'production_screen.dart';
@@ -213,30 +215,64 @@ class _HomeShellState extends State<HomeShell> {
                     builder: (context, rulesSnap) {
                       final rules =
                           rulesSnap.data ?? LakfaSeedData.deliveryRules;
-                      return StreamBuilder<List<ProductModel>>(
+                        return StreamBuilder<List<ProductModel>>(
                         stream: _service.watchProducts(),
                         builder: (context, prodSnap) {
                           final products =
                               prodSnap.data ?? LakfaSeedData.products;
-                          return StreamBuilder<List<TemplateModel>>(
-                            stream: _service.watchTemplates(),
-                            builder: (context, tplSnap) {
-                              final templates =
-                                  tplSnap.data ?? LakfaSeedData.templates;
-                              return StreamBuilder<List<OrderModel>>(
-                                stream: _service.watchOrders(),
-                                builder: (context, ordSnap) {
-                                  final orders = ordSnap.data ?? [];
-                                  return StreamBuilder<StaffRoleAccess?>(
-                                    stream: _service.watchMyStaffRole(
-                                        FirebaseAuth.instance.currentUser?.email),
-                                    builder: (context, myRoleSnap) {
-                                      return StreamBuilder<List<StaffRoleAccess>>(
+                          final currentEmail =
+                              FirebaseAuth.instance.currentUser?.email;
+                          return StreamBuilder<StaffRoleAccess?>(
+                            stream: _service.watchMyStaffRole(currentEmail),
+                            builder: (context, myRoleSnap) {
+                              if (myRoleSnap.connectionState ==
+                                      ConnectionState.waiting &&
+                                  !myRoleSnap.hasData) {
+                                return const Scaffold(
+                                  backgroundColor: Color(0xFFF4F7F6),
+                                  body: Center(
+                                    child: CircularProgressIndicator(),
+                                  ),
+                                );
+                              }
+                              final myRoleDoc = myRoleSnap.data;
+                              if (myRoleDoc != null &&
+                                  myRoleDoc.active &&
+                                  RolePermissionMatrix.isOutletPartner(
+                                      myRoleDoc.role)) {
+                                return StreamBuilder<BusinessUnitModel?>(
+                                  stream: _service
+                                      .watchBusinessUnit(myRoleDoc.unitId),
+                                  builder: (context, unitSnap) {
+                                    return OutletPortalScreen(
+                                      service: _service,
+                                      profile: profile,
+                                      rules: rules,
+                                      s: s,
+                                      products: products,
+                                      assignedUnit: unitSnap.data,
+                                      myRoleDoc: myRoleDoc,
+                                      onToggleLanguage: () => _toggleLanguage(
+                                          context, activeLang, s),
+                                      onSignOut: () =>
+                                          FirebaseAuth.instance.signOut(),
+                                    );
+                                  },
+                                );
+                              }
+                              return StreamBuilder<List<TemplateModel>>(
+                                stream: _service.watchTemplates(),
+                                builder: (context, tplSnap) {
+                                  final templates =
+                                      tplSnap.data ?? LakfaSeedData.templates;
+                                  return StreamBuilder<List<OrderModel>>(
+                                    stream: _service.watchOrders(),
+                                    builder: (context, ordSnap) {
+                                      final orders = ordSnap.data ?? [];
+                                      return StreamBuilder<
+                                          List<StaffRoleAccess>>(
                                         stream: _service.watchStaffRoles(),
                                         builder: (context, roleSnap) {
-                                          final currentEmail = FirebaseAuth
-                                              .instance.currentUser?.email;
-                                          final myRoleDoc = myRoleSnap.data;
                                           final roleAssignments = roleSnap.data ??
                                               const <StaffRoleAccess>[];
 
@@ -249,15 +285,24 @@ class _HomeShellState extends State<HomeShell> {
                                             currentRole = 'unassigned';
                                           } else {
                                             currentRole =
-                                                RolePermissionMatrix.resolveUserRole(
+                                                RolePermissionMatrix
+                                                    .resolveUserRole(
                                               userEmail: currentEmail,
                                               roleAssignments: roleAssignments,
                                             );
                                           }
+                                          return StreamBuilder<
+                                              List<BusinessUnitModel>>(
+                                            stream:
+                                                _service.watchBusinessUnits(),
+                                            builder: (context, unitListSnap) {
+                                              final businessUnits =
+                                                  unitListSnap.data ??
+                                                      const <BusinessUnitModel>[];
 
-                                          if (RolePermissionMatrix
-                                              .isDisabledOrUnassigned(
-                                                  currentRole)) {
+                                              if (RolePermissionMatrix
+                                                  .isDisabledOrUnassigned(
+                                                      currentRole)) {
                                             return Scaffold(
                                               backgroundColor:
                                                   const Color(0xFFF4F7F6),
@@ -1220,6 +1265,7 @@ class _HomeShellState extends State<HomeShell> {
                                       templates: templates,
                                       s: s,
                                       prefilledCustomer: _prefilledCustomer,
+                                      businessUnits: businessUnits,
                                     ),
                                     OrdersScreen(
                                       service: _service,
@@ -1229,6 +1275,7 @@ class _HomeShellState extends State<HomeShell> {
                                       templates: templates,
                                       orders: orders,
                                       s: s,
+                                      currentRole: currentRole,
                                       onOpenBin: isDesktop ? openBin : null,
                                       onOpenBulkPending: () {
                                         if (isDesktop) {
@@ -3019,10 +3066,14 @@ class _HomeShellState extends State<HomeShell> {
                                         ),
                                       ],
                                     ),
-                                  ),
+                                    ),
                                   );
-                                },
-                              );
+                                            },
+                                          );
+                                        },
+                                      );
+                                    },
+                                  );
                                 },
                               );
                             },
@@ -3031,8 +3082,6 @@ class _HomeShellState extends State<HomeShell> {
                       );
                     },
                   );
-                },
-              ),
                 );
               },
             );
