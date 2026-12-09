@@ -258,9 +258,52 @@ class TemplateEngine {
     }
   }
 
-  /// Builds the exact status-matched WhatsApp message + metadata for an order.
-  static ({String stage, TemplateModel? template, String message})
-      buildOrderStatusMessage({
+  /// Returns true when raw template text references the {{brand_logo}} token.
+  static bool hasBrandLogoPlaceholder(String rawTemplate) =>
+      rawTemplate.contains('{{brand_logo}}');
+
+  /// Returns true when raw template text references the {{payment_qr}} token.
+  static bool hasPaymentQrPlaceholder(String rawTemplate) =>
+      rawTemplate.contains('{{payment_qr}}');
+
+  /// Filters available template variable chips by text or common keywords.
+  static List<String> filterVariables(List<String> vars, String rawQuery) {
+    final q = rawQuery.trim().toLowerCase();
+    if (q.isEmpty) return vars;
+    const keywordAliases = <String, List<String>>{
+      '{{brand_logo}}': ['logo', 'brand', 'image', 'photo', 'pic'],
+      '{{payment_qr}}': ['qr', 'upi', 'pay', 'scan', 'gpay', 'phonepe'],
+      '{{upi_pay_link}}': ['qr', 'upi', 'pay', 'link', 'gpay'],
+      '{{upi_id}}': ['qr', 'upi', 'vpa', 'pay'],
+      '{{payment_bank}}': ['bank', 'account', 'ifsc', 'pay'],
+      '{{order_bill}}': ['bill', 'invoice', 'summary', 'items'],
+      '{{invoice_number}}': ['bill', 'inv', 'number', 'no'],
+      '{{tracking_url}}': ['track', 'courier', 'dispatch', 'link'],
+      '{{tracking_id}}': ['track', 'awb', 'courier', 'dispatch'],
+      '{{gstin}}': ['gst', 'tax', 'gstin'],
+      '{{tax_amount}}': ['gst', 'tax'],
+      '{{balance_due}}': ['due', 'pending', 'balance'],
+    };
+    return vars.where((token) {
+      final lower = token.toLowerCase();
+      final stripped = lower.replaceAll(RegExp(r'[{}_]'), ' ');
+      if (lower.contains(q) || stripped.contains(q)) return true;
+      final aliases = keywordAliases[token];
+      if (aliases != null && aliases.any((a) => a.contains(q) || q.contains(a))) {
+        return true;
+      }
+      return false;
+    }).toList();
+  }
+
+  /// Builds the exact status-matched WhatsApp message + metadata + media flags for an order.
+  static ({
+    String stage,
+    TemplateModel? template,
+    String message,
+    bool includePaymentQr,
+    bool includeBrandLogo,
+  }) buildOrderStatusMessage({
     required BusinessProfile profile,
     required List<ProductModel> products,
     required List<TemplateModel> templates,
@@ -307,6 +350,8 @@ class TemplateEngine {
           packSummary: packSummary,
           profile: profile,
         ),
+        includePaymentQr: false,
+        includeBrandLogo: profile.hasCustomLogo,
       );
     }
 
@@ -336,11 +381,16 @@ class TemplateEngine {
           billBlock: billBlock,
           profile: profile,
         ),
+        includePaymentQr: false,
+        includeBrandLogo: false,
       );
     }
 
     final tpl = findTemplateForStage(templates, stage);
     var body = tpl != null ? tpl.bodyForLang(lang) : 'Order Update';
+    final wantsLogo = hasBrandLogoPlaceholder(body);
+    final wantsQr =
+        hasPaymentQrPlaceholder(body) || (stage == 'payment' && profile.hasAnyPaymentQr);
 
     if (stage == 'payment' &&
         paymentStatus == 'Partial' &&
@@ -359,7 +409,8 @@ class TemplateEngine {
 
     if (stage == 'payment' &&
         profile.hasValidUpiId &&
-        !body.contains('{{upi_pay_link}}')) {
+        !body.contains('{{upi_pay_link}}') &&
+        !body.contains('{{payment_qr}}')) {
       final upiAmt = balanceDue > 0.01 ? balanceDue : totalAmount;
       final upiUri = profile.buildUpiUri(
         amount: upiAmt > 0 ? upiAmt : null,
@@ -407,7 +458,13 @@ class TemplateEngine {
       includeCustomerNameIfMissing: true,
     );
 
-    return (stage: stage, template: tpl, message: msg);
+    return (
+      stage: stage,
+      template: tpl,
+      message: msg,
+      includePaymentQr: wantsQr,
+      includeBrandLogo: wantsLogo,
+    );
   }
 
   static String render({
@@ -466,8 +523,24 @@ class TemplateEngine {
       discountAmount,
       discountPercent: discountPercent,
     );
+    final upiPayUri = profile.buildUpiUri(
+      amount: balanceDue > 0.01
+          ? balanceDue
+          : (totalAmount > 0.01 ? totalAmount : null),
+      note: invoiceNumber.trim().isNotEmpty
+          ? 'Bill ${invoiceNumber.trim()}'
+          : profile.brandName,
+      trRef: invoiceNumber.trim(),
+    );
+    final qrTokenReplacement = profile.hasValidUpiId &&
+            !templateBody.contains('{{upi_pay_link}}') &&
+            upiPayUri.isNotEmpty
+        ? 'UPI: ${profile.upiId.trim()} · $upiPayUri'
+        : '';
 
     final replacements = <String, String>{
+      '{{brand_logo}}': '',
+      '{{payment_qr}}': qrTokenReplacement,
       '{{brand_name}}': profile.brandName,
       '{{tagline}}': profile.tagline,
       '{{phone}}': profile.phone,
@@ -481,15 +554,7 @@ class TemplateEngine {
       '{{tracking_url}}': profile.trackingUrl,
       '{{payment_bank}}': profile.paymentBankLabel,
       '{{upi_id}}': profile.upiId.trim(),
-      '{{upi_pay_link}}': profile.buildUpiUri(
-        amount: balanceDue > 0.01
-            ? balanceDue
-            : (totalAmount > 0.01 ? totalAmount : null),
-        note: invoiceNumber.trim().isNotEmpty
-            ? 'Bill ${invoiceNumber.trim()}'
-            : profile.brandName,
-        trRef: invoiceNumber.trim(),
-      ),
+      '{{upi_pay_link}}': upiPayUri,
       '{{customer_name}}':
           cleanCustomerName.isEmpty ? 'Customer' : cleanCustomerName,
       '{{customer_phone}}': customerPhone.trim(),
@@ -535,6 +600,9 @@ class TemplateEngine {
       output = output.replaceAll(key, value);
     });
 
+    // Clean excessive blank lines left by stripped media tokens ({{brand_logo}} / {{payment_qr}})
+    output = output.replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
+
     if (includeOrderBillHeader &&
         orderItems.isNotEmpty &&
         !hasBillPlaceholder) {
@@ -549,6 +617,8 @@ class TemplateEngine {
 
   static List<String> allAvailableVariables(BusinessProfile profile) {
     final base = [
+      '{{brand_logo}}',
+      '{{payment_qr}}',
       '{{customer_name}}',
       '{{brand_name}}',
       '{{tagline}}',

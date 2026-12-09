@@ -33,7 +33,10 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen> {
+class _SettingsScreenState extends State<SettingsScreen>
+    with SingleTickerProviderStateMixin {
+  late TabController _settingsTabCtrl;
+  int _activeSettingsTab = 0;
   late TextEditingController _brandCtrl;
   late TextEditingController _legalNameCtrl;
   late TextEditingController _taglineCtrl;
@@ -110,6 +113,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
+    _settingsTabCtrl = TabController(length: 4, vsync: this);
+    _settingsTabCtrl.addListener(() {
+      if (!_settingsTabCtrl.indexIsChanging &&
+          _activeSettingsTab != _settingsTabCtrl.index) {
+        setState(() => _activeSettingsTab = _settingsTabCtrl.index);
+      }
+    });
     _brandCtrl = TextEditingController();
     _legalNameCtrl = TextEditingController();
     _taglineCtrl = TextEditingController();
@@ -217,6 +227,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   void dispose() {
+    _settingsTabCtrl.dispose();
     _brandCtrl.dispose();
     _legalNameCtrl.dispose();
     _taglineCtrl.dispose();
@@ -630,9 +641,68 @@ class _SettingsScreenState extends State<SettingsScreen> {
               body: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 960),
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+                  child: Column(
                     children: [
+                      Container(
+                        margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.black12),
+                        ),
+                        child: TabBar(
+                          controller: _settingsTabCtrl,
+                          isScrollable: true,
+                          tabAlignment: TabAlignment.start,
+                          labelColor: primary,
+                          unselectedLabelColor: Colors.grey.shade700,
+                          indicatorColor: primary,
+                          indicatorWeight: 2.5,
+                          dividerColor: Colors.transparent,
+                          labelStyle: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          onTap: (idx) {
+                            if (_activeSettingsTab != idx) {
+                              setState(() => _activeSettingsTab = idx);
+                            }
+                          },
+                          tabs: [
+                            Tab(
+                              icon: const Icon(Icons.storefront_outlined,
+                                  size: 17),
+                              iconMargin: const EdgeInsets.only(bottom: 2),
+                              text: s.t('settings_tab_brand'),
+                            ),
+                            Tab(
+                              icon: const Icon(Icons.qr_code_2_rounded,
+                                  size: 17),
+                              iconMargin: const EdgeInsets.only(bottom: 2),
+                              text: s.t('settings_tab_payment'),
+                            ),
+                            Tab(
+                              icon: const Icon(Icons.tune_rounded, size: 17),
+                              iconMargin: const EdgeInsets.only(bottom: 2),
+                              text: s.t('settings_tab_erp'),
+                            ),
+                            Tab(
+                              icon: const Icon(Icons.tag_rounded, size: 17),
+                              iconMargin: const EdgeInsets.only(bottom: 2),
+                              text: s.t('settings_tab_system'),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: IndexedStack(
+                          index: _activeSettingsTab,
+                          children: [
+                            // TAB 0: Brand & Profile
+                            ListView(
+                              padding:
+                                  const EdgeInsets.fromLTRB(16, 12, 16, 28),
+                              children: [
                       _CardBox(
                         title: s.t('app_language'),
                         child: SizedBox(
@@ -889,12 +959,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     );
                                   }).toList(),
                                 ),
+                                const SizedBox(height: 12),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: FilledButton.icon(
+                                    onPressed: _saving
+                                        ? null
+                                        : () => _saveSettings(liveProfile, s),
+                                    icon: _saving
+                                        ? const SizedBox(
+                                            width: 16,
+                                            height: 16,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: Colors.white,
+                                            ),
+                                          )
+                                        : const Icon(Icons.save, size: 18),
+                                    label: Text(s.t('save_settings')),
+                                  ),
+                                ),
                               ],
                             );
                           },
                         ),
                       ),
-                      const SizedBox(height: 10),
+                            ],
+                          ),
+                          // TAB 1: Payment QR & Delivery
+                          ListView(
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+                            children: [
                       _CardBox(
                         title: s.t('payment_qr_section'),
                         child: LayoutBuilder(
@@ -1044,11 +1139,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   PaymentQrCard(
                                     profile: previewProf,
                                     s: s,
-                                    amount: 499,
                                     note: s.t('qr_preview_title'),
-                                    trRef: 'SAMPLE01',
                                     qrSize: 132,
                                     compact: true,
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    s.t('universal_qr_preview_note'),
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.grey.shade600,
+                                      fontStyle: FontStyle.italic,
+                                    ),
                                   ),
                                 ],
                                 const SizedBox(height: 10),
@@ -1235,7 +1337,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ],
                         ),
                       ),
-                      const SizedBox(height: 10),
+                            ],
+                          ),
+                          // TAB 2: ERP & Automation
+                          ListView(
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+                            children: [
                       _CardBox(
                         title: s.t('erp_settings_title'),
                         child: StreamBuilder<List<CashAccount>>(
@@ -1616,7 +1723,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           },
                         ),
                       ),
-                      const SizedBox(height: 10),
+                            ],
+                          ),
+                          // TAB 3: Document Series & Account
+                          ListView(
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+                            children: [
                       _CardBox(
                         title: s.t('doc_series_title'),
                         child: Column(
@@ -1751,6 +1863,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           label: Text(s.t('sign_out'),
                               style: const TextStyle(
                                   fontSize: 13, fontWeight: FontWeight.w600)),
+                        ),
+                      ),
+                            ],
+                          ),
+                        ],
                         ),
                       ),
                     ],

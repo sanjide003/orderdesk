@@ -274,13 +274,16 @@ class PaymentQrCard extends StatelessWidget {
     final refSlug = (trRef ?? 'pay')
         .replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_')
         .replaceAll(RegExp(r'_+'), '_');
+    final amountPrefix = resolved.amount != null
+        ? 'Pay ₹${resolved.amount!.toStringAsFixed(2)} to '
+        : 'Pay ';
     await FileExportBridge.shareFileBytes(
       bytes: bytes,
       filename: 'UPI_QR_$refSlug.png',
       mimeType: 'image/png',
       textPreview: resolved.upiUri.isNotEmpty
-          ? 'Pay ₹${(resolved.amount ?? 0).toStringAsFixed(2)} to ${resolved.payeeName} via UPI: ${resolved.upiId}\n${resolved.upiUri}'
-          : 'Pay to ${resolved.payeeName}',
+          ? '$amountPrefix${resolved.payeeName} via UPI: ${resolved.upiId}\n${resolved.upiUri}'
+          : '$amountPrefix${resolved.payeeName}',
     );
   }
 

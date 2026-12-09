@@ -64,6 +64,7 @@ class _HomeShellState extends State<HomeShell> {
   DateTime? _lastBackPressedAt;
   Timer? _backExitTimer;
   bool _sidebarExpanded = true;
+  bool _showShortcutsTable = false;
   String? _expandedCategoryId = 'sale';
   final TextEditingController _sidebarSearchCtrl = TextEditingController();
   final FocusNode _sidebarSearchFocusNode = FocusNode();
@@ -1751,9 +1752,183 @@ class _HomeShellState extends State<HomeShell> {
                                       orElse: () => homeNavItem,
                                     );
                                     final currentTitle = currentItem.label;
+                                    void goToTabKey(String keyId) {
+                                      if (!RolePermissionMatrix.canAccessTab(
+                                          currentRole, keyId)) {
+                                        return;
+                                      }
+                                      final target = navByKey[keyId];
+                                      if (target != null) {
+                                        selectTab(target.index);
+                                      }
+                                    }
+
+                                    void handleEscapeKey() {
+                                      if (_showShortcutsTable) {
+                                        setState(
+                                            () => _showShortcutsTable = false);
+                                      } else if (_sidebarSearchQuery
+                                          .isNotEmpty) {
+                                        _clearSidebarSearch(unfocus: true);
+                                      }
+                                    }
+
+                                    final desktopShortcuts =
+                                        <_DesktopShortcutItem>[
+                                      _DesktopShortcutItem(
+                                        keys: 'F1',
+                                        label: _showShortcutsTable
+                                            ? s.t('hide_shortcuts')
+                                            : s.t('show_shortcuts'),
+                                        onTrigger: () => setState(() =>
+                                            _showShortcutsTable =
+                                                !_showShortcutsTable),
+                                        pinnedInStrip: false,
+                                      ),
+                                      _DesktopShortcutItem(
+                                        keys: 'Ctrl+1',
+                                        label: s.t('shortcut_home'),
+                                        tabKeyId: 'home',
+                                        onTrigger: () => selectTab(0),
+                                        pinnedInStrip: false,
+                                      ),
+                                      _DesktopShortcutItem(
+                                        keys: 'F2',
+                                        label: s.t('shortcut_new_order'),
+                                        tabKeyId: 'new_order',
+                                        onTrigger: () =>
+                                            goToTabKey('new_order'),
+                                        pinnedInStrip: true,
+                                      ),
+                                      _DesktopShortcutItem(
+                                        keys: 'F3',
+                                        label: s.t('shortcut_orders'),
+                                        tabKeyId: 'orders',
+                                        onTrigger: () => goToTabKey('orders'),
+                                        pinnedInStrip: true,
+                                      ),
+                                      _DesktopShortcutItem(
+                                        keys: 'F4',
+                                        label: s.t('shortcut_pos'),
+                                        tabKeyId: 'mobile_pos',
+                                        onTrigger: () =>
+                                            goToTabKey('mobile_pos'),
+                                        pinnedInStrip: true,
+                                      ),
+                                      _DesktopShortcutItem(
+                                        keys: 'F5',
+                                        label: s.t('shortcut_customers'),
+                                        tabKeyId: 'customers',
+                                        onTrigger: () =>
+                                            goToTabKey('customers'),
+                                        pinnedInStrip: true,
+                                      ),
+                                      _DesktopShortcutItem(
+                                        keys: 'F6',
+                                        label: s.t('shortcut_products'),
+                                        tabKeyId: 'products',
+                                        onTrigger: () => goToTabKey('products'),
+                                        pinnedInStrip: true,
+                                      ),
+                                      _DesktopShortcutItem(
+                                        keys: 'F7',
+                                        label: s.t('shortcut_templates'),
+                                        tabKeyId: 'templates',
+                                        onTrigger: () =>
+                                            goToTabKey('templates'),
+                                        pinnedInStrip: false,
+                                      ),
+                                      _DesktopShortcutItem(
+                                        keys: 'F8',
+                                        label: s.t('shortcut_cash_bank'),
+                                        tabKeyId: 'cash_bank',
+                                        onTrigger: () =>
+                                            goToTabKey('cash_bank'),
+                                        pinnedInStrip: false,
+                                      ),
+                                      _DesktopShortcutItem(
+                                        keys: 'F9',
+                                        label: s.t('shortcut_settings'),
+                                        tabKeyId: 'settings',
+                                        onTrigger: () => goToTabKey('settings'),
+                                        pinnedInStrip: false,
+                                      ),
+                                      _DesktopShortcutItem(
+                                        keys: 'Ctrl+K',
+                                        label: s.t('shortcut_search'),
+                                        onTrigger: _activateSidebarSearch,
+                                        pinnedInStrip: true,
+                                      ),
+                                      _DesktopShortcutItem(
+                                        keys: 'Ctrl+B',
+                                        label: s.t('shortcut_sidebar'),
+                                        onTrigger: () => setState(() =>
+                                            _sidebarExpanded =
+                                                !_sidebarExpanded),
+                                        pinnedInStrip: false,
+                                      ),
+                                      _DesktopShortcutItem(
+                                        keys: 'Ctrl+L',
+                                        label: s.t('shortcut_language'),
+                                        onTrigger: () => _toggleLanguage(
+                                            context, activeLang, s),
+                                        pinnedInStrip: false,
+                                      ),
+                                      _DesktopShortcutItem(
+                                        keys: 'Esc',
+                                        label: s.t('shortcut_close_clear'),
+                                        onTrigger: handleEscapeKey,
+                                        pinnedInStrip: false,
+                                      ),
+                                    ]
+                                            .where((sc) =>
+                                                sc.tabKeyId == null ||
+                                                sc.tabKeyId == 'home' ||
+                                                RolePermissionMatrix
+                                                    .canAccessTab(currentRole,
+                                                        sc.tabKeyId!))
+                                            .toList();
+
                                     return CallbackShortcuts(
                                       bindings: <ShortcutActivator,
                                           VoidCallback>{
+                                        const SingleActivator(
+                                          LogicalKeyboardKey.f1,
+                                        ): () => setState(() =>
+                                            _showShortcutsTable =
+                                                !_showShortcutsTable),
+                                        const SingleActivator(
+                                          LogicalKeyboardKey.f2,
+                                        ): () => goToTabKey('new_order'),
+                                        const SingleActivator(
+                                          LogicalKeyboardKey.f3,
+                                        ): () => goToTabKey('orders'),
+                                        const SingleActivator(
+                                          LogicalKeyboardKey.f4,
+                                        ): () => goToTabKey('mobile_pos'),
+                                        const SingleActivator(
+                                          LogicalKeyboardKey.f5,
+                                        ): () => goToTabKey('customers'),
+                                        const SingleActivator(
+                                          LogicalKeyboardKey.f6,
+                                        ): () => goToTabKey('products'),
+                                        const SingleActivator(
+                                          LogicalKeyboardKey.f7,
+                                        ): () => goToTabKey('templates'),
+                                        const SingleActivator(
+                                          LogicalKeyboardKey.f8,
+                                        ): () => goToTabKey('cash_bank'),
+                                        const SingleActivator(
+                                          LogicalKeyboardKey.f9,
+                                        ): () => goToTabKey('settings'),
+                                        const SingleActivator(
+                                          LogicalKeyboardKey.digit1,
+                                          control: true,
+                                        ): () => selectTab(0),
+                                        const SingleActivator(
+                                          LogicalKeyboardKey.digit1,
+                                          meta: true,
+                                        ): () => selectTab(0),
                                         const SingleActivator(
                                           LogicalKeyboardKey.keyK,
                                           control: true,
@@ -1762,6 +1937,31 @@ class _HomeShellState extends State<HomeShell> {
                                           LogicalKeyboardKey.keyK,
                                           meta: true,
                                         ): _activateSidebarSearch,
+                                        const SingleActivator(
+                                          LogicalKeyboardKey.keyB,
+                                          control: true,
+                                        ): () => setState(() =>
+                                            _sidebarExpanded =
+                                                !_sidebarExpanded),
+                                        const SingleActivator(
+                                          LogicalKeyboardKey.keyB,
+                                          meta: true,
+                                        ): () => setState(() =>
+                                            _sidebarExpanded =
+                                                !_sidebarExpanded),
+                                        const SingleActivator(
+                                          LogicalKeyboardKey.keyL,
+                                          control: true,
+                                        ): () => _toggleLanguage(
+                                            context, activeLang, s),
+                                        const SingleActivator(
+                                          LogicalKeyboardKey.keyL,
+                                          meta: true,
+                                        ): () => _toggleLanguage(
+                                            context, activeLang, s),
+                                        const SingleActivator(
+                                          LogicalKeyboardKey.escape,
+                                        ): handleEscapeKey,
                                       },
                                       child: PopScope(
                                       canPop: canExitNow,
@@ -2496,6 +2696,311 @@ class _HomeShellState extends State<HomeShell> {
                                                     ],
                                                   ),
                                                 ),
+                                                // Desktop-only collapsible Keyboard Shortcuts Strip & Reference Table
+                                                Container(
+                                                  width: double.infinity,
+                                                  decoration: BoxDecoration(
+                                                    color:
+                                                        const Color(0xFFF8FAFC),
+                                                    border: Border(
+                                                      bottom: BorderSide(
+                                                        color: Colors
+                                                            .grey.shade200,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .stretch,
+                                                    children: [
+                                                      SizedBox(
+                                                        height: 34,
+                                                        child: Padding(
+                                                          padding:
+                                                              const EdgeInsets
+                                                                  .symmetric(
+                                                                  horizontal:
+                                                                      16),
+                                                          child: Row(
+                                                            children: [
+                                                              Icon(
+                                                                Icons
+                                                                    .keyboard_alt_outlined,
+                                                                size: 15,
+                                                                color: Colors
+                                                                    .grey
+                                                                    .shade700,
+                                                              ),
+                                                              const SizedBox(
+                                                                  width: 6),
+                                                              Text(
+                                                                s.t('shortcuts_bar_title'),
+                                                                style:
+                                                                    TextStyle(
+                                                                  fontSize: 11,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w700,
+                                                                  color: Colors
+                                                                      .grey
+                                                                      .shade700,
+                                                                ),
+                                                              ),
+                                                              const SizedBox(
+                                                                  width: 10),
+                                                              Expanded(
+                                                                child:
+                                                                    SingleChildScrollView(
+                                                                  scrollDirection:
+                                                                      Axis
+                                                                          .horizontal,
+                                                                  child: Row(
+                                                                    children: [
+                                                                      for (final sc
+                                                                          in desktopShortcuts
+                                                                              .where((d) => d.pinnedInStrip))
+                                                                        Padding(
+                                                                          padding:
+                                                                              const EdgeInsets.only(right: 6),
+                                                                          child:
+                                                                              InkWell(
+                                                                            onTap:
+                                                                                sc.onTrigger,
+                                                                            borderRadius:
+                                                                                BorderRadius.circular(6),
+                                                                            child:
+                                                                                Container(
+                                                                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                                                              decoration: BoxDecoration(
+                                                                                color: Colors.white,
+                                                                                borderRadius: BorderRadius.circular(6),
+                                                                                border: Border.all(color: Colors.grey.shade300),
+                                                                              ),
+                                                                              child: Row(
+                                                                                mainAxisSize: MainAxisSize.min,
+                                                                                children: [
+                                                                                  Container(
+                                                                                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                                                                    decoration: BoxDecoration(
+                                                                                      color: primary.withValues(alpha: 0.1),
+                                                                                      borderRadius: BorderRadius.circular(4),
+                                                                                    ),
+                                                                                    child: Text(
+                                                                                      sc.keys,
+                                                                                      style: TextStyle(
+                                                                                        fontSize: 10,
+                                                                                        fontWeight: FontWeight.w800,
+                                                                                        color: primary,
+                                                                                      ),
+                                                                                    ),
+                                                                                  ),
+                                                                                  const SizedBox(width: 5),
+                                                                                  Text(
+                                                                                    sc.label,
+                                                                                    style: const TextStyle(
+                                                                                      fontSize: 11,
+                                                                                      fontWeight: FontWeight.w600,
+                                                                                      color: Color(0xFF334155),
+                                                                                    ),
+                                                                                  ),
+                                                                                ],
+                                                                              ),
+                                                                            ),
+                                                                          ),
+                                                                        ),
+                                                                    ],
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                              const SizedBox(
+                                                                  width: 8),
+                                                              InkWell(
+                                                                onTap: () =>
+                                                                    setState(
+                                                                  () => _showShortcutsTable =
+                                                                      !_showShortcutsTable,
+                                                                ),
+                                                                borderRadius:
+                                                                    BorderRadius
+                                                                        .circular(
+                                                                            6),
+                                                                child:
+                                                                    Container(
+                                                                  padding: const EdgeInsets
+                                                                      .symmetric(
+                                                                      horizontal:
+                                                                          8,
+                                                                      vertical:
+                                                                          3),
+                                                                  decoration:
+                                                                      BoxDecoration(
+                                                                    color: _showShortcutsTable
+                                                                        ? primary.withValues(
+                                                                            alpha:
+                                                                                0.12)
+                                                                        : Colors
+                                                                            .white,
+                                                                    borderRadius:
+                                                                        BorderRadius.circular(
+                                                                            6),
+                                                                    border: Border
+                                                                        .all(
+                                                                      color: _showShortcutsTable
+                                                                          ? primary
+                                                                          : Colors
+                                                                              .grey
+                                                                              .shade300,
+                                                                    ),
+                                                                  ),
+                                                                  child: Row(
+                                                                    mainAxisSize:
+                                                                        MainAxisSize
+                                                                            .min,
+                                                                    children: [
+                                                                      Text(
+                                                                        _showShortcutsTable
+                                                                            ? s.t('hide_shortcuts')
+                                                                            : s.t('show_shortcuts'),
+                                                                        style:
+                                                                            TextStyle(
+                                                                          fontSize:
+                                                                              10.5,
+                                                                          fontWeight:
+                                                                              FontWeight.w700,
+                                                                          color: _showShortcutsTable
+                                                                              ? primary
+                                                                              : const Color(0xFF334155),
+                                                                        ),
+                                                                      ),
+                                                                      const SizedBox(
+                                                                          width:
+                                                                              2),
+                                                                      Icon(
+                                                                        _showShortcutsTable
+                                                                            ? Icons.keyboard_arrow_up_rounded
+                                                                            : Icons.keyboard_arrow_down_rounded,
+                                                                        size:
+                                                                            15,
+                                                                        color: _showShortcutsTable
+                                                                            ? primary
+                                                                            : const Color(0xFF334155),
+                                                                      ),
+                                                                    ],
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                            ],
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      if (_showShortcutsTable)
+                                                        Container(
+                                                          padding:
+                                                              const EdgeInsets
+                                                                  .fromLTRB(
+                                                                  16, 4, 16, 10),
+                                                          decoration:
+                                                              BoxDecoration(
+                                                            color: Colors.white,
+                                                            border: Border(
+                                                              top: BorderSide(
+                                                                color: Colors
+                                                                    .grey
+                                                                    .shade200,
+                                                              ),
+                                                            ),
+                                                          ),
+                                                          child: Wrap(
+                                                            spacing: 8,
+                                                            runSpacing: 6,
+                                                            children: [
+                                                              for (final sc
+                                                                  in desktopShortcuts)
+                                                                InkWell(
+                                                                  onTap: sc
+                                                                      .onTrigger,
+                                                                  borderRadius:
+                                                                      BorderRadius
+                                                                          .circular(
+                                                                              8),
+                                                                  child:
+                                                                      Container(
+                                                                    width: 176,
+                                                                    padding: const EdgeInsets
+                                                                        .symmetric(
+                                                                        horizontal:
+                                                                            8,
+                                                                        vertical:
+                                                                            5),
+                                                                    decoration:
+                                                                        BoxDecoration(
+                                                                      color: const Color(
+                                                                          0xFFF8FAFC),
+                                                                      borderRadius:
+                                                                          BorderRadius.circular(
+                                                                              8),
+                                                                      border: Border
+                                                                          .all(
+                                                                        color: Colors
+                                                                            .grey
+                                                                            .shade200,
+                                                                      ),
+                                                                    ),
+                                                                    child: Row(
+                                                                      children: [
+                                                                        Container(
+                                                                          padding: const EdgeInsets
+                                                                              .symmetric(
+                                                                              horizontal: 6,
+                                                                              vertical: 2),
+                                                                          decoration:
+                                                                              BoxDecoration(
+                                                                            color:
+                                                                                primary.withValues(alpha: 0.12),
+                                                                            borderRadius:
+                                                                                BorderRadius.circular(5),
+                                                                          ),
+                                                                          child:
+                                                                              Text(
+                                                                            sc.keys,
+                                                                            style:
+                                                                                TextStyle(
+                                                                              fontSize: 10.5,
+                                                                              fontWeight: FontWeight.w800,
+                                                                              color: primary,
+                                                                            ),
+                                                                          ),
+                                                                        ),
+                                                                        const SizedBox(
+                                                                            width:
+                                                                                7),
+                                                                        Expanded(
+                                                                          child:
+                                                                              Text(
+                                                                            sc.label,
+                                                                            maxLines:
+                                                                                1,
+                                                                            overflow:
+                                                                                TextOverflow.ellipsis,
+                                                                            style:
+                                                                                const TextStyle(
+                                                                              fontSize: 11.5,
+                                                                              fontWeight: FontWeight.w600,
+                                                                              color: Color(0xFF1E293B),
+                                                                            ),
+                                                                          ),
+                                                                        ),
+                                                                      ],
+                                                                    ),
+                                                                  ),
+                                                                ),
+                                                            ],
+                                                          ),
+                                                        ),
+                                                    ],
+                                                  ),
+                                                ),
                                                 Expanded(
                                                   child: Center(
                                                     child: ConstrainedBox(
@@ -3123,5 +3628,21 @@ class _SidebarItem {
     required this.selectedIcon,
     required this.label,
     this.pinnable = true,
+  });
+}
+
+class _DesktopShortcutItem {
+  final String keys;
+  final String label;
+  final String? tabKeyId;
+  final VoidCallback onTrigger;
+  final bool pinnedInStrip;
+
+  const _DesktopShortcutItem({
+    required this.keys,
+    required this.label,
+    required this.onTrigger,
+    this.tabKeyId,
+    this.pinnedInStrip = false,
   });
 }

@@ -660,9 +660,19 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
           packSummary: order.itemsSummary,
           isPromotional: _isPromotional,
         );
-        await WhatsAppService.openDirectChat(
+        final dueAmt =
+            (effectiveTotal - resolvedPaidAmt).clamp(0.0, effectiveTotal);
+        await WhatsAppService.sendOrderMessage(
           phone: order.phone,
           message: built.message,
+          profile: widget.profile,
+          attachPaymentQr: (built.includePaymentQr || built.stage == 'payment') &&
+              widget.profile.hasAnyPaymentQr,
+          attachBrandLogo:
+              built.includeBrandLogo && widget.profile.hasCustomLogo,
+          qrAmount: dueAmt > 0.01 ? dueAmt : effectiveTotal,
+          qrNote: 'Bill $invNo',
+          qrTrRef: invNo,
           logMeta: WhatsAppLogMeta(
             recipientName: order.customerName,
             orderId: orderId,

@@ -240,10 +240,25 @@ class _BulkWhatsAppScreenState extends State<BulkWhatsAppScreen> {
     if (_queueIndex >= _queue.length) return;
     final current = _queue[_queueIndex];
     final tpl = _activeTemplate(templates);
+    final rawBody =
+        _useTemplate ? (tpl?.bodyForLang(_lang) ?? '') : _customBodyCtrl.text;
     final msg = _renderForRecipient(current, profile, templates);
-    await WhatsAppService.openDirectChat(
+    final dueAmt = (current.order?.balanceDue ?? 0) > 0.01
+        ? current.order!.balanceDue
+        : (current.order?.totalAmount ?? 0);
+    await WhatsAppService.sendOrderMessage(
       phone: current.phone,
       message: msg,
+      profile: profile,
+      attachPaymentQr: TemplateEngine.hasPaymentQrPlaceholder(rawBody) &&
+          profile.hasAnyPaymentQr,
+      attachBrandLogo: TemplateEngine.hasBrandLogoPlaceholder(rawBody) &&
+          profile.hasCustomLogo,
+      qrAmount: dueAmt > 0.01 ? dueAmt : null,
+      qrNote: current.order?.displayInvoiceNumber.isNotEmpty == true
+          ? 'Bill ${current.order!.displayInvoiceNumber}'
+          : profile.brandName,
+      qrTrRef: current.order?.displayInvoiceNumber,
       logMeta: WhatsAppLogMeta(
         recipientName: current.name,
         orderId: current.order?.id ?? '',

@@ -10,6 +10,18 @@ import 'ui_helpers.dart';
 import 'web_pwa_bridge_stub.dart'
     if (dart.library.js_interop) 'web_pwa_bridge_web.dart';
 
+class ShareMediaAttachment {
+  final Uint8List bytes;
+  final String filename;
+  final String mimeType;
+
+  const ShareMediaAttachment({
+    required this.bytes,
+    required this.filename,
+    this.mimeType = 'image/png',
+  });
+}
+
 class FileExportBridge {
   static const String xlsxMime =
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -55,6 +67,9 @@ class FileExportBridge {
     String? textPreview,
   }) async {
     if (bytes.isEmpty) return;
+    final caption = (textPreview != null && textPreview.trim().isNotEmpty)
+        ? textPreview.trim()
+        : filename;
     try {
       final xfile = XFile.fromData(
         bytes,
@@ -64,7 +79,7 @@ class FileExportBridge {
       await SharePlus.instance.share(
         ShareParams(
           files: [xfile],
-          text: filename,
+          text: caption,
           title: filename,
         ),
       );
@@ -80,6 +95,56 @@ class FileExportBridge {
           mimeType: mimeType,
         );
       }
+    }
+  }
+
+  /// Shares one or more PNG/binary media attachments alongside a formatted text caption via OS Share Sheet.
+  static Future<bool> shareMultipleFilesWithText({
+    required List<ShareMediaAttachment> attachments,
+    required String message,
+    String? title,
+  }) async {
+    final validFiles = attachments.where((a) => a.bytes.isNotEmpty).toList();
+    if (validFiles.isEmpty) {
+      if (message.trim().isNotEmpty) {
+        await SharePlus.instance.share(
+          ShareParams(text: message, title: title),
+        );
+        return true;
+      }
+      return false;
+    }
+
+    try {
+      final xfiles = [
+        for (final a in validFiles)
+          XFile.fromData(a.bytes, name: a.filename, mimeType: a.mimeType),
+      ];
+      await SharePlus.instance.share(
+        ShareParams(
+          files: xfiles,
+          text: message.trim().isNotEmpty ? message : null,
+          title: title ?? validFiles.first.filename,
+        ),
+      );
+      return true;
+    } catch (_) {
+      try {
+        if (kIsWeb) {
+          WebPwaBridge.downloadBytes(
+            bytes: validFiles.first.bytes,
+            filename: validFiles.first.filename,
+            mimeType: validFiles.first.mimeType,
+          );
+        }
+        if (message.trim().isNotEmpty) {
+          await SharePlus.instance.share(
+            ShareParams(text: message, title: title),
+          );
+          return true;
+        }
+      } catch (_) {}
+      return false;
     }
   }
 

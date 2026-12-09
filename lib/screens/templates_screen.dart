@@ -56,6 +56,8 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
     int activeLangTab = 0; // 0=ML, 1=EN, 2=Manglish
 
     final bodyFocus = FocusNode();
+    final varSearchCtrl = TextEditingController();
+    String varSearchQuery = '';
     final Map<int, String> prevBodies = {
       0: mlCtrl.text,
       1: enCtrl.text,
@@ -312,28 +314,112 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                           color: const Color(0xFF16A34A).withValues(alpha: 0.2),
                         ),
                       ),
-                      child: previewRaw.trim().isEmpty
-                          ? Text(
-                              s.t('preview_empty'),
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                color: Colors.grey.shade600,
-                                fontStyle: FontStyle.italic,
-                              ),
-                            )
-                          : WhatsAppRichText(text: previewRaw),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (TemplateEngine.hasBrandLogoPlaceholder(
+                                  currentBodyCtrl().text) ||
+                              TemplateEngine.hasPaymentQrPlaceholder(
+                                  currentBodyCtrl().text)) ...[
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: [
+                                if (TemplateEngine.hasBrandLogoPlaceholder(
+                                    currentBodyCtrl().text))
+                                  _MediaAttachmentBadge(
+                                    icon: Icons.image_outlined,
+                                    label: s.t('attached_media_logo'),
+                                  ),
+                                if (TemplateEngine.hasPaymentQrPlaceholder(
+                                    currentBodyCtrl().text))
+                                  _MediaAttachmentBadge(
+                                    icon: Icons.qr_code_2_rounded,
+                                    label: s.t('attached_media_qr'),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                          ],
+                          previewRaw.trim().isEmpty
+                              ? Text(
+                                  s.t('preview_empty'),
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: Colors.grey.shade600,
+                                    fontStyle: FontStyle.italic,
+                                  ),
+                                )
+                              : WhatsAppRichText(text: previewRaw),
+                        ],
+                      ),
                     ),
                   ],
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Text(s.t('insert_variable'),
                       style:
                           TextStyle(fontSize: 11, color: Colors.grey.shade700)),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: varSearchCtrl,
+                    onChanged: (v) => setModalState(() => varSearchQuery = v),
+                    style: const TextStyle(fontSize: 12.5),
+                    decoration: InputDecoration(
+                      hintText: s.t('search_variables_hint'),
+                      hintStyle: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey.shade500,
+                      ),
+                      prefixIcon: Icon(
+                        Icons.search_rounded,
+                        size: 17,
+                        color: Colors.grey.shade600,
+                      ),
+                      suffixIcon: varSearchQuery.isNotEmpty
+                          ? IconButton(
+                              tooltip: s.t('clear_search'),
+                              icon: const Icon(Icons.close_rounded, size: 16),
+                              onPressed: () {
+                                varSearchCtrl.clear();
+                                setModalState(() => varSearchQuery = '');
+                              },
+                            )
+                          : null,
+                      isDense: true,
+                      filled: true,
+                      fillColor: const Color(0xFFF8FAFC),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
                   Builder(
                     builder: (context) {
+                      final filteredVars = TemplateEngine.filterVariables(
+                        vars,
+                        varSearchQuery,
+                      );
+                      if (filteredVars.isEmpty) {
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Text(
+                            s.t('no_matching_variables'),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey.shade600,
+                              fontStyle: FontStyle.italic,
+                            ),
+                          ),
+                        );
+                      }
                       final rows = [<String>[], <String>[], <String>[]];
-                      for (int i = 0; i < vars.length; i++) {
-                        rows[i % 3].add(vars[i]);
+                      for (int i = 0; i < filteredVars.length; i++) {
+                        rows[i % 3].add(filteredVars[i]);
                       }
                       return SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
@@ -352,9 +438,36 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                                           padding:
                                               const EdgeInsets.only(right: 6),
                                           child: ActionChip(
+                                            avatar: v == '{{brand_logo}}'
+                                                ? const Icon(
+                                                    Icons.image_outlined,
+                                                    size: 14,
+                                                    color: Color(0xFF0F766E),
+                                                  )
+                                                : (v == '{{payment_qr}}'
+                                                    ? const Icon(
+                                                        Icons.qr_code_2_rounded,
+                                                        size: 14,
+                                                        color:
+                                                            Color(0xFF0F766E),
+                                                      )
+                                                    : null),
+                                            backgroundColor:
+                                                (v == '{{brand_logo}}' ||
+                                                        v == '{{payment_qr}}')
+                                                    ? const Color(0xFF0F766E)
+                                                        .withValues(alpha: 0.08)
+                                                    : null,
                                             label: Text(v,
-                                                style: const TextStyle(
-                                                    fontSize: 10)),
+                                                style: TextStyle(
+                                                  fontSize: 10.5,
+                                                  fontWeight:
+                                                      (v == '{{brand_logo}}' ||
+                                                              v ==
+                                                                  '{{payment_qr}}')
+                                                          ? FontWeight.w700
+                                                          : FontWeight.w500,
+                                                )),
                                             visualDensity:
                                                 VisualDensity.compact,
                                             onPressed: () {
@@ -467,6 +580,11 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
       ),
     );
     bodyFocus.dispose();
+    varSearchCtrl.dispose();
+    titleCtrl.dispose();
+    mlCtrl.dispose();
+    enCtrl.dispose();
+    manglishCtrl.dispose();
   }
 
   String _renderWithSample({
@@ -721,13 +839,42 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                             color: const Color(0xFFE7FFDB),
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          child: WhatsAppRichText(
-                            text: rendered,
-                            baseStyle: const TextStyle(
-                              fontSize: 12.5,
-                              height: 1.4,
-                              color: Color(0xFF111B21),
-                            ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (TemplateEngine.hasBrandLogoPlaceholder(
+                                      tpl.bodyForLang(lang)) ||
+                                  TemplateEngine.hasPaymentQrPlaceholder(
+                                      tpl.bodyForLang(lang))) ...[
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    if (TemplateEngine.hasBrandLogoPlaceholder(
+                                        tpl.bodyForLang(lang)))
+                                      _MediaAttachmentBadge(
+                                        icon: Icons.image_outlined,
+                                        label: s.t('attached_media_logo'),
+                                      ),
+                                    if (TemplateEngine.hasPaymentQrPlaceholder(
+                                        tpl.bodyForLang(lang)))
+                                      _MediaAttachmentBadge(
+                                        icon: Icons.qr_code_2_rounded,
+                                        label: s.t('attached_media_qr'),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                              ],
+                              WhatsAppRichText(
+                                text: rendered,
+                                baseStyle: const TextStyle(
+                                  fontSize: 12.5,
+                                  height: 1.4,
+                                  color: Color(0xFF111B21),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                         const SizedBox(height: 8),
@@ -742,20 +889,43 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                                   padding:
                                       const EdgeInsets.symmetric(vertical: 10),
                                 ),
-                                onPressed: () => WhatsAppService.openDirectChat(
-                                  phone: _phoneCtrl.text,
-                                  message: rendered,
-                                  logMeta: WhatsAppLogMeta(
-                                    templateId: tpl.id,
-                                    templateTitle: tpl.title,
-                                    stage: tpl.stage,
-                                    lang: lang,
-                                    mode: 'template',
-                                  ),
-                                ),
+                                onPressed: () {
+                                  final rawBody = tpl.bodyForLang(lang);
+                                  final wantsQr =
+                                      TemplateEngine.hasPaymentQrPlaceholder(
+                                              rawBody) &&
+                                          widget.profile.hasAnyPaymentQr;
+                                  final wantsLogo =
+                                      TemplateEngine.hasBrandLogoPlaceholder(
+                                              rawBody) &&
+                                          widget.profile.hasCustomLogo;
+                                  WhatsAppService.sendOrderMessage(
+                                    phone: _phoneCtrl.text,
+                                    message: rendered,
+                                    profile: widget.profile,
+                                    attachPaymentQr: wantsQr,
+                                    attachBrandLogo: wantsLogo,
+                                    qrNote: tpl.title,
+                                    qrTrRef: tpl.id,
+                                    logMeta: WhatsAppLogMeta(
+                                      templateId: tpl.id,
+                                      templateTitle: tpl.title,
+                                      stage: tpl.stage,
+                                      lang: lang,
+                                      mode: 'template',
+                                    ),
+                                  );
+                                },
                                 icon:
                                     const Icon(Icons.send_rounded, size: 15),
-                                label: Text(s.t('send_whatsapp'),
+                                label: Text(
+                                    TemplateEngine.hasPaymentQrPlaceholder(
+                                                tpl.bodyForLang(lang)) &&
+                                            widget.profile.hasAnyPaymentQr
+                                        ? s.t('send_whatsapp_with_qr')
+                                        : s.t('send_whatsapp'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(fontSize: 12)),
                               ),
                             ),
@@ -780,8 +950,30 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                             IconButton.outlined(
                               visualDensity: VisualDensity.compact,
                               tooltip: s.t('share'),
-                              onPressed: () =>
-                                  WhatsAppService.shareMessage(rendered),
+                              onPressed: () {
+                                final rawBody = tpl.bodyForLang(lang);
+                                final wantsQr =
+                                    TemplateEngine.hasPaymentQrPlaceholder(
+                                            rawBody) &&
+                                        widget.profile.hasAnyPaymentQr;
+                                final wantsLogo =
+                                    TemplateEngine.hasBrandLogoPlaceholder(
+                                            rawBody) &&
+                                        widget.profile.hasCustomLogo;
+                                if (wantsQr || wantsLogo) {
+                                  WhatsAppService.sendOrderMessage(
+                                    phone: '',
+                                    message: rendered,
+                                    profile: widget.profile,
+                                    attachPaymentQr: wantsQr,
+                                    attachBrandLogo: wantsLogo,
+                                    qrNote: tpl.title,
+                                    qrTrRef: tpl.id,
+                                  );
+                                } else {
+                                  WhatsAppService.shareMessage(rendered);
+                                }
+                              },
                               icon: const Icon(Icons.share_rounded, size: 16),
                             ),
                             IconButton(
@@ -805,6 +997,42 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
         onPressed: () => _openEditor(),
         tooltip: s.t('add_template'),
         child: const Icon(Icons.add),
+      ),
+    );
+  }
+}
+
+class _MediaAttachmentBadge extends StatelessWidget {
+  final IconData icon;
+  final String label;
+
+  const _MediaAttachmentBadge({required this.icon, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0F766E).withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: const Color(0xFF0F766E).withValues(alpha: 0.25),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12.5, color: const Color(0xFF0F766E)),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF0F766E),
+            ),
+          ),
+        ],
       ),
     );
   }

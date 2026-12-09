@@ -592,27 +592,45 @@ class _OrderReadyMessageBanner extends StatelessWidget {
               if (order.phone.trim().isNotEmpty)
                 FilledButton.icon(
                   style: compactFilledStyle,
-                  onPressed: () => WhatsAppService.openDirectChat(
-                    phone: order.phone,
-                    message: built.message,
-                    logMeta: WhatsAppLogMeta(
-                      recipientName: order.customerName,
-                      orderId: order.id,
-                      templateId: built.template?.id ??
-                          (built.stage == 'promotion'
-                              ? 'promo_confirm'
-                              : 'cod_confirm'),
-                      templateTitle: built.template?.title ??
-                          (built.stage == 'promotion'
-                              ? 'Promotion Dispatch'
-                              : 'COD Confirmation'),
-                      stage: built.stage,
-                      lang: profile.appLanguage,
-                      mode: 'order_stage',
-                    ),
-                  ),
+                  onPressed: () {
+                    final dueAmt = order.balanceDue > 0.01
+                        ? order.balanceDue
+                        : order.totalAmount;
+                    WhatsAppService.sendOrderMessage(
+                      phone: order.phone,
+                      message: built.message,
+                      profile: profile,
+                      attachPaymentQr: (built.includePaymentQr ||
+                              built.stage == 'payment') &&
+                          profile.hasAnyPaymentQr,
+                      attachBrandLogo:
+                          built.includeBrandLogo && profile.hasCustomLogo,
+                      qrAmount: dueAmt,
+                      qrNote: 'Invoice ${order.displayInvoiceNumber}',
+                      qrTrRef: order.displayInvoiceNumber,
+                      logMeta: WhatsAppLogMeta(
+                        recipientName: order.customerName,
+                        orderId: order.id,
+                        templateId: built.template?.id ??
+                            (built.stage == 'promotion'
+                                ? 'promo_confirm'
+                                : 'cod_confirm'),
+                        templateTitle: built.template?.title ??
+                            (built.stage == 'promotion'
+                                ? 'Promotion Dispatch'
+                                : 'COD Confirmation'),
+                        stage: built.stage,
+                        lang: profile.appLanguage,
+                        mode: 'order_stage',
+                      ),
+                    );
+                  },
                   icon: const Icon(Icons.send_rounded, size: 13),
-                  label: Text(s.t('send_whatsapp'),
+                  label: Text(
+                      (built.includePaymentQr || built.stage == 'payment') &&
+                              profile.hasAnyPaymentQr
+                          ? s.t('send_whatsapp_with_qr')
+                          : s.t('send_whatsapp'),
                       style: const TextStyle(fontSize: 11)),
                 ),
             ],

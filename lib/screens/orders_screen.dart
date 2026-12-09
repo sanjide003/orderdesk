@@ -1343,6 +1343,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
     OrderModel order,
     String stage, {
     String? trackingIdOverride,
+    bool forceTextOnly = false,
   }) async {
     final s = widget.s;
     if (order.phone.trim().isEmpty) {
@@ -1376,9 +1377,21 @@ class _OrdersScreenState extends State<OrdersScreen> {
       stageOverride: stage,
       isPromotional: order.isPromotional,
     );
-    await WhatsAppService.openDirectChat(
+    final dueAmt =
+        order.balanceDue > 0.01 ? order.balanceDue : order.totalAmount;
+    await WhatsAppService.sendOrderMessage(
       phone: order.phone,
       message: built.message,
+      profile: widget.profile,
+      attachPaymentQr: !forceTextOnly &&
+          (built.includePaymentQr || stage == 'payment') &&
+          widget.profile.hasAnyPaymentQr,
+      attachBrandLogo: !forceTextOnly &&
+          built.includeBrandLogo &&
+          widget.profile.hasCustomLogo,
+      qrAmount: dueAmt,
+      qrNote: 'Invoice ${order.displayInvoiceNumber}',
+      qrTrRef: order.displayInvoiceNumber,
       logMeta: WhatsAppLogMeta(
         recipientName: order.customerName,
         orderId: order.id,
@@ -1470,9 +1483,15 @@ class _OrdersScreenState extends State<OrdersScreen> {
               FilledButton.icon(
                 style:
                     CompactButtonStyles.filled(const Color(0xFF16A34A)),
-                onPressed: () => Navigator.pop(ctx, 'whatsapp'),
+                onPressed: () => Navigator.pop(ctx, 'whatsapp_qr'),
+                icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                label: Text(s.t('send_whatsapp_with_qr')),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.pop(ctx, 'whatsapp_text'),
                 icon: const Icon(Icons.chat_outlined, size: 18),
-                label: Text(s.t('send_whatsapp')),
+                label: Text(s.t('send_whatsapp_text_only')),
               ),
               const SizedBox(height: 8),
               OutlinedButton.icon(
@@ -1485,8 +1504,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
         ),
       ),
     );
-    if (choice == 'whatsapp') {
+    if (choice == 'whatsapp_qr') {
       await _openStageWhatsApp(order, 'payment');
+    } else if (choice == 'whatsapp_text') {
+      await _openStageWhatsApp(order, 'payment', forceTextOnly: true);
     } else if (choice == 'qr' && mounted) {
       await showDialog(
         context: context,
