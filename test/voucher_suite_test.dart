@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:orderdesk/models/accounting_models.dart';
 import 'package:orderdesk/models/business_profile.dart';
 import 'package:orderdesk/models/customer_model.dart';
+import 'package:orderdesk/models/enterprise_models.dart';
 import 'package:orderdesk/models/order_model.dart';
 import 'package:orderdesk/models/purchase_models.dart';
 import 'package:orderdesk/models/voucher_models.dart';
@@ -10,6 +11,8 @@ import 'package:orderdesk/services/accounting_service.dart';
 import 'package:orderdesk/services/excel_export_service.dart';
 import 'package:orderdesk/services/pdf_document_service.dart';
 import 'package:orderdesk/services/sidebar_search_service.dart';
+import 'package:orderdesk/services/template_engine.dart';
+import 'package:orderdesk/widgets/brand_media_widgets.dart';
 import 'package:orderdesk/widgets/compact_ui.dart';
 
 void main() {
@@ -812,6 +815,269 @@ void main() {
           label: 'Supplier Ledger',
         ),
         true,
+      );
+    });
+  });
+
+  group('Business Logo, Hybrid Payment QR & Staff RBAC', () {
+    test('BusinessProfile serializes Logo + QR fields and builds UPI URIs', () {
+      final qrPng = BrandMediaHelper.generateQrPngBytes(
+        'upi://pay?pa=malabar@okaxis&pn=Malabar',
+        sizePx: 120,
+      );
+      final resized = BrandMediaHelper.encodeAndResizeImage(
+        qrPng,
+        maxDimension: 96,
+        preferPng: true,
+      );
+      expect(resized, isNotNull);
+      expect(resized!.isNotEmpty, true);
+      final b64 = BrandMediaHelper.encodeBase64(resized);
+
+      final autoProfile = testProfile.copyWith(
+        brandLogoBase64: b64,
+        upiId: 'malabar@okaxis',
+        upiPayeeName: 'Malabar Spices',
+        paymentQrMode: 'auto_upi',
+        showPaymentQrOnBills: true,
+      );
+      final roundTrip = BusinessProfile.fromMap(autoProfile.toMap());
+      expect(roundTrip.hasCustomLogo, true);
+      expect(roundTrip.hasValidUpiId, true);
+      expect(roundTrip.upiId, 'malabar@okaxis');
+      expect(roundTrip.paymentQrMode, 'auto_upi');
+
+      final uri = roundTrip.buildUpiUri(
+        amount: 450.5,
+        note: 'Invoice INV-001',
+        trRef: 'INV001',
+      );
+      expect(uri.startsWith('upi://pay?'), true);
+      expect(uri.contains('pa=malabar%40okaxis'), true);
+      expect(uri.contains('am=450.50'), true);
+      expect(uri.contains('cu=INR'), true);
+
+      final resolvedAuto = roundTrip.resolvePaymentQr(
+        amount: 450.5,
+        note: 'Invoice INV-001',
+        trRef: 'INV001',
+      );
+      expect(resolvedAuto.isCustomImage, false);
+      expect(resolvedAuto.upiUri, uri);
+
+      final customProfile = roundTrip.copyWith(
+        paymentQrBase64: b64,
+        paymentQrMode: 'custom_image',
+      );
+      final resolvedCustom = customProfile.resolvePaymentQr(amount: 450.5);
+      expect(resolvedCustom.isCustomImage, true);
+      expect(resolvedCustom.customImageBytes, isNotNull);
+    });
+
+    test('PDF generators embed Logo + Auto/Custom Payment QR cleanly', () async {
+      final png = BrandMediaHelper.generateQrPngBytes('LOGO_TEST', sizePx: 100);
+      final b64 = BrandMediaHelper.encodeBase64(png);
+      final logoAndUpiProfile = testProfile.copyWith(
+        brandLogoBase64: b64,
+        upiId: 'malabar@okaxis',
+        upiPayeeName: 'Malabar Spices',
+        paymentQrMode: 'auto_upi',
+        showPaymentQrOnBills: true,
+      );
+      final customQrProfile = logoAndUpiProfile.copyWith(
+        paymentQrBase64: b64,
+        paymentQrMode: 'custom_image',
+      );
+
+      final order = OrderModel(
+        id: 'o_qr1',
+        invoiceNumber: 'INV-261209-0001',
+        customerName: 'Amina Foods',
+        phone: '9876543210',
+        address: 'Calicut, Kerala',
+        items: const [
+          OrderItem(
+            productId: 'p1',
+            productName: 'Cardamom',
+            packLabel: '250g',
+            unitPrice: 400,
+            packDeliveryCharge: 0,
+            quantity: 2,
+          ),
+        ],
+        subtotal: 800,
+        taxableSubtotal: 761.90,
+        totalTax: 38.10,
+        deliveryCharge: 0,
+        totalAmount: 800,
+        status: 'Confirmed',
+        paymentStatus: 'Pending',
+        paidAmount: 0,
+        createdAt: DateTime(2026, 12, 9),
+      );
+
+      final proforma = SaleDocumentModel(
+        id: 'pi_qr1',
+        docNumber: 'PI-261209-0001',
+        docType: SaleDocumentModel.typeProforma,
+        customerName: 'Amina Foods',
+        totalAmount: 800,
+        docDate: DateTime(2026, 12, 9),
+        dueDate: DateTime(2026, 12, 16),
+        createdAt: DateTime(2026, 12, 9),
+      );
+
+      final voucherIn = PaymentVoucherModel(
+        id: 'pv_qr1',
+        voucherNumber: 'PAYIN-261209-0001',
+        voucherType: PaymentVoucherModel.typeIn,
+        date: DateTime(2026, 12, 9),
+        partyName: 'Amina Foods',
+        paymentMode: 'UPI',
+        totalAmount: 800,
+        createdAt: DateTime(2026, 12, 9),
+      );
+
+      for (final prof in [logoAndUpiProfile, customQrProfile]) {
+        final pdfs = await Future.wait([
+          PdfDocumentService.buildGstTaxInvoicesPdf(
+            orders: [order],
+            profile: prof,
+            products: const [],
+          ),
+          PdfDocumentService.buildSaleDocumentPdf(
+            doc: proforma,
+            profile: prof,
+          ),
+          PdfDocumentService.buildPaymentVoucherPdf(
+            voucher: voucherIn,
+            profile: prof,
+          ),
+          PdfDocumentService.buildThermalPosReceiptPdf(
+            order: order.copyWith(isPosOrder: true),
+            profile: prof,
+            paperWidthMm: 80,
+          ),
+          PdfDocumentService.buildThermalPaymentVoucherPdf(
+            voucher: voucherIn,
+            profile: prof,
+            paperWidthMm: 58,
+          ),
+        ]);
+        for (final bytes in pdfs) {
+          expect(bytes.length, greaterThan(500));
+          expect(utf8.decode(bytes.sublist(0, 4)), '%PDF');
+        }
+      }
+    });
+
+    test('TemplateEngine populates UPI ID & dynamic UPI Pay Link on payment stage', () {
+      final profileWithUpi = testProfile.copyWith(
+        upiId: 'malabar@okaxis',
+        upiPayeeName: 'Malabar Spices',
+      );
+      const items = [
+        OrderItem(
+          productId: 'p1',
+          productName: 'Pepper',
+          packLabel: '1kg',
+          unitPrice: 600,
+          packDeliveryCharge: 0,
+          quantity: 1,
+        ),
+      ];
+      final res = TemplateEngine.buildOrderStatusMessage(
+        profile: profileWithUpi,
+        products: const [],
+        templates: const [],
+        lang: 'en',
+        orderStatus: 'Pending',
+        paymentStatus: 'Pending',
+        paymentMode: 'UPI',
+        orderItems: items,
+        subtotal: 600,
+        deliveryCharge: 0,
+        totalAmount: 600,
+        paidAmount: 0,
+        balanceDue: 600,
+        customerName: 'Hana',
+        customerPhone: '9876543210',
+        customerAddress: 'Kochi',
+        invoiceNumber: 'INV-007',
+        packSummary: 'Pepper (1kg)',
+        stageOverride: 'payment',
+      );
+      expect(res.message.contains('malabar@okaxis'), true);
+      expect(res.message.contains('upi://pay?'), true);
+      expect(res.message.contains('am=600.00'), true);
+    });
+
+    test('RolePermissionMatrix resolves owner, sales, disabled, and unassigned cleanly', () {
+      final team = [
+        StaffRoleAccess(
+          id: 'owner@shop.com',
+          email: 'owner@shop.com',
+          name: 'Owner',
+          role: 'owner',
+          active: true,
+          updatedAt: DateTime(2026, 12, 9),
+        ),
+        StaffRoleAccess(
+          id: 'sales@shop.com',
+          email: 'sales@shop.com',
+          name: 'Cashier',
+          role: 'sales',
+          active: true,
+          updatedAt: DateTime(2026, 12, 9),
+        ),
+        StaffRoleAccess(
+          id: 'old@shop.com',
+          email: 'old@shop.com',
+          name: 'Former Staff',
+          role: 'sales',
+          active: false,
+          updatedAt: DateTime(2026, 12, 9),
+        ),
+      ];
+
+      expect(
+        RolePermissionMatrix.resolveUserRole(
+          userEmail: 'owner@shop.com',
+          roleAssignments: team,
+        ),
+        'owner',
+      );
+      expect(
+        RolePermissionMatrix.resolveUserRole(
+          userEmail: 'SALES@shop.com',
+          roleAssignments: team,
+        ),
+        'sales',
+      );
+      expect(
+        RolePermissionMatrix.resolveUserRole(
+          userEmail: 'old@shop.com',
+          roleAssignments: team,
+        ),
+        'disabled',
+      );
+      expect(
+        RolePermissionMatrix.resolveUserRole(
+          userEmail: 'stranger@shop.com',
+          roleAssignments: team,
+        ),
+        'unassigned',
+      );
+      expect(RolePermissionMatrix.canAccessTab('disabled', 'home'), false);
+      expect(RolePermissionMatrix.canAccessTab('unassigned', 'orders'), false);
+      expect(RolePermissionMatrix.canAccessTab('sales', 'payment_in'), true);
+      expect(RolePermissionMatrix.canAccessTab('sales', 'governance'), false);
+      expect(
+        RolePermissionMatrix.resolveUserRole(
+          userEmail: 'first@shop.com',
+          roleAssignments: const [],
+        ),
+        'owner',
       );
     });
   });

@@ -9,6 +9,7 @@ import '../services/app_version_service.dart';
 import '../services/firestore_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
+import '../widgets/brand_media_widgets.dart';
 import '../widgets/update_dialog.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -170,14 +171,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           child: Row(
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Image.asset(
-                  'assets/images/app_logo.png',
-                  width: isWide ? 52 : 44,
-                  height: isWide ? 52 : 44,
-                  fit: BoxFit.cover,
-                ),
+              BusinessLogoAvatar(
+                profile: widget.profile,
+                size: isWide ? 54 : 46,
+                radius: 12,
+                backgroundColor: Colors.white,
+                padding: const EdgeInsets.all(4),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -1035,14 +1034,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
               children: [
                 Row(
                   children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: Image.asset(
-                        'assets/images/app_logo.png',
-                        width: 30,
-                        height: 30,
-                        fit: BoxFit.cover,
-                      ),
+                    BusinessLogoAvatar(
+                      profile: widget.profile,
+                      size: 32,
+                      radius: 8,
+                      backgroundColor: Colors.grey.shade50,
+                      padding: const EdgeInsets.all(2),
                     ),
                     const SizedBox(width: 10),
                     Expanded(

@@ -21,14 +21,25 @@ service cloud.firestore {
       return get(roleDocPath()).data;
     }
 
-    // Bootstrap safety: before staff_roles doc is created for a signed-in admin,
-    // treat caller as 'owner'; once assigned, enforce active == true and exact role.
+    function isRbacEnforced() {
+      return exists(/databases/$(database)/documents/settings/rbac_config) &&
+        get(/databases/$(database)/documents/settings/rbac_config).data.enforced == true;
+    }
+
+    // Bootstrap safety: before RBAC is enforced (no rbac_config.enforced == true),
+    // treat unlisted caller as 'owner'; once enforced, require active staff_roles doc.
     function isActiveUser() {
-      return isSignedIn() && (!hasRoleDoc() || roleData().active == true);
+      return isSignedIn() && (
+        isRbacEnforced()
+          ? (hasRoleDoc() && roleData().active == true)
+          : (!hasRoleDoc() || roleData().active == true)
+      );
     }
 
     function userRole() {
-      return hasRoleDoc() ? roleData().role : 'owner';
+      return hasRoleDoc()
+        ? (roleData().active == true ? roleData().role : 'disabled')
+        : (isRbacEnforced() ? 'unassigned' : 'owner');
     }
 
     function isOwner() {
@@ -41,7 +52,9 @@ service cloud.firestore {
 
     // Team RBAC & Business Settings
     match /staff_roles/{roleId} {
-      allow read: if isActiveUser();
+      allow get: if isActiveUser() ||
+        (hasEmail() && roleId == request.auth.token.email.lower());
+      allow list: if isActiveUser();
       allow write: if isOwner();
     }
 
@@ -51,7 +64,7 @@ service cloud.firestore {
       allow update: if isOwner() || (
         isActiveUser() &&
         docId == 'business_profile' &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['appLanguage', 'pinnedTabs'])
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['appLanguage', 'pinnedTabs', 'documentSeries'])
       );
     }
 
@@ -151,17 +164,20 @@ service cloud.firestore {
 
     // Suppliers, Purchases, Cash & Bank, Vouchers & Recurring Expenses
     match /suppliers/{supplierId} {
-      allow read, create, update: if hasAnyRole(['owner', 'accountant']);
+      allow read: if isActiveUser();
+      allow create, update: if hasAnyRole(['owner', 'accountant']);
       allow delete: if isOwner();
     }
 
     match /purchases/{purchaseId} {
-      allow read, create, update: if hasAnyRole(['owner', 'accountant']);
+      allow read: if isActiveUser();
+      allow create, update: if hasAnyRole(['owner', 'accountant']);
       allow delete: if isOwner();
     }
 
     match /cash_accounts/{accountId} {
-      allow read, create, update: if hasAnyRole(['owner', 'accountant']);
+      allow read: if isActiveUser();
+      allow create, update: if hasAnyRole(['owner', 'accountant']);
       allow delete: if isOwner();
     }
 
@@ -171,7 +187,8 @@ service cloud.firestore {
     }
 
     match /recurring_expenses/{expenseId} {
-      allow read, create, update: if hasAnyRole(['owner', 'accountant']);
+      allow read: if isActiveUser();
+      allow create, update: if hasAnyRole(['owner', 'accountant']);
       allow delete: if isOwner();
     }
 

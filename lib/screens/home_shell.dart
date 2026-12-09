@@ -16,6 +16,7 @@ import '../services/firestore_service.dart';
 import '../services/lakfa_seed_data.dart';
 import '../services/sidebar_search_service.dart';
 import '../services/ui_helpers.dart';
+import '../widgets/brand_media_widgets.dart';
 import '../widgets/compact_ui.dart';
 import '../widgets/update_dialog.dart';
 import 'analytics_backup_screen.dart';
@@ -226,17 +227,189 @@ class _HomeShellState extends State<HomeShell> {
                                 stream: _service.watchOrders(),
                                 builder: (context, ordSnap) {
                                   final orders = ordSnap.data ?? [];
-                                  return StreamBuilder<List<StaffRoleAccess>>(
-                                    stream: _service.watchStaffRoles(),
-                                    builder: (context, roleSnap) {
-                                      final roleAssignments = roleSnap.data ??
-                                          const <StaffRoleAccess>[];
-                                      final currentRole =
-                                          RolePermissionMatrix.resolveUserRole(
-                                        userEmail: FirebaseAuth
-                                            .instance.currentUser?.email,
-                                        roleAssignments: roleAssignments,
-                                      );
+                                  return StreamBuilder<StaffRoleAccess?>(
+                                    stream: _service.watchMyStaffRole(
+                                        FirebaseAuth.instance.currentUser?.email),
+                                    builder: (context, myRoleSnap) {
+                                      return StreamBuilder<List<StaffRoleAccess>>(
+                                        stream: _service.watchStaffRoles(),
+                                        builder: (context, roleSnap) {
+                                          final currentEmail = FirebaseAuth
+                                              .instance.currentUser?.email;
+                                          final myRoleDoc = myRoleSnap.data;
+                                          final roleAssignments = roleSnap.data ??
+                                              const <StaffRoleAccess>[];
+
+                                          late final String currentRole;
+                                          if (myRoleDoc != null) {
+                                            currentRole = myRoleDoc.active
+                                                ? myRoleDoc.role
+                                                : 'disabled';
+                                          } else if (roleSnap.hasError) {
+                                            currentRole = 'unassigned';
+                                          } else {
+                                            currentRole =
+                                                RolePermissionMatrix.resolveUserRole(
+                                              userEmail: currentEmail,
+                                              roleAssignments: roleAssignments,
+                                            );
+                                          }
+
+                                          if (RolePermissionMatrix
+                                              .isDisabledOrUnassigned(
+                                                  currentRole)) {
+                                            return Scaffold(
+                                              backgroundColor:
+                                                  const Color(0xFFF4F7F6),
+                                              body: SafeArea(
+                                                child: Center(
+                                                  child: ConstrainedBox(
+                                                    constraints:
+                                                        const BoxConstraints(
+                                                            maxWidth: 420),
+                                                    child: Container(
+                                                      margin:
+                                                          const EdgeInsets.all(
+                                                              20),
+                                                      padding:
+                                                          const EdgeInsets.all(
+                                                              24),
+                                                      decoration: BoxDecoration(
+                                                        color: Colors.white,
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(18),
+                                                        border: Border.all(
+                                                            color:
+                                                                Colors.black12),
+                                                      ),
+                                                      child: Column(
+                                                        mainAxisSize:
+                                                            MainAxisSize.min,
+                                                        children: [
+                                                          BusinessLogoAvatar(
+                                                            profile: profile,
+                                                            size: 68,
+                                                            radius: 16,
+                                                            backgroundColor:
+                                                                primary
+                                                                    .withValues(
+                                                                        alpha:
+                                                                            0.08),
+                                                            padding:
+                                                                const EdgeInsets
+                                                                    .all(4),
+                                                          ),
+                                                          const SizedBox(
+                                                              height: 14),
+                                                          Container(
+                                                            padding:
+                                                                const EdgeInsets
+                                                                    .all(10),
+                                                            decoration:
+                                                                BoxDecoration(
+                                                              color: Colors.red
+                                                                  .withValues(
+                                                                      alpha:
+                                                                          0.1),
+                                                              shape: BoxShape
+                                                                  .circle,
+                                                            ),
+                                                            child: const Icon(
+                                                              Icons
+                                                                  .lock_person_outlined,
+                                                              color: Colors.red,
+                                                              size: 28,
+                                                            ),
+                                                          ),
+                                                          const SizedBox(
+                                                              height: 12),
+                                                          Text(
+                                                            s.t('access_disabled_title'),
+                                                            textAlign: TextAlign
+                                                                .center,
+                                                            style:
+                                                                const TextStyle(
+                                                              fontSize: 17,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w800,
+                                                            ),
+                                                          ),
+                                                          const SizedBox(
+                                                              height: 8),
+                                                          Text(
+                                                            s.t('access_disabled_body'),
+                                                            textAlign: TextAlign
+                                                                .center,
+                                                            style: TextStyle(
+                                                              fontSize: 13,
+                                                              height: 1.45,
+                                                              color: Colors.grey
+                                                                  .shade700,
+                                                            ),
+                                                          ),
+                                                          if ((currentEmail ??
+                                                                  '')
+                                                              .isNotEmpty) ...[
+                                                            const SizedBox(
+                                                                height: 12),
+                                                            Container(
+                                                              padding:
+                                                                  const EdgeInsets
+                                                                      .symmetric(
+                                                                horizontal: 10,
+                                                                vertical: 6,
+                                                              ),
+                                                              decoration:
+                                                                  BoxDecoration(
+                                                                color: const Color(
+                                                                    0xFFF1F5F9),
+                                                                borderRadius:
+                                                                    BorderRadius
+                                                                        .circular(
+                                                                            8),
+                                                              ),
+                                                              child: Text(
+                                                                currentEmail!,
+                                                                style:
+                                                                    const TextStyle(
+                                                                  fontSize: 12,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w600,
+                                                                ),
+                                                              ),
+                                                            ),
+                                                          ],
+                                                          const SizedBox(
+                                                              height: 18),
+                                                          SizedBox(
+                                                            width:
+                                                                double.infinity,
+                                                            child: FilledButton
+                                                                .icon(
+                                                              onPressed: () =>
+                                                                  FirebaseAuth
+                                                                      .instance
+                                                                      .signOut(),
+                                                              icon: const Icon(
+                                                                Icons
+                                                                    .logout_rounded,
+                                                                size: 18,
+                                                              ),
+                                                              label: Text(
+                                                                  s.t('sign_out')),
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            );
+                                          }
 
                                   final rawSidebarCategories = [
                                     _SidebarCategory(
@@ -1573,16 +1746,15 @@ class _HomeShellState extends State<HomeShell> {
                                                       horizontal: 12),
                                                   child: Row(
                                                     children: [
-                                                      ClipRRect(
-                                                        borderRadius:
-                                                            BorderRadius
-                                                                .circular(9),
-                                                        child: Image.asset(
-                                                          'assets/images/app_logo.png',
-                                                          width: 32,
-                                                          height: 32,
-                                                          fit: BoxFit.cover,
-                                                        ),
+                                                      BusinessLogoAvatar(
+                                                        profile: profile,
+                                                        size: 34,
+                                                        radius: 9,
+                                                        backgroundColor:
+                                                            Colors.grey.shade50,
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .all(2),
                                                       ),
                                                         if (_sidebarExpanded) ...[
                                                           const SizedBox(
@@ -2308,15 +2480,12 @@ class _HomeShellState extends State<HomeShell> {
                                     appBar: AppBar(
                                       title: Row(
                                         children: [
-                                          ClipRRect(
-                                            borderRadius:
-                                                BorderRadius.circular(8),
-                                            child: Image.asset(
-                                              'assets/images/app_logo.png',
-                                              width: 26,
-                                              height: 26,
-                                              fit: BoxFit.cover,
-                                            ),
+                                          BusinessLogoAvatar(
+                                            profile: profile,
+                                            size: 28,
+                                            radius: 8,
+                                            backgroundColor: Colors.white,
+                                            padding: const EdgeInsets.all(2),
                                           ),
                                           const SizedBox(width: 8),
                                           Expanded(
@@ -2355,13 +2524,15 @@ class _HomeShellState extends State<HomeShell> {
                                                 size: 19),
                                             onPressed: () => selectTab(23),
                                           ),
-                                        IconButton(
-                                          tooltip: s.t('tile_customers'),
-                                          icon: const Icon(
-                                              Icons.people_alt_outlined,
-                                              size: 19),
-                                          onPressed: openCustomers,
-                                        ),
+                                        if (RolePermissionMatrix.canAccessTab(
+                                            currentRole, 'customers'))
+                                          IconButton(
+                                            tooltip: s.t('tile_customers'),
+                                            icon: const Icon(
+                                                Icons.people_alt_outlined,
+                                                size: 19),
+                                            onPressed: openCustomers,
+                                          ),
                                         IconButton(
                                           tooltip: s.t('app_language'),
                                           icon: Text(
@@ -2374,13 +2545,15 @@ class _HomeShellState extends State<HomeShell> {
                                           onPressed: () => _toggleLanguage(
                                               context, activeLang, s),
                                         ),
-                                        IconButton(
-                                          tooltip: s.t('tile_business_app'),
-                                          icon: const Icon(
-                                              Icons.settings_outlined,
-                                              size: 19),
-                                          onPressed: openSettings,
-                                        ),
+                                        if (RolePermissionMatrix.canAccessTab(
+                                            currentRole, 'settings'))
+                                          IconButton(
+                                            tooltip: s.t('tile_business_app'),
+                                            icon: const Icon(
+                                                Icons.settings_outlined,
+                                                size: 19),
+                                            onPressed: openSettings,
+                                          ),
                                         const SizedBox(width: 4),
                                       ],
                                     ),
@@ -2403,16 +2576,14 @@ class _HomeShellState extends State<HomeShell> {
                                               ),
                                               child: Row(
                                                 children: [
-                                                  ClipRRect(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            9),
-                                                    child: Image.asset(
-                                                      'assets/images/app_logo.png',
-                                                      width: 34,
-                                                      height: 34,
-                                                      fit: BoxFit.cover,
-                                                    ),
+                                                  BusinessLogoAvatar(
+                                                    profile: profile,
+                                                    size: 36,
+                                                    radius: 9,
+                                                    backgroundColor:
+                                                        Colors.grey.shade50,
+                                                    padding:
+                                                        const EdgeInsets.all(2),
                                                   ),
                                                   const SizedBox(width: 10),
                                                   Expanded(
@@ -2850,6 +3021,8 @@ class _HomeShellState extends State<HomeShell> {
                                     ),
                                   ),
                                   );
+                                },
+                              );
                                 },
                               );
                             },

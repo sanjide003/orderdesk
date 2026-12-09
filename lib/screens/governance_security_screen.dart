@@ -161,8 +161,11 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
     final s = widget.s;
     final emailCtrl = TextEditingController(text: existing?.email ?? '');
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final passCtrl = TextEditingController();
     String role = existing?.role ?? 'sales';
     bool active = existing?.active ?? true;
+    bool createLogin = false;
+    bool obscurePass = true;
     bool saving = false;
 
     await showDialog(
@@ -170,81 +173,166 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
       builder: (dCtx) => StatefulBuilder(
         builder: (dCtx, setDlg) => AlertDialog(
           title: Text(s.t('add_staff_role')),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: emailCtrl,
-                enabled: existing == null,
-                keyboardType: TextInputType.emailAddress,
-                decoration: InputDecoration(
-                  labelText: s.t('staff_email'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: emailCtrl,
+                  enabled: existing == null,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: InputDecoration(
+                    labelText: s.t('staff_email'),
+                    isDense: true,
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: nameCtrl,
+                  decoration: InputDecoration(
+                    labelText: s.t('staff_name'),
+                    isDense: true,
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: role,
                   isDense: true,
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  decoration: InputDecoration(
+                    labelText: s.t('current_role_label'),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                  items: StaffRoleAccess.roles
+                      .map((r) =>
+                          DropdownMenuItem(value: r, child: Text(_roleLabel(r))))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setDlg(() => role = v);
+                  },
                 ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: nameCtrl,
-                decoration: InputDecoration(
-                  labelText: s.t('staff_name'),
-                  isDense: true,
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                SwitchListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(s.t('active_staff')),
+                  value: active,
+                  onChanged: (v) => setDlg(() => active = v),
                 ),
-              ),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                initialValue: role,
-                isDense: true,
-                decoration: InputDecoration(
-                  labelText: s.t('current_role_label'),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-                items: StaffRoleAccess.roles
-                    .map((r) => DropdownMenuItem(value: r, child: Text(_roleLabel(r))))
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) setDlg(() => role = v);
-                },
-              ),
-              SwitchListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                title: Text(s.t('active_staff')),
-                value: active,
-                onChanged: (v) => setDlg(() => active = v),
-              ),
-            ],
+                if (existing == null) ...[
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      s.t('create_staff_login_toggle'),
+                      style: const TextStyle(fontSize: 12.5),
+                    ),
+                    value: createLogin,
+                    onChanged: (v) => setDlg(() => createLogin = v),
+                  ),
+                  if (createLogin) ...[
+                    const SizedBox(height: 4),
+                    TextField(
+                      controller: passCtrl,
+                      obscureText: obscurePass,
+                      decoration: InputDecoration(
+                        labelText: '${s.t('password')} (min 6 chars)',
+                        isDense: true,
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            obscurePass
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                            size: 18,
+                          ),
+                          onPressed: () =>
+                              setDlg(() => obscurePass = !obscurePass),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ],
+            ),
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(dCtx),
+              onPressed: saving ? null : () => Navigator.pop(dCtx),
               child: Text(s.t('cancel')),
             ),
             FilledButton(
               onPressed: saving
                   ? null
                   : () async {
-                      if (!emailCtrl.text.contains('@')) {
+                      final cleanEmail = emailCtrl.text.trim().toLowerCase();
+                      if (!cleanEmail.contains('@')) {
                         UiHelpers.showFeedback(dCtx, s.t('fill_required_fields'),
                             isError: true);
+                        return;
+                      }
+                      if (existing == null &&
+                          createLogin &&
+                          passCtrl.text.trim().length < 6) {
+                        UiHelpers.showFeedback(
+                          dCtx,
+                          '${s.t('password')}: min 6 chars',
+                          isError: true,
+                        );
                         return;
                       }
                       setDlg(() => saving = true);
                       try {
                         await widget.service.saveStaffRole(StaffRoleAccess(
-                          id: StaffRoleAccess.normalizeEmailId(emailCtrl.text),
-                          email: emailCtrl.text.trim().toLowerCase(),
+                          id: StaffRoleAccess.normalizeEmailId(cleanEmail),
+                          email: cleanEmail,
                           name: nameCtrl.text.trim(),
                           role: role,
                           active: active,
                           updatedAt: DateTime.now(),
                         ));
+
+                        String feedbackMsg = s.t('saved');
+                        bool isErrFeedback = false;
+
+                        if (existing == null && createLogin) {
+                          final authStatus =
+                              await widget.service.createStaffAuthLogin(
+                            email: cleanEmail,
+                            password: passCtrl.text.trim(),
+                          );
+                          if (authStatus == 'created') {
+                            feedbackMsg = s.t('staff_login_created');
+                          } else if (authStatus == 'already_exists') {
+                            feedbackMsg = s.t('staff_login_exists');
+                          } else if (authStatus == 'email_auth_disabled') {
+                            feedbackMsg = s.t('staff_login_auth_disabled');
+                            isErrFeedback = true;
+                          } else {
+                            feedbackMsg = authStatus.replaceFirst('error:', '');
+                            isErrFeedback = true;
+                          }
+                        }
+
                         if (dCtx.mounted) Navigator.pop(dCtx);
-                      } catch (_) {
                         if (mounted) {
-                          UiHelpers.showFeedback(context, s.t('action_failed'),
-                              isError: true);
+                          UiHelpers.showFeedback(
+                            context,
+                            feedbackMsg,
+                            isError: isErrFeedback,
+                          );
+                        }
+                      } catch (e) {
+                        setDlg(() => saving = false);
+                        if (mounted) {
+                          final msg = e.toString().contains('cannot_remove_last_owner')
+                              ? s.t('cannot_remove_last_owner')
+                              : s.t('action_failed');
+                          UiHelpers.showFeedback(context, msg, isError: true);
                         }
                       }
                     },
@@ -254,6 +342,9 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
         ),
       ),
     );
+    emailCtrl.dispose();
+    nameCtrl.dispose();
+    passCtrl.dispose();
   }
 
   @override
@@ -424,8 +515,25 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                                                 Icons.delete_outline,
                                                 color: Colors.red,
                                                 size: 19),
-                                            onPressed: () => widget.service
-                                                .deleteStaffRole(r.id),
+                                            onPressed: () async {
+                                              try {
+                                                await widget.service
+                                                    .deleteStaffRole(r.id);
+                                              } catch (e) {
+                                                if (mounted) {
+                                                  final msg = e
+                                                          .toString()
+                                                          .contains(
+                                                              'cannot_remove_last_owner')
+                                                      ? s.t(
+                                                          'cannot_remove_last_owner')
+                                                      : s.t('action_failed');
+                                                  UiHelpers.showFeedback(
+                                                      context, msg,
+                                                      isError: true);
+                                                }
+                                              }
+                                            },
                                           ),
                                         ],
                                       )

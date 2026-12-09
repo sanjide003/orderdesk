@@ -623,8 +623,14 @@ class RolePermissionMatrix {
     },
   };
 
+  static bool isDisabledOrUnassigned(String role) {
+    final normalized = role.trim().toLowerCase();
+    return normalized == 'disabled' || normalized == 'unassigned';
+  }
+
   static bool canAccessTab(String role, String keyId) {
     final normalized = role.trim().toLowerCase();
+    if (isDisabledOrUnassigned(normalized)) return false;
     final set = _allowedTabsByRole[normalized] ?? _allowedTabsByRole['owner']!;
     return set.contains(keyId);
   }
@@ -643,13 +649,13 @@ class RolePermissionMatrix {
     final normalized = (userEmail ?? '').trim().toLowerCase();
     if (normalized.isEmpty) return 'owner';
     for (final r in roleAssignments) {
-      if (r.active && r.email.trim().toLowerCase() == normalized) {
-        return r.role;
+      if (r.email.trim().toLowerCase() == normalized) {
+        return r.active ? r.role : 'disabled';
       }
     }
-    // Safety: if no owner record exists yet or email not explicitly restricted, allow owner
-    final hasActiveOwner = roleAssignments.any((r) => r.active && r.role == 'owner');
-    return hasActiveOwner ? 'sales' : 'owner';
+    final hasActiveOwner =
+        roleAssignments.any((r) => r.active && r.role == 'owner');
+    return hasActiveOwner ? 'unassigned' : 'owner';
   }
 }
 

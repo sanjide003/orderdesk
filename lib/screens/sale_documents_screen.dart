@@ -16,6 +16,7 @@ import '../services/pdf_document_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
 import '../services/whatsapp_service.dart';
+import '../widgets/brand_media_widgets.dart';
 import '../widgets/compact_ui.dart';
 
 class SaleDocumentsScreen extends StatefulWidget {
@@ -1106,13 +1107,26 @@ class _SaleDocumentsScreenState extends State<SaleDocumentsScreen> {
                                                       fg: const Color(
                                                           0xFF15803D)),
                                               onPressed: () {
+                                                final upiUri = d.isProforma
+                                                    ? widget.profile.buildUpiUri(
+                                                        amount: d.totalAmount,
+                                                        note:
+                                                            'Proforma ${d.displayDocNumber}',
+                                                        trRef:
+                                                            d.displayDocNumber,
+                                                      )
+                                                    : '';
+                                                final upiBlock = upiUri
+                                                        .isNotEmpty
+                                                    ? '\n\n*UPI ID:* ${widget.profile.upiId.trim()}\n*Pay via UPI:* $upiUri'
+                                                    : '';
                                                 final msg =
                                                     '*${_titleLabel(s)} (${d.displayDocNumber})*\n'
                                                     'Party: ${d.customerName}\n'
                                                     'Date: ${df.format(d.docDate)}\n'
                                                     'Items: ${d.itemsSummary}\n'
                                                     '*Total: ${TemplateEngine.formatMoney(d.totalAmount)}*\n'
-                                                    '— ${widget.profile.brandName}';
+                                                    '— ${widget.profile.brandName}$upiBlock';
                                                 WhatsAppService.openDirectChat(
                                                   phone: d.phone,
                                                   message: msg,
@@ -1125,6 +1139,54 @@ class _SaleDocumentsScreenState extends State<SaleDocumentsScreen> {
                                                   .singleLineLabel(
                                                       s.t('send_whatsapp')),
                                             ),
+                                            if (d.isProforma &&
+                                                widget.profile.hasAnyPaymentQr)
+                                              OutlinedButton.icon(
+                                                style: CompactButtonStyles
+                                                    .outlined(
+                                                        fg: const Color(
+                                                            0xFF0F766E)),
+                                                onPressed: () {
+                                                  showDialog(
+                                                    context: context,
+                                                    builder: (qCtx) =>
+                                                        AlertDialog(
+                                                      title: Text(
+                                                          '${_titleLabel(s)} · ${d.displayDocNumber}',
+                                                          style:
+                                                              const TextStyle(
+                                                            fontSize: 15,
+                                                            fontWeight:
+                                                                FontWeight.w800,
+                                                          )),
+                                                      content: PaymentQrCard(
+                                                        profile:
+                                                            widget.profile,
+                                                        s: s,
+                                                        amount: d.totalAmount,
+                                                        note:
+                                                            'Proforma ${d.displayDocNumber}',
+                                                        trRef:
+                                                            d.displayDocNumber,
+                                                      ),
+                                                      actions: [
+                                                        TextButton(
+                                                          onPressed: () =>
+                                                              Navigator.pop(
+                                                                  qCtx),
+                                                          child: Text(
+                                                              s.t('close')),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  );
+                                                },
+                                                icon: const Icon(
+                                                    Icons.qr_code_2_rounded,
+                                                    size: 15),
+                                                label: CompactButtonStyles
+                                                    .singleLineLabel('QR'),
+                                              ),
                                             if (!converted) ...[
                                               OutlinedButton.icon(
                                                 style: CompactButtonStyles

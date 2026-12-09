@@ -359,6 +359,105 @@ class PdfDocumentService {
     return '$sym${amount.toStringAsFixed(2)}';
   }
 
+  static pw.Widget? _pdfLogoBox(BusinessProfile profile, {double size = 38}) {
+    final bytes = profile.brandLogoBytes;
+    if (bytes == null || bytes.isEmpty) return null;
+    try {
+      final img = pw.MemoryImage(bytes);
+      return pw.Container(
+        width: size,
+        height: size,
+        margin: const pw.EdgeInsets.only(right: 10),
+        child: pw.Image(img, fit: pw.BoxFit.contain),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static pw.Widget? _pdfQrBox(
+    BusinessProfile profile, {
+    double? amount,
+    String? note,
+    String? trRef,
+    double size = 64,
+    bool compact = false,
+  }) {
+    if (!profile.showPaymentQrOnBills || !profile.hasAnyPaymentQr) {
+      return null;
+    }
+    final resolved = profile.resolvePaymentQr(
+      amount: amount,
+      note: note,
+      trRef: trRef,
+    );
+    if (!resolved.hasRenderableQr) return null;
+
+    pw.Widget qrGraphic;
+    if (resolved.isCustomImage && resolved.customImageBytes != null) {
+      try {
+        qrGraphic = pw.Image(
+          pw.MemoryImage(resolved.customImageBytes!),
+          width: size,
+          height: size,
+          fit: pw.BoxFit.contain,
+        );
+      } catch (_) {
+        if (resolved.upiUri.isEmpty) return null;
+        qrGraphic = pw.BarcodeWidget(
+          barcode: pw.Barcode.qrCode(),
+          data: resolved.upiUri,
+          width: size,
+          height: size,
+          color: _black,
+          drawText: false,
+        );
+      }
+    } else {
+      qrGraphic = pw.BarcodeWidget(
+        barcode: pw.Barcode.qrCode(),
+        data: resolved.upiUri,
+        width: size,
+        height: size,
+        color: _black,
+        drawText: false,
+      );
+    }
+
+    return pw.Container(
+      padding: pw.EdgeInsets.all(compact ? 4 : 6),
+      decoration: pw.BoxDecoration(
+        border: pw.Border.all(color: _black, width: 0.6),
+      ),
+      child: pw.Column(
+        mainAxisSize: pw.MainAxisSize.min,
+        children: [
+          pw.Text(
+            'SCAN & PAY (UPI)',
+            style: pw.TextStyle(
+              fontSize: compact ? 6.2 : 7.0,
+              fontWeight: pw.FontWeight.bold,
+              color: _black,
+            ),
+          ),
+          pw.SizedBox(height: 3),
+          qrGraphic,
+          if (resolved.upiId.isNotEmpty) ...[
+            pw.SizedBox(height: 2),
+            pw.Text(
+              resolved.upiId,
+              style: pw.TextStyle(
+                fontSize: compact ? 5.8 : 6.5,
+                color: _black,
+              ),
+              textAlign: pw.TextAlign.center,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   static String _formatSellerAddress(BusinessProfile profile) {
     final parts = <String>[
       if (profile.businessAddress.trim().isNotEmpty)
@@ -635,6 +734,15 @@ class PdfDocumentService {
         if (order.pincode.trim().isNotEmpty) order.pincode.trim(),
       ].join(' - ');
 
+      final logoBox = _pdfLogoBox(profile, size: 42);
+      final invoiceQrBox = _pdfQrBox(
+        profile,
+        amount: order.balanceDue > 0.01 ? order.balanceDue : null,
+        note: 'Invoice ${order.displayInvoiceNumber}',
+        trRef: order.displayInvoiceNumber,
+        size: 64,
+      );
+
       pdf.addPage(
         pw.Page(
           pageFormat: PdfPageFormat.a4,
@@ -651,17 +759,22 @@ class PdfDocumentService {
                   children: [
                     pw.Expanded(
                       flex: 6,
-                      child: pw.Column(
+                      child: pw.Row(
                         crossAxisAlignment: pw.CrossAxisAlignment.start,
                         children: [
-                          _pdfText(
-                            sellerTitle,
-                            fonts: fonts,
-                            malCache: malCache,
-                            fontSize: 15.5,
-                            bold: true,
-                            maxWidth: 290,
-                          ),
+                          if (logoBox != null) logoBox,
+                          pw.Expanded(
+                            child: pw.Column(
+                              crossAxisAlignment: pw.CrossAxisAlignment.start,
+                              children: [
+                                _pdfText(
+                                  sellerTitle,
+                                  fonts: fonts,
+                                  malCache: malCache,
+                                  fontSize: 15.5,
+                                  bold: true,
+                                  maxWidth: logoBox != null ? 235 : 290,
+                                ),
                           if (profile.legalName.trim().isNotEmpty &&
                               profile.legalName.trim() != profile.brandName)
                             pw.Padding(
@@ -713,10 +826,13 @@ class PdfDocumentService {
                                   color: _black,
                                 ),
                               ),
-                            ),
-                        ],
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
+                    ],
+                  ),
+                ),
                     pw.SizedBox(width: 12),
                     pw.Column(
                       crossAxisAlignment: pw.CrossAxisAlignment.end,
@@ -1146,11 +1262,16 @@ class PdfDocumentService {
                           fonts: fonts,
                           malCache: malCache,
                           fontSize: 8,
-                          maxWidth: 280,
+                          maxWidth: invoiceQrBox != null ? 220 : 280,
                         ),
                       ],
                     ),
                   ),
+                  if (invoiceQrBox != null) ...[
+                    pw.SizedBox(width: 10),
+                    invoiceQrBox,
+                  ],
+                  pw.SizedBox(width: 12),
                   pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.end,
                     children: [
@@ -2923,6 +3044,7 @@ class PdfDocumentService {
         ? profile.legalName.trim()
         : profile.brandName;
     final df = DateFormat('dd MMM yyyy');
+    final logoBox = _pdfLogoBox(profile, size: 32);
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.stretch,
       children: [
@@ -2930,18 +3052,29 @@ class PdfDocumentService {
           mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
-            pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Text(sellerTitle,
-                    style: pw.TextStyle(
-                        fontSize: 14,
-                        fontWeight: pw.FontWeight.bold,
-                        color: _black)),
-                if (profile.gstin.trim().isNotEmpty)
-                  pw.Text('GSTIN: ${profile.gstin.trim()}',
-                      style: const pw.TextStyle(fontSize: 8.5, color: _black)),
-              ],
+            pw.Expanded(
+              child: pw.Row(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  if (logoBox != null) logoBox,
+                  pw.Expanded(
+                    child: pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Text(sellerTitle,
+                            style: pw.TextStyle(
+                                fontSize: 14,
+                                fontWeight: pw.FontWeight.bold,
+                                color: _black)),
+                        if (profile.gstin.trim().isNotEmpty)
+                          pw.Text('GSTIN: ${profile.gstin.trim()}',
+                              style: const pw.TextStyle(
+                                  fontSize: 8.5, color: _black)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
             pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.end,
@@ -4205,6 +4338,17 @@ class PdfDocumentService {
       ),
     );
 
+    final saleLogo = _pdfLogoBox(profile, size: 38);
+    final saleDocQr = !hidePrices && doc.docType == SaleDocumentModel.typeProforma
+        ? _pdfQrBox(
+            profile,
+            amount: doc.totalAmount,
+            note: 'Proforma ${doc.displayDocNumber}',
+            trRef: doc.displayDocNumber,
+            size: 62,
+          )
+        : null;
+
     pdf.addPage(
       pw.Page(
         pageFormat: PdfPageFormat.a4,
@@ -4217,33 +4361,42 @@ class PdfDocumentService {
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
                 pw.Expanded(
-                  child: pw.Column(
+                  child: pw.Row(
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
-                      _pdfText(
-                        sellerTitle,
-                        fonts: fonts,
-                        malCache: malCache,
-                        fontSize: 15,
-                        bold: true,
-                        maxWidth: 280,
+                      if (saleLogo != null) saleLogo,
+                      pw.Expanded(
+                        child: pw.Column(
+                          crossAxisAlignment: pw.CrossAxisAlignment.start,
+                          children: [
+                            _pdfText(
+                              sellerTitle,
+                              fonts: fonts,
+                              malCache: malCache,
+                              fontSize: 15,
+                              bold: true,
+                              maxWidth: saleLogo != null ? 230 : 280,
+                            ),
+                            if (sellerAddr.isNotEmpty)
+                              pw.Padding(
+                                padding: const pw.EdgeInsets.only(top: 3),
+                                child: _pdfText(
+                                  sellerAddr,
+                                  fonts: fonts,
+                                  malCache: malCache,
+                                  fontSize: 8.8,
+                                  maxWidth: saleLogo != null ? 230 : 280,
+                                ),
+                              ),
+                            if (profile.gstin.trim().isNotEmpty)
+                              pw.Text(
+                                'GSTIN: ${profile.gstin.trim().toUpperCase()}',
+                                style: const pw.TextStyle(
+                                    fontSize: 8.5, color: _black),
+                              ),
+                          ],
+                        ),
                       ),
-                      if (sellerAddr.isNotEmpty)
-                        pw.Padding(
-                          padding: const pw.EdgeInsets.only(top: 3),
-                          child: _pdfText(
-                            sellerAddr,
-                            fonts: fonts,
-                            malCache: malCache,
-                            fontSize: 8.8,
-                            maxWidth: 280,
-                          ),
-                        ),
-                      if (profile.gstin.trim().isNotEmpty)
-                        pw.Text(
-                          'GSTIN: ${profile.gstin.trim().toUpperCase()}',
-                          style: const pw.TextStyle(fontSize: 8.5, color: _black),
-                        ),
                     ],
                   ),
                 ),
@@ -4486,6 +4639,13 @@ class PdfDocumentService {
                   style: const pw.TextStyle(fontSize: 8.5, color: _black)),
             ],
             pw.Spacer(),
+            if (saleDocQr != null) ...[
+              pw.Align(
+                alignment: pw.Alignment.centerLeft,
+                child: saleDocQr,
+              ),
+              pw.SizedBox(height: 8),
+            ],
             pw.Divider(color: _black, thickness: 0.7),
             pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
@@ -4732,6 +4892,15 @@ class PdfDocumentService {
         ? 'PAYMENT RECEIPT (PAYMENT-IN)'
         : 'PAYMENT ADVICE (PAYMENT-OUT)';
 
+    final voucherQr = voucher.isPaymentIn
+        ? _pdfQrBox(
+            profile,
+            note: 'Payment Ref ${voucher.displayVoucherNumber}',
+            trRef: voucher.displayVoucherNumber,
+            size: 56,
+          )
+        : null;
+
     pdf.addPage(
       pw.Page(
         pageFormat: PdfPageFormat.a4,
@@ -4832,6 +5001,10 @@ class PdfDocumentService {
                   style: const pw.TextStyle(fontSize: 8.5, color: _black)),
             ],
             pw.Spacer(),
+            if (voucherQr != null) ...[
+              pw.Align(alignment: pw.Alignment.centerLeft, child: voucherQr),
+              pw.SizedBox(height: 8),
+            ],
             pw.Divider(color: _black, thickness: 0.7),
             pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
@@ -4925,10 +5098,22 @@ class PdfDocumentService {
     final is58 = paperWidthMm <= 60;
     final pageW = (is58 ? 58.0 : 80.0) * PdfPageFormat.mm;
     final splitCount = order.paymentBreakdown.length;
+    final thermalLogo = _pdfLogoBox(profile, size: is58 ? 24 : 30);
+    final thermalQr = _pdfQrBox(
+      profile,
+      amount: order.balanceDue > 0.01 ? order.balanceDue : null,
+      note: 'Bill ${order.displayInvoiceNumber}',
+      trRef: order.displayInvoiceNumber,
+      size: is58 ? 50 : 62,
+      compact: true,
+    );
     final extraLines =
-        (profile.gstin.isNotEmpty ? 14.0 : 0.0) + splitCount * 12.0;
+        (profile.gstin.isNotEmpty ? 14.0 : 0.0) +
+        splitCount * 12.0 +
+        (thermalLogo != null ? 32.0 : 0.0) +
+        (thermalQr != null ? (is58 ? 82.0 : 96.0) : 0.0);
     final pageH =
-        (250.0 + order.items.length * 26.0 + extraLines).clamp(260.0, 2200.0);
+        (250.0 + order.items.length * 26.0 + extraLines).clamp(260.0, 2400.0);
     final margin = is58 ? 5.0 : 8.0;
     final fTitle = is58 ? 10.0 : 12.0;
     final fBody = is58 ? 7.2 : 8.2;
@@ -4954,6 +5139,10 @@ class PdfDocumentService {
         build: (_) => pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
           children: [
+            if (thermalLogo != null) ...[
+              pw.Center(child: thermalLogo),
+              pw.SizedBox(height: 3),
+            ],
             pw.Text(
               sellerTitle.toUpperCase(),
               textAlign: pw.TextAlign.center,
@@ -5086,6 +5275,10 @@ class PdfDocumentService {
             if (order.balanceDue > 0.01)
               _totalRow('Balance Due', m(order.balanceDue),
                   bold: true, fontSize: fBody),
+            if (thermalQr != null) ...[
+              pw.SizedBox(height: 6),
+              pw.Center(child: thermalQr),
+            ],
             pw.SizedBox(height: 6),
             pw.Divider(color: _black, thickness: 0.7, borderStyle: pw.BorderStyle.dashed),
             pw.Text(
@@ -5112,7 +5305,21 @@ class PdfDocumentService {
     final fonts = await _loadFonts();
     final is58 = paperWidthMm <= 60;
     final pageW = (is58 ? 58.0 : 80.0) * PdfPageFormat.mm;
-    final pageH = (210.0 + voucher.allocations.length * 14.0).clamp(220.0, 1200.0);
+    final thermalLogo = _pdfLogoBox(profile, size: is58 ? 22 : 28);
+    final thermalQr = voucher.isPaymentIn
+        ? _pdfQrBox(
+            profile,
+            note: 'Payment ${voucher.displayVoucherNumber}',
+            trRef: voucher.displayVoucherNumber,
+            size: is58 ? 48 : 58,
+            compact: true,
+          )
+        : null;
+    final pageH = (210.0 +
+            voucher.allocations.length * 14.0 +
+            (thermalLogo != null ? 30.0 : 0.0) +
+            (thermalQr != null ? (is58 ? 78.0 : 90.0) : 0.0))
+        .clamp(220.0, 1400.0);
     final margin = is58 ? 5.0 : 8.0;
     final fTitle = is58 ? 10.0 : 12.0;
     final fBody = is58 ? 7.2 : 8.2;
@@ -5138,6 +5345,10 @@ class PdfDocumentService {
         build: (_) => pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
           children: [
+            if (thermalLogo != null) ...[
+              pw.Center(child: thermalLogo),
+              pw.SizedBox(height: 3),
+            ],
             pw.Text(
               sellerTitle.toUpperCase(),
               textAlign: pw.TextAlign.center,
@@ -5184,6 +5395,10 @@ class PdfDocumentService {
             if (voucher.advanceAmount > 0)
               _totalRow('On Account / Advance', m(voucher.advanceAmount),
                   fontSize: fSmall),
+            if (thermalQr != null) ...[
+              pw.SizedBox(height: 6),
+              pw.Center(child: thermalQr),
+            ],
             pw.SizedBox(height: 8),
             pw.Text('Thank you',
                 textAlign: pw.TextAlign.center,

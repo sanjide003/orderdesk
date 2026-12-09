@@ -14,6 +14,7 @@ import '../services/pdf_document_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
 import '../services/whatsapp_service.dart';
+import '../widgets/brand_media_widgets.dart';
 import '../widgets/compact_ui.dart';
 
 class MobilePosScreen extends StatefulWidget {
@@ -216,36 +217,52 @@ class _MobilePosScreenState extends State<MobilePosScreen> {
             ),
           ],
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF0FDF4),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: Colors.teal.shade200),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    order.customerName,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  Text(
-                    'Total: ${TemplateEngine.formatMoney(order.totalAmount)} · ${order.paymentMode}',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                      color: primary,
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF0FDF4),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.teal.shade200),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      order.customerName,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
-                  ),
-                ],
+                    Text(
+                      'Total: ${TemplateEngine.formatMoney(order.totalAmount)} · ${order.paymentMode}',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: primary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
+              if (widget.profile.showPaymentQrOnBills &&
+                  widget.profile.hasAnyPaymentQr) ...[
+                const SizedBox(height: 10),
+                PaymentQrCard(
+                  profile: widget.profile,
+                  s: s,
+                  amount: order.balanceDue > 0.01
+                      ? order.balanceDue
+                      : order.totalAmount,
+                  note: 'POS ${order.displayInvoiceNumber}',
+                  trRef: order.displayInvoiceNumber,
+                  qrSize: 132,
+                  compact: true,
+                ),
+              ],
+              const SizedBox(height: 12),
             FilledButton.icon(
               onPressed: () async {
                 final bytes = await PdfDocumentService.buildThermalPosReceiptPdf(
@@ -322,16 +339,27 @@ class _MobilePosScreenState extends State<MobilePosScreen> {
                   paymentMode: order.paymentMode,
                   customerName: order.customerName,
                 );
+                final upiUri = widget.profile.buildUpiUri(
+                  amount: order.balanceDue > 0.01
+                      ? order.balanceDue
+                      : order.totalAmount,
+                  note: 'POS ${order.displayInvoiceNumber}',
+                  trRef: order.displayInvoiceNumber,
+                );
+                final upiLine = upiUri.isNotEmpty
+                    ? '\n\n*UPI Pay:* ${widget.profile.upiId.trim()}\n$upiUri'
+                    : '';
                 WhatsAppService.openDirectChat(
                   phone: order.phone,
                   message:
-                      '*${widget.profile.brandName}*\nBill: ${order.displayInvoiceNumber}\n\n$msg',
+                      '*${widget.profile.brandName}*\nBill: ${order.displayInvoiceNumber}\n\n$msg$upiLine',
                 );
               },
               icon: const Icon(Icons.chat_outlined, size: 17),
               label: Text(s.t('whatsapp_receipt')),
             ),
           ],
+          ),
         ),
         actions: [
           FilledButton(
@@ -951,6 +979,7 @@ class _MobilePosScreenState extends State<MobilePosScreen> {
                       Expanded(
                         child: TextField(
                           controller: _splitUpiCtrl,
+                          onChanged: (_) => setState(() {}),
                           keyboardType: const TextInputType.numberWithOptions(
                               decimal: true),
                           decoration: InputDecoration(
@@ -977,6 +1006,24 @@ class _MobilePosScreenState extends State<MobilePosScreen> {
                       ),
                     ],
                   ),
+                if ((_payMode == 'UPI' || _payMode == 'Split') &&
+                    totals.total > 0 &&
+                    widget.profile.hasAnyPaymentQr) ...[
+                  const SizedBox(height: 8),
+                  PaymentQrCard(
+                    profile: widget.profile,
+                    s: s,
+                    amount: _payMode == 'Split'
+                        ? (double.tryParse(_splitUpiCtrl.text.trim()) ??
+                                totals.total)
+                            .clamp(0.0, totals.total)
+                        : totals.total,
+                    note: 'POS Checkout (${widget.profile.brandName})',
+                    trRef: 'POS${DateTime.now().millisecondsSinceEpoch % 100000}',
+                    qrSize: 118,
+                    compact: true,
+                  ),
+                ],
                 const SizedBox(height: 8),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,

@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
+import '../firebase_options.dart';
 import '../models/accounting_models.dart';
 import '../models/business_profile.dart';
 import '../models/customer_model.dart';
@@ -1857,6 +1859,17 @@ class FirestoreService {
 
   // -------------------- Phase 8: Staff RBAC Roles & Audit Trail --------------------
 
+  Stream<StaffRoleAccess?> watchMyStaffRole(String? email) {
+    final docId = StaffRoleAccess.normalizeEmailId(email ?? '');
+    if (docId.isEmpty) {
+      return Stream<StaffRoleAccess?>.value(null);
+    }
+    return _db.collection('staff_roles').doc(docId).snapshots().map((doc) {
+      if (!doc.exists || doc.data() == null) return null;
+      return StaffRoleAccess.fromMap(doc.id, doc.data()!);
+    });
+  }
+
   Stream<List<StaffRoleAccess>> watchStaffRoles() {
     return _db.collection('staff_roles').snapshots().map((snap) {
       final list = snap.docs
@@ -1870,10 +1883,59 @@ class FirestoreService {
   Future<void> saveStaffRole(StaffRoleAccess roleAccess) async {
     final docId = StaffRoleAccess.normalizeEmailId(roleAccess.email);
     if (docId.isEmpty) return;
+
+    final existingSnap = await _db.collection('staff_roles').get();
+    final existingRoles = existingSnap.docs
+        .map((d) => StaffRoleAccess.fromMap(d.id, d.data()))
+        .toList();
+    final hadAnyActiveOwner =
+        existingRoles.any((r) => r.active && r.role == 'owner');
+    final remainingActiveOwners = existingRoles
+        .where((r) => r.id != docId && r.active && r.role == 'owner')
+        .length;
+    final incomingIsActiveOwner =
+        roleAccess.active && roleAccess.role == 'owner';
+
+    if (hadAnyActiveOwner &&
+        remainingActiveOwners == 0 &&
+        !incomingIsActiveOwner) {
+      throw Exception('cannot_remove_last_owner');
+    }
+
+    final currentEmail =
+        (FirebaseAuth.instance.currentUser?.email ?? '').trim().toLowerCase();
+    if (!hadAnyActiveOwner &&
+        currentEmail.isNotEmpty &&
+        currentEmail != docId &&
+        !existingRoles.any((r) => r.id == currentEmail)) {
+      await _db.collection('staff_roles').doc(currentEmail).set(
+            StaffRoleAccess(
+              id: currentEmail,
+              email: currentEmail,
+              name: FirebaseAuth.instance.currentUser?.displayName ?? 'Owner',
+              role: 'owner',
+              active: true,
+              updatedAt: DateTime.now(),
+            ).toMap(),
+            SetOptions(merge: true),
+          );
+    }
+
     await _db.collection('staff_roles').doc(docId).set(
           roleAccess.copyWith(id: docId, updatedAt: DateTime.now()).toMap(),
           SetOptions(merge: true),
         );
+
+    if (hadAnyActiveOwner || incomingIsActiveOwner || currentEmail.isNotEmpty) {
+      await _db.collection('settings').doc('rbac_config').set(
+            {
+              'enforced': true,
+              'updatedAt': Timestamp.fromDate(DateTime.now()),
+            },
+            SetOptions(merge: true),
+          );
+    }
+
     await logAudit(
       action: 'SAVE_ROLE',
       entityType: 'staff_role',
@@ -1883,6 +1945,21 @@ class FirestoreService {
   }
 
   Future<void> deleteStaffRole(String docId) async {
+    final existingSnap = await _db.collection('staff_roles').get();
+    final existingRoles = existingSnap.docs
+        .map((d) => StaffRoleAccess.fromMap(d.id, d.data()))
+        .toList();
+    final remainingActiveOwners = existingRoles
+        .where((r) => r.id != docId && r.active && r.role == 'owner')
+        .length;
+    final target = existingRoles.where((r) => r.id == docId).toList();
+    if (target.isNotEmpty &&
+        target.first.active &&
+        target.first.role == 'owner' &&
+        remainingActiveOwners == 0) {
+      throw Exception('cannot_remove_last_owner');
+    }
+
     await _db.collection('staff_roles').doc(docId).delete();
     await logAudit(
       action: 'DELETE_ROLE',
@@ -1890,6 +1967,49 @@ class FirestoreService {
       entityId: docId,
       summary: 'Removed role assignment $docId',
     );
+  }
+
+  /// Creates an Email/Password login for a staff member using an isolated
+  /// secondary FirebaseApp so the currently logged-in Owner is never signed out.
+  Future<String> createStaffAuthLogin({
+    required String email,
+    required String password,
+  }) async {
+    FirebaseApp? tempApp;
+    try {
+      tempApp = await Firebase.initializeApp(
+        name: 'StaffProvisioner_${DateTime.now().millisecondsSinceEpoch}',
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
+      final secondaryAuth = FirebaseAuth.instanceFor(app: tempApp);
+      await secondaryAuth.createUserWithEmailAndPassword(
+        email: email.trim(),
+        password: password,
+      );
+      await secondaryAuth.signOut();
+      return 'created';
+    } on FirebaseAuthException catch (e) {
+      switch (e.code) {
+        case 'email-already-in-use':
+          return 'already_exists';
+        case 'operation-not-allowed':
+          return 'email_auth_disabled';
+        case 'weak-password':
+          return 'weak_password';
+        case 'invalid-email':
+          return 'invalid_email';
+        default:
+          return 'error:${e.message ?? e.code}';
+      }
+    } catch (e) {
+      return 'error:$e';
+    } finally {
+      if (tempApp != null) {
+        try {
+          await tempApp.delete();
+        } catch (_) {}
+      }
+    }
   }
 
   Stream<List<AuditLogEntry>> watchAuditLogs({int limit = 150}) {

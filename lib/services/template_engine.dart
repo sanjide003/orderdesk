@@ -357,6 +357,30 @@ class TemplateEngine {
       body = '$body$dueNote';
     }
 
+    if (stage == 'payment' &&
+        profile.hasValidUpiId &&
+        !body.contains('{{upi_pay_link}}')) {
+      final upiAmt = balanceDue > 0.01 ? balanceDue : totalAmount;
+      final upiUri = profile.buildUpiUri(
+        amount: upiAmt > 0 ? upiAmt : null,
+        note: invoiceNumber.trim().isNotEmpty
+            ? 'Bill ${invoiceNumber.trim()}'
+            : profile.brandName,
+        trRef: invoiceNumber.trim(),
+      );
+      if (upiUri.isNotEmpty) {
+        final upiNote = switch (lang) {
+          'en' =>
+            '\n\n*UPI ID:* ${profile.upiId.trim()}\n*Pay directly via UPI:* $upiUri',
+          'manglish' =>
+            '\n\n*UPI ID:* ${profile.upiId.trim()}\n*Direct UPI Pay Link:* $upiUri',
+          _ =>
+            '\n\n*UPI ഐഡി:* ${profile.upiId.trim()}\n*UPI വഴി നേരിട്ട് പണമടയ്ക്കാൻ:* $upiUri',
+        };
+        body = '$body$upiNote';
+      }
+    }
+
     final msg = render(
       templateBody: body,
       profile: profile,
@@ -456,6 +480,16 @@ class TemplateEngine {
       '{{courier_name}}': profile.courierName,
       '{{tracking_url}}': profile.trackingUrl,
       '{{payment_bank}}': profile.paymentBankLabel,
+      '{{upi_id}}': profile.upiId.trim(),
+      '{{upi_pay_link}}': profile.buildUpiUri(
+        amount: balanceDue > 0.01
+            ? balanceDue
+            : (totalAmount > 0.01 ? totalAmount : null),
+        note: invoiceNumber.trim().isNotEmpty
+            ? 'Bill ${invoiceNumber.trim()}'
+            : profile.brandName,
+        trRef: invoiceNumber.trim(),
+      ),
       '{{customer_name}}':
           cleanCustomerName.isEmpty ? 'Customer' : cleanCustomerName,
       '{{customer_phone}}': customerPhone.trim(),
@@ -541,6 +575,8 @@ class TemplateEngine {
       '{{tracking_url}}',
       '{{courier_name}}',
       '{{payment_bank}}',
+      '{{upi_id}}',
+      '{{upi_pay_link}}',
       '{{review_url}}',
       '{{website}}',
       '{{instagram_handle}}',

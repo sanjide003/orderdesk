@@ -11,7 +11,13 @@
         "gstRegime": { "type": "string" },
         "lockedGstMonth": { "type": "string" },
         "appLanguage": { "type": "string" },
-        "pinnedTabs": { "type": "array", "items": { "type": "string" } }
+        "pinnedTabs": { "type": "array", "items": { "type": "string" } },
+        "brandLogoBase64": { "type": "string" },
+        "upiId": { "type": "string" },
+        "upiPayeeName": { "type": "string" },
+        "paymentQrBase64": { "type": "string" },
+        "paymentQrMode": { "type": "string", "enum": ["auto_upi", "custom_image"] },
+        "showPaymentQrOnBills": { "type": "boolean" }
       }
     },
     "DeliveryRules": {
@@ -304,7 +310,7 @@
   "firestore": {
     "/settings/{docId}": {
       "schema": { "$ref": "#/entities/BusinessProfile" },
-      "description": "Stores business_profile and delivery_rules singleton documents"
+      "description": "Stores business_profile, delivery_rules, and rbac_config singleton documents"
     },
     "/products/{productId}": {
       "schema": { "$ref": "#/entities/Product" },

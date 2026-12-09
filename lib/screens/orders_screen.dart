@@ -17,6 +17,7 @@ import '../services/pincode_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
 import '../services/whatsapp_service.dart';
+import '../widgets/brand_media_widgets.dart';
 import '../widgets/compact_ui.dart';
 import '../widgets/message_history_view.dart';
 import 'bin_screen.dart';
@@ -1438,7 +1439,73 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }
 
   Future<void> _quickSendPayment(OrderModel order) async {
-    await _openStageWhatsApp(order, 'payment');
+    if (!widget.profile.hasAnyPaymentQr) {
+      await _openStageWhatsApp(order, 'payment');
+      return;
+    }
+    final s = widget.s;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '${order.customerName} · ${order.displayInvoiceNumber}',
+                style:
+                    const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                style:
+                    CompactButtonStyles.filled(const Color(0xFF16A34A)),
+                onPressed: () => Navigator.pop(ctx, 'whatsapp'),
+                icon: const Icon(Icons.chat_outlined, size: 18),
+                label: Text(s.t('send_whatsapp')),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.pop(ctx, 'qr'),
+                icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                label: Text(s.t('scan_and_pay_upi')),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (choice == 'whatsapp') {
+      await _openStageWhatsApp(order, 'payment');
+    } else if (choice == 'qr' && mounted) {
+      await showDialog(
+        context: context,
+        builder: (qCtx) => AlertDialog(
+          title: Text(
+            '${order.displayInvoiceNumber} · ${order.customerName}',
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+          ),
+          content: PaymentQrCard(
+            profile: widget.profile,
+            s: s,
+            amount: order.balanceDue > 0.01
+                ? order.balanceDue
+                : order.totalAmount,
+            note: 'Invoice ${order.displayInvoiceNumber}',
+            trRef: order.displayInvoiceNumber,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(qCtx),
+              child: Text(s.t('close')),
+            ),
+          ],
+        ),
+      );
+    }
   }
 
   Future<void> _quickMarkPaid(OrderModel order) async {

@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../models/accounting_models.dart';
@@ -10,6 +11,7 @@ import '../services/app_strings.dart';
 import '../services/firestore_service.dart';
 import '../services/pincode_service.dart';
 import '../services/ui_helpers.dart';
+import '../widgets/brand_media_widgets.dart';
 
 class SettingsScreen extends StatefulWidget {
   final FirestoreService service;
@@ -50,6 +52,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late TextEditingController _courierCtrl;
   late TextEditingController _trackingUrlCtrl;
   late TextEditingController _bankCtrl;
+  late TextEditingController _upiIdCtrl;
+  late TextEditingController _upiPayeeCtrl;
   late TextEditingController _flatCtrl;
   late TextEditingController _thresholdCtrl;
   late TextEditingController _belowCtrl;
@@ -57,6 +61,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late int _colorHex;
   late List<CustomProfileField> _customFields;
   final List<TextEditingController> _customValueCtrls = [];
+  late String _brandLogoBase64;
+  late String _paymentQrBase64;
+  late String _paymentQrMode;
+  late bool _showPaymentQrOnBills;
   bool _saving = false;
   bool _lookingUpBizPin = false;
 
@@ -120,6 +128,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _courierCtrl = TextEditingController();
     _trackingUrlCtrl = TextEditingController();
     _bankCtrl = TextEditingController();
+    _upiIdCtrl = TextEditingController();
+    _upiPayeeCtrl = TextEditingController();
     _flatCtrl = TextEditingController();
     _thresholdCtrl = TextEditingController();
     _belowCtrl = TextEditingController();
@@ -146,6 +156,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _courierCtrl.text = profile.courierName;
     _trackingUrlCtrl.text = profile.trackingUrl;
     _bankCtrl.text = profile.paymentBankLabel;
+    _upiIdCtrl.text = profile.upiId;
+    _upiPayeeCtrl.text = profile.upiPayeeName;
+    _brandLogoBase64 = profile.brandLogoBase64;
+    _paymentQrBase64 = profile.paymentQrBase64;
+    _paymentQrMode =
+        profile.paymentQrMode == 'custom_image' ? 'custom_image' : 'auto_upi';
+    _showPaymentQrOnBills = profile.showPaymentQrOnBills;
     _flatCtrl.text = '${rules.flatCharge.toInt()}';
     _thresholdCtrl.text = '${rules.freeThresholdAmount.toInt()}';
     _belowCtrl.text = '${rules.belowThresholdCharge.toInt()}';
@@ -218,6 +235,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _courierCtrl.dispose();
     _trackingUrlCtrl.dispose();
     _bankCtrl.dispose();
+    _upiIdCtrl.dispose();
+    _upiPayeeCtrl.dispose();
     _flatCtrl.dispose();
     _thresholdCtrl.dispose();
     _belowCtrl.dispose();
@@ -256,6 +275,81 @@ class _SettingsScreenState extends State<SettingsScreen> {
       UiHelpers.showFeedback(context, s.t('pincode_not_found'), isError: true);
     }
   }
+
+  Future<void> _pickBrandLogo(AppStrings s) async {
+    final files = await FilePicker.pickFiles(type: FileType.image);
+    if (files.isEmpty) return;
+    final raw = await files.first.readAsBytes();
+    if (raw.isEmpty) {
+      if (mounted) {
+        UiHelpers.showFeedback(context, s.t('image_decode_failed'),
+            isError: true);
+      }
+      return;
+    }
+    final resized = BrandMediaHelper.encodeAndResizeImage(
+      raw,
+      maxDimension: 260,
+      preferPng: true,
+    );
+    if (resized == null) {
+      if (mounted) {
+        UiHelpers.showFeedback(context, s.t('image_decode_failed'),
+            isError: true);
+      }
+      return;
+    }
+    setState(() {
+      _brandLogoBase64 = BrandMediaHelper.encodeBase64(resized);
+    });
+    if (mounted) {
+      UiHelpers.showFeedback(context, s.t('logo_updated_msg'));
+    }
+  }
+
+  Future<void> _pickPaymentQrImage(AppStrings s) async {
+    final files = await FilePicker.pickFiles(type: FileType.image);
+    if (files.isEmpty) return;
+    final raw = await files.first.readAsBytes();
+    if (raw.isEmpty) {
+      if (mounted) {
+        UiHelpers.showFeedback(context, s.t('image_decode_failed'),
+            isError: true);
+      }
+      return;
+    }
+    final resized = BrandMediaHelper.encodeAndResizeImage(
+      raw,
+      maxDimension: 360,
+      preferPng: true,
+    );
+    if (resized == null) {
+      if (mounted) {
+        UiHelpers.showFeedback(context, s.t('image_decode_failed'),
+            isError: true);
+      }
+      return;
+    }
+    setState(() {
+      _paymentQrBase64 = BrandMediaHelper.encodeBase64(resized);
+      if (_upiIdCtrl.text.trim().isEmpty) {
+        _paymentQrMode = 'custom_image';
+      }
+    });
+  }
+
+  BusinessProfile _draftPreviewProfile(BusinessProfile base) => base.copyWith(
+        brandName: _brandCtrl.text.trim().isEmpty
+            ? base.brandName
+            : _brandCtrl.text.trim(),
+        legalName: _legalNameCtrl.text.trim(),
+        brandLogoBase64: _brandLogoBase64,
+        upiId: _upiIdCtrl.text.trim(),
+        upiPayeeName: _upiPayeeCtrl.text.trim(),
+        paymentQrBase64: _paymentQrBase64,
+        paymentQrMode: _paymentQrMode,
+        showPaymentQrOnBills: _showPaymentQrOnBills,
+      );
 
   Future<void> _openCustomFieldDialog(AppStrings s, {int? editIndex}) async {
     final existing = editIndex != null ? _customFields[editIndex] : null;
@@ -395,6 +489,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
               widget.service.languageNotifier.value ?? latestProfile.appLanguage,
           primaryColorHex: _colorHex,
           customFields: syncedCustomFields,
+          brandLogoBase64: _brandLogoBase64,
+          upiId: _upiIdCtrl.text.trim(),
+          upiPayeeName: _upiPayeeCtrl.text.trim(),
+          paymentQrBase64: _paymentQrBase64,
+          paymentQrMode: _paymentQrMode,
+          showPaymentQrOnBills: _showPaymentQrOnBills,
           gstRegime: _gstRegime,
           defaultPurchaseGstMode: _defaultPurchaseGstMode,
           defaultPurchaseTaxInclusive: _defaultPurchaseTaxInclusive,
@@ -577,6 +677,87 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 _sectionSubhead(s.t('profile_group_brand')),
+                                Container(
+                                  margin: const EdgeInsets.only(bottom: 12),
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF8FAFC),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                        color: const Color(0xFFE2E8F0)),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      BusinessLogoAvatar(
+                                        profile:
+                                            _draftPreviewProfile(liveProfile),
+                                        size: 56,
+                                        radius: 12,
+                                        backgroundColor: Colors.white,
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              s.t('brand_logo_section'),
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 13,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              s.t('brand_logo_sub'),
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                color: Colors.grey.shade600,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 8),
+                                            Wrap(
+                                              spacing: 8,
+                                              runSpacing: 6,
+                                              children: [
+                                                FilledButton.tonalIcon(
+                                                  onPressed: () =>
+                                                      _pickBrandLogo(s),
+                                                  icon: const Icon(
+                                                      Icons.upload_rounded,
+                                                      size: 16),
+                                                  label: Text(
+                                                      s.t('upload_logo_btn')),
+                                                ),
+                                                if (_brandLogoBase64.isNotEmpty)
+                                                  TextButton.icon(
+                                                    onPressed: () {
+                                                      setState(() =>
+                                                          _brandLogoBase64 =
+                                                              '');
+                                                      UiHelpers.showFeedback(
+                                                          context,
+                                                          s.t('logo_removed_msg'));
+                                                    },
+                                                    icon: const Icon(
+                                                        Icons.delete_outline,
+                                                        size: 16,
+                                                        color: Colors.red),
+                                                    label: Text(
+                                                      s.t('remove_logo_btn'),
+                                                      style: const TextStyle(
+                                                          color: Colors.red),
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                                 _pairFields(
                                   wide,
                                   _field(_brandCtrl, s.t('brand_name')),
@@ -707,6 +888,188 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                       ),
                                     );
                                   }).toList(),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      _CardBox(
+                        title: s.t('payment_qr_section'),
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final wide = constraints.maxWidth >= 560;
+                            final previewProf =
+                                _draftPreviewProfile(liveProfile);
+                            final customQrBytes = previewProf.paymentQrBytes;
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  s.t('payment_qr_sub'),
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: Colors.grey.shade600,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                _pairFields(
+                                  wide,
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: TextField(
+                                      controller: _upiIdCtrl,
+                                      onChanged: (_) => setState(() {}),
+                                      decoration: InputDecoration(
+                                        labelText: s.t('upi_id_label'),
+                                        hintText: s.t('upi_id_hint'),
+                                        floatingLabelBehavior:
+                                            FloatingLabelBehavior.always,
+                                        isDense: true,
+                                        border: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: TextField(
+                                      controller: _upiPayeeCtrl,
+                                      onChanged: (_) => setState(() {}),
+                                      decoration: InputDecoration(
+                                        labelText: s.t('upi_payee_label'),
+                                        floatingLabelBehavior:
+                                            FloatingLabelBehavior.always,
+                                        isDense: true,
+                                        border: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  s.t('qr_mode_label'),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.grey.shade700,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: SegmentedButton<String>(
+                                    segments: [
+                                      ButtonSegment(
+                                        value: 'auto_upi',
+                                        icon: const Icon(
+                                            Icons.qr_code_2_rounded,
+                                            size: 16),
+                                        label: Text(s.t('qr_mode_auto_upi')),
+                                      ),
+                                      ButtonSegment(
+                                        value: 'custom_image',
+                                        icon: const Icon(
+                                            Icons.image_outlined,
+                                            size: 16),
+                                        label:
+                                            Text(s.t('qr_mode_custom_image')),
+                                      ),
+                                    ],
+                                    selected: {_paymentQrMode},
+                                    onSelectionChanged: (sel) {
+                                      setState(() => _paymentQrMode = sel.first);
+                                    },
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                Wrap(
+                                  spacing: 10,
+                                  runSpacing: 8,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    FilledButton.tonalIcon(
+                                      onPressed: () =>
+                                          _pickPaymentQrImage(s),
+                                      icon: const Icon(
+                                          Icons.qr_code_scanner_rounded,
+                                          size: 17),
+                                      label: Text(s.t('upload_qr_btn')),
+                                    ),
+                                    if (customQrBytes != null)
+                                      TextButton.icon(
+                                        onPressed: () {
+                                          setState(() => _paymentQrBase64 = '');
+                                        },
+                                        icon: const Icon(
+                                          Icons.delete_outline,
+                                          size: 16,
+                                          color: Colors.red,
+                                        ),
+                                        label: Text(
+                                          s.t('remove_qr_btn'),
+                                          style: const TextStyle(
+                                              color: Colors.red),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                SwitchListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  dense: true,
+                                  title: Text(
+                                    s.t('show_qr_on_bills_label'),
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  subtitle: Text(
+                                    s.t('show_qr_on_bills_sub'),
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                  value: _showPaymentQrOnBills,
+                                  onChanged: (v) {
+                                    setState(() => _showPaymentQrOnBills = v);
+                                  },
+                                ),
+                                if (previewProf.hasAnyPaymentQr) ...[
+                                  const SizedBox(height: 8),
+                                  PaymentQrCard(
+                                    profile: previewProf,
+                                    s: s,
+                                    amount: 499,
+                                    note: s.t('qr_preview_title'),
+                                    trRef: 'SAMPLE01',
+                                    qrSize: 132,
+                                    compact: true,
+                                  ),
+                                ],
+                                const SizedBox(height: 10),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: FilledButton.icon(
+                                    onPressed: _saving
+                                        ? null
+                                        : () => _saveSettings(liveProfile, s),
+                                    icon: _saving
+                                        ? const SizedBox(
+                                            width: 16,
+                                            height: 16,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: Colors.white,
+                                            ),
+                                          )
+                                        : const Icon(Icons.save, size: 18),
+                                    label: Text(s.t('save_settings')),
+                                  ),
                                 ),
                               ],
                             );

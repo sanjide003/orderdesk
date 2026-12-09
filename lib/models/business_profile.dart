@@ -314,6 +314,14 @@ class BusinessProfile {
           .map((e) =>
               CustomProfileField.fromMap(Map<String, dynamic>.from(e as Map)))
           .toList(),
+      brandLogoBase64: (map['brandLogoBase64'] ?? '') as String,
+      upiId: (map['upiId'] ?? '') as String,
+      upiPayeeName: (map['upiPayeeName'] ?? '') as String,
+      paymentQrBase64: (map['paymentQrBase64'] ?? '') as String,
+      paymentQrMode: (map['paymentQrMode'] ?? 'auto_upi') as String,
+      showPaymentQrOnBills: map['showPaymentQrOnBills'] is bool
+          ? map['showPaymentQrOnBills'] as bool
+          : true,
       gstRegime: (map['gstRegime'] ?? 'regular') as String,
       defaultPurchaseGstMode:
           (map['defaultPurchaseGstMode'] ?? 'item_wise') as String,
@@ -394,6 +402,12 @@ class BusinessProfile {
         'appLanguage': appLanguage,
         'primaryColorHex': primaryColorHex,
         'customFields': customFields.map((e) => e.toMap()).toList(),
+        'brandLogoBase64': brandLogoBase64,
+        'upiId': upiId,
+        'upiPayeeName': upiPayeeName,
+        'paymentQrBase64': paymentQrBase64,
+        'paymentQrMode': paymentQrMode,
+        'showPaymentQrOnBills': showPaymentQrOnBills,
         'gstRegime': gstRegime,
         'defaultPurchaseGstMode': defaultPurchaseGstMode,
         'defaultPurchaseTaxInclusive': defaultPurchaseTaxInclusive,
@@ -439,6 +453,12 @@ class BusinessProfile {
     String? appLanguage,
     int? primaryColorHex,
     List<CustomProfileField>? customFields,
+    String? brandLogoBase64,
+    String? upiId,
+    String? upiPayeeName,
+    String? paymentQrBase64,
+    String? paymentQrMode,
+    bool? showPaymentQrOnBills,
     String? gstRegime,
     String? defaultPurchaseGstMode,
     bool? defaultPurchaseTaxInclusive,
@@ -480,6 +500,12 @@ class BusinessProfile {
       appLanguage: appLanguage ?? this.appLanguage,
       primaryColorHex: primaryColorHex ?? this.primaryColorHex,
       customFields: customFields ?? this.customFields,
+      brandLogoBase64: brandLogoBase64 ?? this.brandLogoBase64,
+      upiId: upiId ?? this.upiId,
+      upiPayeeName: upiPayeeName ?? this.upiPayeeName,
+      paymentQrBase64: paymentQrBase64 ?? this.paymentQrBase64,
+      paymentQrMode: paymentQrMode ?? this.paymentQrMode,
+      showPaymentQrOnBills: showPaymentQrOnBills ?? this.showPaymentQrOnBills,
       gstRegime: gstRegime ?? this.gstRegime,
       defaultPurchaseGstMode:
           defaultPurchaseGstMode ?? this.defaultPurchaseGstMode,
