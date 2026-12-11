@@ -102,6 +102,18 @@ class CompactButtonStyles {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
       );
 
+  static ButtonStyle filledTonal(Color primary) => FilledButton.styleFrom(
+        backgroundColor: primary.withValues(alpha: 0.14),
+        foregroundColor: primary,
+        minimumSize: const Size(0, controlHeight),
+        maximumSize: const Size.fromHeight(36),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 0),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.compact,
+        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+      );
+
   static ButtonStyle outlined({Color? fg, Color? borderColor}) =>
       OutlinedButton.styleFrom(
         foregroundColor: fg,

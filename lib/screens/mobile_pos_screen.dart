@@ -329,7 +329,7 @@ class _MobilePosScreenState extends State<MobilePosScreen> {
                 style: CompactButtonStyles.outlined(fg: Colors.indigo.shade700),
                 onPressed: () async {
                   await UpiVerifySheet.open(
-                    context: dCtx,
+                    dCtx,
                     service: widget.service,
                     order: order,
                     profile: widget.profile,
@@ -509,7 +509,7 @@ class _MobilePosScreenState extends State<MobilePosScreen> {
       final isUpiMode =
           _payMode == 'UPI' || (_payMode == 'Split' && (double.tryParse(_splitUpiCtrl.text.trim()) ?? 0) > 0);
       final generatedUpiRef = isUpiMode
-          ? UpiVerificationService.generateUpiRef(prefix: 'POS', invoiceNo: posNo)
+          ? UpiVerificationService.generateUpiRef(posNo, now)
           : '';
 
       final rawOrder = OrderModel(

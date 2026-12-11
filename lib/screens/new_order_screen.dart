@@ -643,7 +643,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       channelType: selectedUnit?.channelType ?? 'direct',
       approvalStatus: 'approved',
       upiRefId: (!_isPromotional && effectivePayMode == 'UPI')
-          ? UpiVerificationService.generateUpiRef(prefix: 'ORD', invoiceNo: invNo)
+          ? UpiVerificationService.generateUpiRef(invNo, now)
           : '',
       createdAt: now,
     );

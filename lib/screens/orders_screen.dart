@@ -1539,7 +1539,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
       await _openStageWhatsApp(order, 'payment', forceTextOnly: true);
     } else if (choice == 'verify_upi' && mounted) {
       await UpiVerifySheet.open(
-        context: context,
+        context,
         service: widget.service,
         order: order,
         profile: widget.profile,

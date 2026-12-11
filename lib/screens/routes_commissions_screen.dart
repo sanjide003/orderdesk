@@ -292,7 +292,8 @@ class _RoutesCommissionsScreenState extends State<RoutesCommissionsScreen>
                               dayOfWeek: dayOfWeek,
                               assignedStaffId: st?.id ?? '',
                               assignedStaffName: st?.name ?? '',
-                              assignedStaffEmail: st?.email ?? '',
+                              assignedStaffEmail:
+                                  existing?.assignedStaffEmail ?? '',
                               assignedUnitId: u?.id ?? '',
                               assignedUnitName: u?.name ?? '',
                               customerIds: selectedCustIds.toList(),
@@ -812,20 +813,21 @@ class _RoutesCommissionsScreenState extends State<RoutesCommissionsScreen>
                     },
                   ),
                 ),
-          line1Right: activeRoute != null && pendingHandoverCash > 0
-              ? FilledButton.tonalIcon(
-                  style: CompactButtonStyles.filledTonal(primary),
-                  onPressed: () => _openCashHandoverDialog(
-                    route: activeRoute,
-                    unsettled: unsettledCashEntries,
-                    accounts: accounts,
-                  ),
-                  icon: const Icon(Icons.account_balance_wallet_outlined,
-                      size: 16),
-                  label: Text(
-                      '${s.t('handover_cash_btn')} ₹${pendingHandoverCash.toStringAsFixed(0)}'),
-                )
-              : null,
+          line1Trailing: [
+            if (activeRoute != null && pendingHandoverCash > 0)
+              FilledButton.tonalIcon(
+                style: CompactButtonStyles.filledTonal(primary),
+                onPressed: () => _openCashHandoverDialog(
+                  route: activeRoute,
+                  unsettled: unsettledCashEntries,
+                  accounts: accounts,
+                ),
+                icon: const Icon(Icons.account_balance_wallet_outlined,
+                    size: 16),
+                label: Text(
+                    '${s.t('handover_cash_btn')} ₹${pendingHandoverCash.toStringAsFixed(0)}'),
+              ),
+          ],
         ),
         Expanded(
           child: activeRoute == null
@@ -1009,16 +1011,18 @@ class _RoutesCommissionsScreenState extends State<RoutesCommissionsScreen>
             '${routes.length} ${s.t('routes_count_label')}',
             style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
           ),
-          line1Right: FilledButton.icon(
-            style: CompactButtonStyles.filled(primary),
-            onPressed: () => _openCreateOrEditRouteDialog(
-              staffList: staffList,
-              units: units,
-              customers: customers,
+          line1Trailing: [
+            FilledButton.icon(
+              style: CompactButtonStyles.filled(primary),
+              onPressed: () => _openCreateOrEditRouteDialog(
+                staffList: staffList,
+                units: units,
+                customers: customers,
+              ),
+              icon: const Icon(Icons.add, size: 17),
+              label: Text(s.t('new_route')),
             ),
-            icon: const Icon(Icons.add, size: 17),
-            label: Text(s.t('new_route')),
-          ),
+          ],
         ),
         Expanded(
           child: routes.isEmpty
@@ -1125,23 +1129,25 @@ class _RoutesCommissionsScreenState extends State<RoutesCommissionsScreen>
             '${s.t('commission_month_label')}: $_selectedMonthKey',
             style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
           ),
-          line1Right: OutlinedButton.icon(
-            onPressed: () async {
-              final picked = await showDatePicker(
-                context: context,
-                initialDate: DateTime.now(),
-                firstDate: DateTime(2023),
-                lastDate: DateTime(2035),
-              );
-              if (picked != null && mounted) {
-                setState(() {
-                  _selectedMonthKey = DateFormat('yyyy-MM').format(picked);
-                });
-              }
-            },
-            icon: const Icon(Icons.calendar_month_outlined, size: 16),
-            label: Text(s.t('change_month')),
-          ),
+          line1Trailing: [
+            OutlinedButton.icon(
+              onPressed: () async {
+                final picked = await showDatePicker(
+                  context: context,
+                  initialDate: DateTime.now(),
+                  firstDate: DateTime(2023),
+                  lastDate: DateTime(2035),
+                );
+                if (picked != null && mounted) {
+                  setState(() {
+                    _selectedMonthKey = DateFormat('yyyy-MM').format(picked);
+                  });
+                }
+              },
+              icon: const Icon(Icons.calendar_month_outlined, size: 16),
+              label: Text(s.t('change_month')),
+            ),
+          ],
         ),
         Expanded(
           child: summaryByStaff.isEmpty

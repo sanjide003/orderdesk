@@ -1046,17 +1046,18 @@ class _BranchTransfersScreenState extends State<BranchTransfersScreen>
                     },
                   ),
                 ),
-          line1Right: units.length >= 2
-              ? FilledButton.tonalIcon(
-                  style: CompactButtonStyles.filledTonal(primary),
-                  onPressed: () => _openCreateTransferSheet(
-                    units: units,
-                    prefillFromUnitId: activeUnit?.id,
-                  ),
-                  icon: const Icon(Icons.swap_horiz_rounded, size: 16),
-                  label: Text(s.t('new_stock_transfer')),
-                )
-              : null,
+          line1Trailing: [
+            if (units.length >= 2)
+              FilledButton.tonalIcon(
+                style: CompactButtonStyles.filledTonal(primary),
+                onPressed: () => _openCreateTransferSheet(
+                  units: units,
+                  prefillFromUnitId: activeUnit?.id,
+                ),
+                icon: const Icon(Icons.swap_horiz_rounded, size: 16),
+                label: Text(s.t('new_stock_transfer')),
+              ),
+          ],
           searchField: Row(
             children: [
               Expanded(
@@ -1205,30 +1206,36 @@ class _BranchTransfersScreenState extends State<BranchTransfersScreen>
         return Column(
           children: [
             CompactHeaderBar(
-              line1Left: Wrap(
-                spacing: 6,
-                children: [
-                  for (final f in const ['all', 'draft', 'dispatched', 'received'])
-                    ChoiceChip(
-                      label: Text(
-                        s.t('transfer_status_$f'),
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: Color(0xFF0F172A),
-                          fontWeight: FontWeight.w700,
+              line1Left: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final f in const ['all', 'draft', 'dispatched', 'received']) ...[
+                      ChoiceChip(
+                        label: Text(
+                          s.t('transfer_status_$f'),
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: Color(0xFF0F172A),
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
+                        selected: _transferFilter == f,
+                        onSelected: (_) => setState(() => _transferFilter = f),
                       ),
-                      selected: _transferFilter == f,
-                      onSelected: (_) => setState(() => _transferFilter = f),
-                    ),
-                ],
+                      const SizedBox(width: 6),
+                    ],
+                  ],
+                ),
               ),
-              line1Right: FilledButton.icon(
-                style: CompactButtonStyles.filled(primary),
-                onPressed: () => _openCreateTransferSheet(units: units),
-                icon: const Icon(Icons.add, size: 17),
-                label: Text(s.t('new_stock_transfer')),
-              ),
+              line1Trailing: [
+                FilledButton.icon(
+                  style: CompactButtonStyles.filled(primary),
+                  onPressed: () => _openCreateTransferSheet(units: units),
+                  icon: const Icon(Icons.add, size: 17),
+                  label: Text(s.t('new_stock_transfer')),
+                ),
+              ],
             ),
             Expanded(
               child: list.isEmpty
@@ -1404,41 +1411,46 @@ class _BranchTransfersScreenState extends State<BranchTransfersScreen>
         return Column(
           children: [
             CompactHeaderBar(
-              line1Left: Wrap(
-                spacing: 6,
-                children: [
-                  ChoiceChip(
-                    label: Text(
-                      s.t('open_requests_only'),
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: Color(0xFF0F172A),
-                        fontWeight: FontWeight.w700,
+              line1Left: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    ChoiceChip(
+                      label: Text(
+                        s.t('open_requests_only'),
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: Color(0xFF0F172A),
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
+                      selected: _reqFilter == 'open',
+                      onSelected: (_) => setState(() => _reqFilter = 'open'),
                     ),
-                    selected: _reqFilter == 'open',
-                    onSelected: (_) => setState(() => _reqFilter = 'open'),
-                  ),
-                  ChoiceChip(
-                    label: Text(
-                      s.t('all'),
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: Color(0xFF0F172A),
-                        fontWeight: FontWeight.w700,
+                    const SizedBox(width: 6),
+                    ChoiceChip(
+                      label: Text(
+                        s.t('all'),
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: Color(0xFF0F172A),
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
+                      selected: _reqFilter == 'all',
+                      onSelected: (_) => setState(() => _reqFilter = 'all'),
                     ),
-                    selected: _reqFilter == 'all',
-                    onSelected: (_) => setState(() => _reqFilter = 'all'),
-                  ),
-                ],
+                  ],
+                ),
               ),
-              line1Right: FilledButton.icon(
-                style: CompactButtonStyles.filled(primary),
-                onPressed: () => _openCreateProductionRequestDialog(units),
-                icon: const Icon(Icons.add, size: 17),
-                label: Text(s.t('new_production_request')),
-              ),
+              line1Trailing: [
+                FilledButton.icon(
+                  style: CompactButtonStyles.filled(primary),
+                  onPressed: () => _openCreateProductionRequestDialog(units),
+                  icon: const Icon(Icons.add, size: 17),
+                  label: Text(s.t('new_production_request')),
+                ),
+              ],
             ),
             Expanded(
               child: list.isEmpty

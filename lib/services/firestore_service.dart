@@ -3674,14 +3674,19 @@ class FirestoreService {
 
   // -------------------- Phase 11B: Branch Stock, Transfers & Production Requests --------------------
 
-  Stream<List<StockTransferModel>> watchStockTransfers() {
+  Stream<List<StockTransferModel>> watchStockTransfers({String? unitId}) {
+    final cleanUnit = unitId?.trim() ?? '';
     return _db
         .collection('stock_transfers')
         .orderBy('createdAt', descending: true)
         .snapshots()
         .map((snap) => snap.docs
             .map((d) => StockTransferModel.fromMap(d.id, d.data()))
-            .where((t) => !t.isDeleted)
+            .where((t) =>
+                !t.isDeleted &&
+                (cleanUnit.isEmpty ||
+                    t.fromUnitId == cleanUnit ||
+                    t.toUnitId == cleanUnit))
             .toList());
   }
 
