@@ -37,6 +37,8 @@ class DashboardScreen extends StatefulWidget {
   final VoidCallback? onOpenQuotationsReturns;
   final VoidCallback? onOpenGovernance;
   final VoidCallback? onOpenAnalyticsBackup;
+  final VoidCallback? onOpenBranchTransfers;
+  final VoidCallback? onOpenRoutesCommissions;
   final String currentRole;
   final void Function(String keyId)? onTogglePin;
 
@@ -66,6 +68,8 @@ class DashboardScreen extends StatefulWidget {
     this.onOpenQuotationsReturns,
     this.onOpenGovernance,
     this.onOpenAnalyticsBackup,
+    this.onOpenBranchTransfers,
+    this.onOpenRoutesCommissions,
     this.currentRole = 'owner',
     this.onTogglePin,
   });
@@ -700,6 +704,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
             title: s.t('tile_bills_print'),
             onTap: widget.onOpenBills,
           ),
+          _DashboardModuleDef(
+            keyId: 'routes_commissions',
+            icon: Icons.route_rounded,
+            color: Colors.teal.shade800,
+            title: s.t('tile_routes_commissions'),
+            onTap: widget.onOpenRoutesCommissions ??
+                () => widget.onNavigateTab(35),
+          ),
         ]
             .where((m) =>
                 RolePermissionMatrix.canAccessTab(widget.currentRole, m.keyId))
@@ -774,6 +786,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
             color: Colors.teal.shade700,
             title: s.t('tile_stock_ledger'),
             onTap: widget.onOpenStockLedger,
+          ),
+          _DashboardModuleDef(
+            keyId: 'branch_transfers',
+            icon: Icons.compare_arrows_rounded,
+            color: Colors.indigo.shade700,
+            title: s.t('tile_branch_transfers'),
+            onTap: widget.onOpenBranchTransfers ??
+                () => widget.onNavigateTab(34),
           ),
         ]
             .where((m) =>

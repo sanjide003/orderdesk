@@ -10,6 +10,7 @@ import '../models/business_unit_model.dart';
 import '../models/customer_model.dart';
 import '../models/delivery_rules.dart';
 import '../models/enterprise_models.dart';
+import '../models/expansion_models.dart';
 import '../models/manufacturing_models.dart';
 import '../models/message_log_model.dart';
 import '../models/order_model.dart';
@@ -871,7 +872,10 @@ class FirestoreService {
             .toList());
   }
 
-  Future<String> saveProductionBatch(ProductionBatchModel batchModel) async {
+  Future<String> saveProductionBatch(
+    ProductionBatchModel batchModel, {
+    String targetUnitId = 'unit_prod',
+  }) async {
     final docRef = batchModel.id.isEmpty
         ? _db.collection('production_batches').doc()
         : _db.collection('production_batches').doc(batchModel.id);
@@ -913,6 +917,7 @@ class FirestoreService {
           totalValue: ing.totalCost,
           sourceType: 'batch_raw',
           sourceId: docRef.id,
+          unitId: targetUnitId,
           date: savedBatch.productionDate,
           notes:
               'Batch ${savedBatch.batchNumber} (${savedBatch.productName} - ${savedBatch.packLabel})',
@@ -920,21 +925,30 @@ class FirestoreService {
       );
     }
 
-    // 2. Credit finished product pack stock & update latest unitCogs
+    // 2. Credit finished product pack stock & update latest unitCogs (+ target branch stock)
     if (savedBatch.productId.isNotEmpty && savedBatch.producedQty > 0) {
       final prodRef = _db.collection('products').doc(savedBatch.productId);
       final prodSnap = await prodRef.get();
       if (prodSnap.exists) {
         final prod = ProductModel.fromMap(prodSnap.id, prodSnap.data()!);
+        final cleanUnit = targetUnitId.trim();
         final updatedPacks = prod.packs.map((pk) {
           if (pk.label.trim().toLowerCase() ==
               savedBatch.packLabel.trim().toLowerCase()) {
             final nextFin = ((pk.finishedStock + savedBatch.producedQty) * 100)
                     .roundToDouble() /
                 100.0;
+            final nextBranches = Map<String, double>.from(pk.branchStocks);
+            if (cleanUnit.isNotEmpty) {
+              final curUnit = pk.exactBranchStock(cleanUnit);
+              nextBranches[cleanUnit] =
+                  ((curUnit + savedBatch.producedQty) * 100).roundToDouble() /
+                      100.0;
+            }
             return pk.copyWith(
               finishedStock: nextFin,
               unitCogs: savedBatch.unitCogs,
+              branchStocks: nextBranches,
             );
           }
           return pk;
@@ -965,6 +979,7 @@ class FirestoreService {
                   100.0,
           sourceType: 'batch_finished',
           sourceId: docRef.id,
+          unitId: targetUnitId,
           date: savedBatch.productionDate,
           notes: 'Batch ${savedBatch.batchNumber}',
         ).toMap(),
@@ -1343,13 +1358,23 @@ class FirestoreService {
       if (prod == null) continue;
 
       double unitCogs = 0;
+      final orderUnit = order.unitId.trim();
       final nextPacks = prod.packs.map((pk) {
         if (pk.label.trim().toLowerCase() ==
             meta.packLabel.trim().toLowerCase()) {
           unitCogs = pk.unitCogs;
           final nextStock =
               ((pk.finishedStock - deltaOut) * 100).roundToDouble() / 100.0;
-          return pk.copyWith(finishedStock: nextStock);
+          final nextBranches = Map<String, double>.from(pk.branchStocks);
+          if (orderUnit.isNotEmpty) {
+            final curBranch = pk.exactBranchStock(orderUnit);
+            nextBranches[orderUnit] =
+                ((curBranch - deltaOut) * 100).roundToDouble() / 100.0;
+          }
+          return pk.copyWith(
+            finishedStock: nextStock,
+            branchStocks: nextBranches,
+          );
         }
         return pk;
       }).toList();
@@ -2119,6 +2144,10 @@ class FirestoreService {
       'sale_documents',
       'purchase_orders',
       'payment_vouchers',
+      'stock_transfers',
+      'production_requests',
+      'delivery_routes',
+      'route_collections',
     ];
 
     final exportMap = <String, dynamic>{
@@ -2470,6 +2499,10 @@ class FirestoreService {
     'sale_documents',
     'purchase_orders',
     'payment_vouchers',
+    'stock_transfers',
+    'production_requests',
+    'delivery_routes',
+    'route_collections',
   };
 
   static const Set<String> _timestampFields = {
@@ -2478,6 +2511,10 @@ class FirestoreService {
     'deletedAt',
     'paidAt',
     'dispatchedAt',
+    'receivedAt',
+    'neededByDate',
+    'upiVerifiedAt',
+    'handoverAt',
     'billDate',
     'date',
     'docDate',
@@ -3632,6 +3669,630 @@ class FirestoreService {
       role: actorRole,
       summary:
           'Rejected outlet order from ${order.unitName.isNotEmpty ? order.unitName : order.customerName}${trimmedReason.isNotEmpty ? " ($trimmedReason)" : ""}',
+    );
+  }
+
+  // -------------------- Phase 11B: Branch Stock, Transfers & Production Requests --------------------
+
+  Stream<List<StockTransferModel>> watchStockTransfers() {
+    return _db
+        .collection('stock_transfers')
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs
+            .map((d) => StockTransferModel.fromMap(d.id, d.data()))
+            .where((t) => !t.isDeleted)
+            .toList());
+  }
+
+  Future<String> saveStockTransfer(StockTransferModel transfer) async {
+    final docRef = transfer.id.trim().isEmpty
+        ? _db.collection('stock_transfers').doc()
+        : _db.collection('stock_transfers').doc(transfer.id.trim());
+    final saved = transfer.copyWith(id: docRef.id);
+    await docRef.set(saved.toMap(), SetOptions(merge: true));
+    return docRef.id;
+  }
+
+  Future<void> dispatchStockTransfer({
+    required StockTransferModel transfer,
+    String actorEmail = '',
+    String actorRole = 'owner',
+  }) async {
+    if (transfer.sourceDeducted) return;
+    final fromUnit = transfer.fromUnitId.trim();
+    if (fromUnit.isEmpty || transfer.toUnitId.trim().isEmpty) {
+      throw StateError('Both source and destination units are required.');
+    }
+
+    final transferRef = transfer.id.trim().isEmpty
+        ? _db.collection('stock_transfers').doc()
+        : _db.collection('stock_transfers').doc(transfer.id.trim());
+    final now = DateTime.now();
+
+    final prodIds = transfer.items
+        .map((e) => e.productId.trim())
+        .where((e) => e.isNotEmpty)
+        .toSet();
+    final prodSnapshots = <String, ProductModel>{};
+    for (final pid in prodIds) {
+      final snap = await _db.collection('products').doc(pid).get();
+      if (snap.exists && snap.data() != null) {
+        prodSnapshots[pid] = ProductModel.fromMap(snap.id, snap.data()!);
+      }
+    }
+
+    final writeBatch = _db.batch();
+    final updatedProducts = <String, ProductModel>{};
+
+    for (final item in transfer.items) {
+      if (item.productId.trim().isEmpty || item.dispatchedQty <= 0) continue;
+      final prod = updatedProducts[item.productId] ?? prodSnapshots[item.productId];
+      if (prod == null) continue;
+      double unitCogs = item.unitCogs;
+      final nextPacks = prod.packs.map((pk) {
+        if (pk.label.trim().toLowerCase() ==
+            item.packLabel.trim().toLowerCase()) {
+          if (unitCogs <= 0) unitCogs = pk.unitCogs;
+          final nextBranches = Map<String, double>.from(pk.branchStocks);
+          final curSource = pk.exactBranchStock(fromUnit);
+          nextBranches[fromUnit] =
+              ((curSource - item.dispatchedQty) * 100).roundToDouble() / 100.0;
+          return pk.copyWith(branchStocks: nextBranches);
+        }
+        return pk;
+      }).toList();
+      updatedProducts[prod.id] = prod.copyWith(packs: nextPacks);
+
+      final mvRef = _db.collection('stock_movements').doc();
+      writeBatch.set(
+        mvRef,
+        StockMovementModel(
+          id: mvRef.id,
+          itemType: 'finished',
+          itemId: prod.id,
+          itemName: prod.name,
+          packLabel: item.packLabel,
+          direction: 'OUT',
+          qty: item.dispatchedQty,
+          unit: 'packs',
+          unitCost: unitCogs,
+          totalValue:
+              ((item.dispatchedQty * unitCogs) * 100).roundToDouble() / 100.0,
+          sourceType: 'branch_transfer_out',
+          sourceId: transferRef.id,
+          unitId: fromUnit,
+          date: now,
+          notes:
+              'Transfer ${transfer.transferNumber}: ${transfer.fromUnitName} -> ${transfer.toUnitName}',
+        ).toMap(),
+      );
+    }
+
+    for (final entry in updatedProducts.entries) {
+      writeBatch.set(
+        _db.collection('products').doc(entry.key),
+        {'packs': entry.value.packs.map((e) => e.toMap()).toList()},
+        SetOptions(merge: true),
+      );
+    }
+
+    final dispatched = transfer.copyWith(
+      id: transferRef.id,
+      status: 'dispatched',
+      sourceDeducted: true,
+      dispatchedAt: now,
+      createdByEmail: transfer.createdByEmail.isNotEmpty
+          ? transfer.createdByEmail
+          : actorEmail,
+    );
+    writeBatch.set(transferRef, dispatched.toMap(), SetOptions(merge: true));
+
+    if (transfer.linkedRequestId.trim().isNotEmpty) {
+      writeBatch.set(
+        _db.collection('production_requests').doc(transfer.linkedRequestId.trim()),
+        {
+          'status': 'dispatched',
+          'linkedTransferId': transferRef.id,
+          'updatedAt': Timestamp.fromDate(now),
+        },
+        SetOptions(merge: true),
+      );
+    }
+
+    await writeBatch.commit();
+    await logAudit(
+      action: 'DISPATCH_STOCK_TRANSFER',
+      entityType: 'stock_transfer',
+      entityId: transferRef.id,
+      role: actorRole,
+      summary:
+          'Dispatched ${transfer.transferNumber} (${transfer.fromUnitName} -> ${transfer.toUnitName}, ${transfer.totalDispatchedQty.toStringAsFixed(0)} units)',
+    );
+  }
+
+  Future<void> receiveStockTransfer({
+    required StockTransferModel transfer,
+    required Map<String, double> receivedQuantitiesByKey,
+    String receiverEmail = '',
+    String actorRole = 'owner',
+  }) async {
+    if (transfer.destinationCredited) return;
+    final toUnit = transfer.toUnitId.trim();
+    if (toUnit.isEmpty) return;
+
+    final transferRef = _db.collection('stock_transfers').doc(transfer.id);
+    final now = DateTime.now();
+
+    final prodIds = transfer.items
+        .map((e) => e.productId.trim())
+        .where((e) => e.isNotEmpty)
+        .toSet();
+    final prodSnapshots = <String, ProductModel>{};
+    for (final pid in prodIds) {
+      final snap = await _db.collection('products').doc(pid).get();
+      if (snap.exists && snap.data() != null) {
+        prodSnapshots[pid] = ProductModel.fromMap(snap.id, snap.data()!);
+      }
+    }
+
+    final writeBatch = _db.batch();
+    final updatedProducts = <String, ProductModel>{};
+    final finalizedItems = <StockTransferItem>[];
+
+    for (final item in transfer.items) {
+      final key = '${item.productId}__${item.packLabel.trim().toLowerCase()}';
+      final recQty =
+          (receivedQuantitiesByKey[key] ?? item.dispatchedQty).clamp(0.0, 999999.0);
+      finalizedItems.add(item.copyWith(receivedQty: recQty));
+
+      if (item.productId.trim().isEmpty || recQty <= 0) continue;
+      final prod = updatedProducts[item.productId] ?? prodSnapshots[item.productId];
+      if (prod == null) continue;
+
+      final nextPacks = prod.packs.map((pk) {
+        if (pk.label.trim().toLowerCase() ==
+            item.packLabel.trim().toLowerCase()) {
+          final nextBranches = Map<String, double>.from(pk.branchStocks);
+          final curDest = pk.exactBranchStock(toUnit);
+          nextBranches[toUnit] =
+              ((curDest + recQty) * 100).roundToDouble() / 100.0;
+          return pk.copyWith(branchStocks: nextBranches);
+        }
+        return pk;
+      }).toList();
+      updatedProducts[prod.id] = prod.copyWith(packs: nextPacks);
+
+      final mvRef = _db.collection('stock_movements').doc();
+      writeBatch.set(
+        mvRef,
+        StockMovementModel(
+          id: mvRef.id,
+          itemType: 'finished',
+          itemId: prod.id,
+          itemName: prod.name,
+          packLabel: item.packLabel,
+          direction: 'IN',
+          qty: recQty,
+          unit: 'packs',
+          unitCost: item.unitCogs,
+          totalValue: ((recQty * item.unitCogs) * 100).roundToDouble() / 100.0,
+          sourceType: 'branch_transfer_in',
+          sourceId: transfer.id,
+          unitId: toUnit,
+          date: now,
+          notes:
+              'Received ${transfer.transferNumber} at ${transfer.toUnitName}',
+        ).toMap(),
+      );
+    }
+
+    for (final entry in updatedProducts.entries) {
+      writeBatch.set(
+        _db.collection('products').doc(entry.key),
+        {'packs': entry.value.packs.map((e) => e.toMap()).toList()},
+        SetOptions(merge: true),
+      );
+    }
+
+    writeBatch.set(
+      transferRef,
+      {
+        'items': finalizedItems.map((e) => e.toMap()).toList(),
+        'status': 'received',
+        'destinationCredited': true,
+        'receivedAt': Timestamp.fromDate(now),
+        'receivedByEmail': receiverEmail.trim(),
+      },
+      SetOptions(merge: true),
+    );
+
+    if (transfer.linkedRequestId.trim().isNotEmpty) {
+      writeBatch.set(
+        _db.collection('production_requests').doc(transfer.linkedRequestId.trim()),
+        {
+          'status': 'fulfilled',
+          'linkedTransferId': transfer.id,
+          'updatedAt': Timestamp.fromDate(now),
+        },
+        SetOptions(merge: true),
+      );
+    }
+
+    await writeBatch.commit();
+    await logAudit(
+      action: 'RECEIVE_STOCK_TRANSFER',
+      entityType: 'stock_transfer',
+      entityId: transfer.id,
+      role: actorRole,
+      summary:
+          'Received ${transfer.transferNumber} at ${transfer.toUnitName}',
+    );
+  }
+
+  Future<void> adjustUnitBranchStock({
+    required ProductModel product,
+    required String packLabel,
+    required String unitId,
+    required double newQty,
+    String notes = '',
+  }) async {
+    final cleanUnit = unitId.trim();
+    if (cleanUnit.isEmpty) return;
+    double oldQty = 0;
+    double unitCogs = 0;
+    final nextPacks = product.packs.map((pk) {
+      if (pk.label.trim().toLowerCase() == packLabel.trim().toLowerCase()) {
+        oldQty = pk.exactBranchStock(cleanUnit);
+        unitCogs = pk.unitCogs;
+        final nextBranches = Map<String, double>.from(pk.branchStocks);
+        nextBranches[cleanUnit] = (newQty * 100).roundToDouble() / 100.0;
+        final nextTotal = nextBranches.isNotEmpty
+            ? nextBranches.values.fold<double>(0, (s, v) => s + v)
+            : newQty;
+        return pk.copyWith(
+          branchStocks: nextBranches,
+          finishedStock: (nextTotal * 100).roundToDouble() / 100.0,
+        );
+      }
+      return pk;
+    }).toList();
+
+    final writeBatch = _db.batch();
+    writeBatch.set(
+      _db.collection('products').doc(product.id),
+      {'packs': nextPacks.map((e) => e.toMap()).toList()},
+      SetOptions(merge: true),
+    );
+
+    final delta = ((newQty - oldQty) * 100).roundToDouble() / 100.0;
+    if (delta.abs() > 0.001) {
+      final mvRef = _db.collection('stock_movements').doc();
+      writeBatch.set(
+        mvRef,
+        StockMovementModel(
+          id: mvRef.id,
+          itemType: 'finished',
+          itemId: product.id,
+          itemName: product.name,
+          packLabel: packLabel,
+          direction: delta > 0 ? 'IN' : 'OUT',
+          qty: delta.abs(),
+          unit: 'packs',
+          unitCost: unitCogs,
+          totalValue: ((delta.abs() * unitCogs) * 100).roundToDouble() / 100.0,
+          sourceType: 'unit_adjustment',
+          sourceId: product.id,
+          unitId: cleanUnit,
+          date: DateTime.now(),
+          notes: notes.trim().isEmpty
+              ? 'Unit Stock Adjustment ($cleanUnit)'
+              : notes.trim(),
+        ).toMap(),
+      );
+    }
+    await writeBatch.commit();
+  }
+
+  Stream<List<ProductionRequestModel>> watchProductionRequests({String? unitId}) {
+    Query<Map<String, dynamic>> query = _db.collection('production_requests');
+    final cleanUnit = unitId?.trim() ?? '';
+    if (cleanUnit.isNotEmpty) {
+      query = query.where('requestingUnitId', isEqualTo: cleanUnit);
+    }
+    return query.snapshots().map((snap) {
+      final list = snap.docs
+          .map((d) => ProductionRequestModel.fromMap(d.id, d.data()))
+          .where((r) => !r.isDeleted)
+          .toList();
+      list.sort((a, b) {
+        if (a.isUrgent != b.isUrgent) return a.isUrgent ? -1 : 1;
+        return b.createdAt.compareTo(a.createdAt);
+      });
+      return list;
+    });
+  }
+
+  Future<String> saveProductionRequest(ProductionRequestModel req) async {
+    final docRef = req.id.trim().isEmpty
+        ? _db.collection('production_requests').doc()
+        : _db.collection('production_requests').doc(req.id.trim());
+    final saved = req.copyWith(id: docRef.id, updatedAt: DateTime.now());
+    await docRef.set(saved.toMap(), SetOptions(merge: true));
+    await logAudit(
+      action: req.id.trim().isEmpty
+          ? 'CREATE_PRODUCTION_REQUEST'
+          : 'UPDATE_PRODUCTION_REQUEST',
+      entityType: 'production_request',
+      entityId: docRef.id,
+      summary:
+          '${saved.requestNumber} · ${saved.requestingUnitName} (${saved.totalRequestedUnits.toStringAsFixed(0)} packs)',
+    );
+    return docRef.id;
+  }
+
+  Future<void> updateProductionRequestStatus({
+    required String requestId,
+    required String status,
+    String linkedBatchId = '',
+    String linkedTransferId = '',
+  }) async {
+    await _db.collection('production_requests').doc(requestId).set(
+      {
+        'status': status,
+        if (linkedBatchId.trim().isNotEmpty)
+          'linkedBatchId': linkedBatchId.trim(),
+        if (linkedTransferId.trim().isNotEmpty)
+          'linkedTransferId': linkedTransferId.trim(),
+        'updatedAt': Timestamp.fromDate(DateTime.now()),
+      },
+      SetOptions(merge: true),
+    );
+  }
+
+  // -------------------- Phase 11D: Dynamic UPI Verification --------------------
+
+  Future<void> verifyOrderUpiPayment({
+    required OrderModel order,
+    required String utrNumber,
+    required String verificationMethod, // 'utr_verified' | 'gateway_verified' | 'pending'
+    String? upiRefId,
+    bool markOrderPaid = true,
+    double? paidAmount,
+    String? accountId,
+  }) async {
+    final now = DateTime.now();
+    final cleanUtr = utrNumber.trim().toUpperCase();
+    final effectivePaid = markOrderPaid
+        ? (paidAmount ?? order.totalAmount).clamp(0.0, order.totalAmount)
+        : order.paidAmount;
+    final nextPayStatus = markOrderPaid
+        ? (effectivePaid >= order.totalAmount - 0.01
+            ? 'Paid'
+            : (effectivePaid > 0 ? 'Partial' : order.paymentStatus))
+        : order.paymentStatus;
+    final updated = order.copyWith(
+      paymentStatus: nextPayStatus,
+      paymentMode: markOrderPaid ? 'UPI / Online' : order.paymentMode,
+      paidAmount: effectivePaid,
+      paidAt: markOrderPaid ? (order.paidAt ?? now) : order.paidAt,
+      upiRefId: (upiRefId != null && upiRefId.trim().isNotEmpty)
+          ? upiRefId.trim()
+          : order.upiRefId,
+      upiTransactionUtr: cleanUtr.isNotEmpty ? cleanUtr : order.upiTransactionUtr,
+      upiVerificationStatus: verificationMethod,
+      upiVerifiedAt: markOrderPaid ? now : order.upiVerifiedAt,
+    );
+    await _db.collection('orders').doc(order.id).set(
+      updated.toMap(),
+      SetOptions(merge: true),
+    );
+    await logAudit(
+      action: markOrderPaid ? 'VERIFY_UPI_PAYMENT' : 'SAVE_UPI_REF',
+      entityType: 'order',
+      entityId: order.id,
+      summary:
+          'UPI (${order.displayInvoiceNumber}) ₹${effectivePaid.toStringAsFixed(0)} · Ref: ${updated.upiRefId} · UTR: $cleanUtr ($verificationMethod)',
+    );
+  }
+
+  // -------------------- Phase 11D: Delivery Routes & Salesman Commissions --------------------
+
+  Stream<List<DeliveryRouteModel>> watchDeliveryRoutes() {
+    return _db.collection('delivery_routes').snapshots().map((snap) {
+      final list = snap.docs
+          .map((d) => DeliveryRouteModel.fromMap(d.id, d.data()))
+          .where((r) => !r.isDeleted)
+          .toList();
+      list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      return list;
+    });
+  }
+
+  Future<String> saveDeliveryRoute(DeliveryRouteModel route) async {
+    final docRef = route.id.trim().isEmpty
+        ? _db.collection('delivery_routes').doc()
+        : _db.collection('delivery_routes').doc(route.id.trim());
+    final saved = route.copyWith(id: docRef.id);
+    await docRef.set(saved.toMap(), SetOptions(merge: true));
+    await logAudit(
+      action: route.id.trim().isEmpty ? 'ADD_DELIVERY_ROUTE' : 'EDIT_DELIVERY_ROUTE',
+      entityType: 'delivery_route',
+      entityId: docRef.id,
+      summary: '${saved.name} (${saved.dayOfWeek}) · ${saved.assignedStaffName}',
+    );
+    return docRef.id;
+  }
+
+  Future<void> softDeleteDeliveryRoute(String routeId) async {
+    await _db.collection('delivery_routes').doc(routeId).set(
+      {
+        'isDeleted': true,
+        'active': false,
+        'deletedAt': Timestamp.fromDate(DateTime.now()),
+      },
+      SetOptions(merge: true),
+    );
+  }
+
+  Stream<List<RouteCollectionEntry>> watchRouteCollections() {
+    return _db
+        .collection('route_collections')
+        .orderBy('date', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs
+            .map((d) => RouteCollectionEntry.fromMap(d.id, d.data()))
+            .where((c) => !c.isDeleted)
+            .toList());
+  }
+
+  Future<String> saveRouteCollection(RouteCollectionEntry entry) async {
+    final docRef = entry.id.trim().isEmpty
+        ? _db.collection('route_collections').doc()
+        : _db.collection('route_collections').doc(entry.id.trim());
+    final saved = entry.copyWith(id: docRef.id);
+    await docRef.set(saved.toMap(), SetOptions(merge: true));
+
+    if (saved.orderId.trim().isNotEmpty && saved.totalCollected > 0) {
+      final orderSnap =
+          await _db.collection('orders').doc(saved.orderId.trim()).get();
+      if (orderSnap.exists && orderSnap.data() != null) {
+        final o = OrderModel.fromMap(orderSnap.id, orderSnap.data()!);
+        final newPaid = (o.paidAmount + saved.totalCollected)
+            .clamp(0.0, o.totalAmount);
+        final nextStatus = newPaid >= o.totalAmount - 0.01
+            ? 'Paid'
+            : (newPaid > 0 ? 'Partial' : o.paymentStatus);
+        await _db.collection('orders').doc(o.id).set(
+          {
+            'paidAmount': newPaid,
+            'paymentStatus': nextStatus,
+            'paidAt': Timestamp.fromDate(saved.date),
+            if (saved.collectedUpi > 0 && saved.upiUtrRef.isNotEmpty)
+              'upiTransactionUtr': saved.upiUtrRef,
+            if (saved.collectedUpi > 0 && saved.upiUtrRef.isNotEmpty)
+              'upiVerificationStatus': 'utr_verified',
+            if (saved.routeId.isNotEmpty) 'routeId': saved.routeId,
+            if (saved.routeName.isNotEmpty) 'routeName': saved.routeName,
+            if (saved.staffId.isNotEmpty) 'salesmanId': saved.staffId,
+            if (saved.staffName.isNotEmpty) 'salesmanName': saved.staffName,
+          },
+          SetOptions(merge: true),
+        );
+      }
+    }
+
+    await logAudit(
+      action: 'RECORD_ROUTE_COLLECTION',
+      entityType: 'route_collection',
+      entityId: docRef.id,
+      summary:
+          '${saved.routeName} · ${saved.customerName} ₹${saved.totalCollected.toStringAsFixed(0)}',
+    );
+    return docRef.id;
+  }
+
+  Future<void> settleRouteCashHandover({
+    required List<RouteCollectionEntry> entries,
+    required String targetAccountId,
+    required String routeName,
+    required String staffName,
+  }) async {
+    final unsettled = entries
+        .where((e) => !e.handoverSettled && e.collectedCash > 0)
+        .toList();
+    if (unsettled.isEmpty) return;
+    final totalCash = unsettled.fold<double>(0, (s, e) => s + e.collectedCash);
+    final now = DateTime.now();
+    final batch = _db.batch();
+    for (final e in unsettled) {
+      batch.set(
+        _db.collection('route_collections').doc(e.id),
+        {
+          'handoverSettled': true,
+          'handoverAccountId': targetAccountId,
+          'handoverAt': Timestamp.fromDate(now),
+        },
+        SetOptions(merge: true),
+      );
+    }
+    final ledgerRef = _db.collection('ledger_entries').doc();
+    batch.set(
+      ledgerRef,
+      LedgerEntry(
+        id: ledgerRef.id,
+        type: 'income',
+        category: 'Route Cash Handover',
+        title: 'Route Handover: $routeName ($staffName)',
+        amount: totalCash,
+        accountId: targetAccountId,
+        paymentMode: 'Cash',
+        date: now,
+        notes: '${unsettled.length} stop collections settled',
+        createdAt: now,
+      ).toMap(),
+    );
+    await batch.commit();
+    await logAudit(
+      action: 'SETTLE_ROUTE_HANDOVER',
+      entityType: 'route_collection',
+      summary:
+          '$routeName ($staffName) handed over ₹${totalCash.toStringAsFixed(0)} cash',
+    );
+  }
+
+  Future<void> postCommissionToPayroll({
+    required StaffModel staff,
+    required String monthKey,
+    required double commissionAmount,
+  }) async {
+    final runId = '${monthKey}_${staff.id}';
+    final runRef = _db.collection('payroll_runs').doc(runId);
+    final snap = await runRef.get();
+    final now = DateTime.now();
+    if (snap.exists && snap.data() != null) {
+      final existing = PayrollRunModel.fromMap(snap.id, snap.data()!);
+      final nextNet = (existing.baseSalary +
+              commissionAmount -
+              existing.deductions -
+              existing.advanceDeducted)
+          .clamp(0.0, 99999999.0);
+      await runRef.set(
+        existing
+            .copyWith(
+              overtimeBonus: commissionAmount,
+              netPayable: nextNet,
+            )
+            .toMap(),
+        SetOptions(merge: true),
+      );
+    } else {
+      final nextNet = staff.baseSalary + commissionAmount;
+      await runRef.set(
+        PayrollRunModel(
+          id: runId,
+          monthKey: monthKey,
+          staffId: staff.id,
+          staffName: staff.name,
+          staffRole: staff.role,
+          baseSalary: staff.baseSalary,
+          overtimeBonus: commissionAmount,
+          deductions: 0,
+          advanceDeducted: 0,
+          netPayable: nextNet,
+          status: 'draft',
+          notes: 'Auto-posted route sales commission',
+          createdAt: now,
+        ).toMap(),
+        SetOptions(merge: true),
+      );
+    }
+    await logAudit(
+      action: 'POST_COMMISSION_PAYROLL',
+      entityType: 'payroll_run',
+      entityId: runId,
+      summary:
+          'Posted ₹${commissionAmount.toStringAsFixed(0)} commission for ${staff.name} ($monthKey)',
     );
   }
 }

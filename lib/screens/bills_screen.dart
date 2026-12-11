@@ -8,6 +8,7 @@ import '../services/app_strings.dart';
 import '../services/firestore_service.dart';
 import '../services/pdf_document_service.dart';
 import '../services/template_engine.dart';
+import '../services/thermal_printer_service.dart';
 import '../services/ui_helpers.dart';
 import '../widgets/compact_ui.dart';
 
@@ -582,6 +583,28 @@ class _BillsScreenState extends State<BillsScreen> {
                                       label: Text(s.t('packing_slip_pdf'),
                                           style:
                                               const TextStyle(fontSize: 11.5)),
+                                    ),
+                                    OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
+                                        foregroundColor: primary,
+                                      ),
+                                      onPressed: _busy
+                                          ? null
+                                          : () => ThermalPrinterService
+                                                  .printOrderReceipt(
+                                                context,
+                                                order: o,
+                                                profile: widget.profile,
+                                                s: s,
+                                              ),
+                                      icon: const Icon(
+                                          Icons.receipt_long_outlined,
+                                          size: 15),
+                                      label: Text(
+                                        '${s.t("thermal_print_direct")} (${widget.profile.thermalPaperWidthMm}mm)',
+                                        style: const TextStyle(fontSize: 11.5),
+                                      ),
                                     ),
                                   ],
                                 ),

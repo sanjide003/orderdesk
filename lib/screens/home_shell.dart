@@ -24,6 +24,7 @@ import '../widgets/update_dialog.dart';
 import 'analytics_backup_screen.dart';
 import 'bills_screen.dart';
 import 'bin_screen.dart';
+import 'branch_transfers_screen.dart';
 import 'bulk_whatsapp_screen.dart';
 import 'cash_bank_screen.dart';
 import 'customers_screen.dart';
@@ -45,6 +46,7 @@ import 'purchase_orders_screen.dart';
 import 'purchases_screen.dart';
 import 'quotations_returns_screen.dart';
 import 'raw_materials_screen.dart';
+import 'routes_commissions_screen.dart';
 import 'sale_documents_screen.dart';
 import 'settings_screen.dart';
 import 'staff_payroll_screen.dart';
@@ -553,6 +555,14 @@ class _HomeShellState extends State<HomeShell> {
                                               Icons.picture_as_pdf_rounded,
                                           label: s.t('tile_bills_print'),
                                         ),
+                                        _SidebarItem(
+                                          keyId: 'routes_commissions',
+                                          index: 35,
+                                          icon: Icons.route_outlined,
+                                          selectedIcon: Icons.route_rounded,
+                                          label:
+                                              s.t('tile_routes_commissions'),
+                                        ),
                                       ],
                                     ),
                                     _SidebarCategory(
@@ -637,6 +647,14 @@ class _HomeShellState extends State<HomeShell> {
                                           icon: Icons.warehouse_outlined,
                                           selectedIcon: Icons.warehouse_rounded,
                                           label: s.t('tile_stock_ledger'),
+                                        ),
+                                        _SidebarItem(
+                                          keyId: 'branch_transfers',
+                                          index: 34,
+                                          icon: Icons.compare_arrows_outlined,
+                                          selectedIcon:
+                                              Icons.compare_arrows_rounded,
+                                          label: s.t('tile_branch_transfers'),
                                         ),
                                       ],
                                     ),
@@ -1201,6 +1219,42 @@ class _HomeShellState extends State<HomeShell> {
                                     );
                                   }
 
+                                  void openBranchTransfers() {
+                                    if (isDesktop) {
+                                      selectTab(34);
+                                      return;
+                                    }
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => BranchTransfersScreen(
+                                          service: _service,
+                                          profile: profile,
+                                          products: products,
+                                          s: s,
+                                        ),
+                                      ),
+                                    );
+                                  }
+
+                                  void openRoutesCommissions() {
+                                    if (isDesktop) {
+                                      selectTab(35);
+                                      return;
+                                    }
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => RoutesCommissionsScreen(
+                                          service: _service,
+                                          profile: profile,
+                                          orders: orders,
+                                          s: s,
+                                        ),
+                                      ),
+                                    );
+                                  }
+
                                   Future<void> togglePinTab(String keyId) async {
                                     final next =
                                         List<String>.from(profile.pinnedTabs);
@@ -1250,6 +1304,10 @@ class _HomeShellState extends State<HomeShell> {
                                       onOpenGovernance: openGovernance,
                                       onOpenAnalyticsBackup:
                                           openAnalyticsBackup,
+                                      onOpenBranchTransfers:
+                                          openBranchTransfers,
+                                      onOpenRoutesCommissions:
+                                          openRoutesCommissions,
                                       currentRole: currentRole,
                                       onTogglePin: togglePinTab,
                                     ),
@@ -1557,6 +1615,20 @@ class _HomeShellState extends State<HomeShell> {
                                       orders: orders,
                                       s: s,
                                       isCustomerMode: false,
+                                      embedded: true,
+                                    ),
+                                    BranchTransfersScreen(
+                                      service: _service,
+                                      profile: profile,
+                                      products: products,
+                                      s: s,
+                                      embedded: true,
+                                    ),
+                                    RoutesCommissionsScreen(
+                                      service: _service,
+                                      profile: profile,
+                                      orders: orders,
+                                      s: s,
                                       embedded: true,
                                     ),
                                   ];

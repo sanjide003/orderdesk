@@ -377,6 +377,54 @@ class _ErpPlanScreenState extends State<ErpPlanScreen> {
         'ഡെസ്ക്ടോപ്പ് ഷോർട്ട്കട്ടുകൾ: F1 (ഷോർട്ട്കട്ട് ബാർ), F2 (പുതിയ ഓർഡർ), F3 (ബില്ലുകൾ), F4 (POS), F5 (കസ്റ്റമേഴ്സ്), F6 (ഉൽപ്പന്നങ്ങൾ), F7 (ടെംപ്ലേറ്റുകൾ), F8 (ക്യാഷ് & ബാങ്ക്), F9 (സെറ്റിംഗ്സ്), Ctrl+K (സെർച്ച്), Ctrl+L (ഭാഷ മാറ്റൽ).',
       ],
     ),
+    _GuideSectionItem(
+      id: 'branch_transfers',
+      categoryId: 'purchase_stock',
+      categoryLabel: 'പർച്ചേസ് & സ്റ്റോക്ക്',
+      titleMl: 'ബ്രാഞ്ച് സ്റ്റോക്ക്, ട്രാൻസ്ഫറുകൾ & പ്രൊഡക്ഷൻ ക്യൂ',
+      subtitleEn: 'Unit Stock Matrix, Inter-Unit Transfers (STN) & Production Requests (PRQ)',
+      icon: Icons.compare_arrows_rounded,
+      color: Color(0xFF4338CA),
+      summaryMl:
+          'ഹെഡ് ഓഫീസ്, പ്രൊഡക്ഷൻ, റീട്ടെയിൽ, ഹോൾസെയിൽ, ഡിസ്ട്രിബ്യൂഷൻ എന്നീ യൂണിറ്റുകളുടെ സ്റ്റോക്ക് പ്രത്യേകം ട്രാക്ക് ചെയ്യാനും, ഇന്റർ-യൂണിറ്റ് ട്രാൻസ്ഫർ (STN) നടത്താനും ഔട്ട്‌ലെറ്റ് റിക്വസ്റ്റുകൾ (PRQ) പ്രൊഡക്ഷനിലേക്ക് അയക്കാനും ഉപയോഗിക്കാം.',
+      stepsMl: [
+        'യൂണിറ്റ് സ്റ്റോക്ക് മാട്രിക്സ് ടാബിൽ ഓരോ ബ്രാഞ്ചിലും ബാക്കിയുള്ള സ്റ്റോക്ക് കാണാം.',
+        'സ്റ്റോക്ക് ട്രാൻസ്ഫർ (STN): ഹെഡ് ഓഫീസിൽ നിന്നോ പ്രൊഡക്ഷനിൽ നിന്നോ മറ്റു യൂണിറ്റുകളിലേക്ക് 2-ഘട്ടമായി (Dispatch -> Receive) സ്റ്റോക്ക് അയക്കാം.',
+        'ഔട്ട്‌ലെറ്റ് പോർട്ടലിൽ നിന്ന് വരുന്ന പ്രൊഡക്ഷൻ റിക്വസ്റ്റുകൾ (PRQ) അംഗീകരിച്ച് നിർമ്മാണ ബാച്ചിലേക്കോ ട്രാൻസ്ഫറിലേക്കോ മാറ്റാം.',
+      ],
+    ),
+    _GuideSectionItem(
+      id: 'routes_commissions',
+      categoryId: 'sales',
+      categoryLabel: 'ഹോം & സെയിൽസ്',
+      titleMl: 'ഡെലിവറി റൂട്ടുകൾ & സെയിൽസ്‌മാൻ കമ്മീഷൻ',
+      subtitleEn: 'Delivery Beats, Route Collections, Cash Handover & Payroll Commission',
+      icon: Icons.route_rounded,
+      color: Color(0xFF0F766E),
+      summaryMl:
+          'ദിവസേനയുള്ള ഡെലിവറി ബീറ്റ് റൂട്ടുകൾ തയ്യാറാക്കാനും, ഓരോ സ്റ്റോപ്പിലെയും കളക്ഷനുകൾ (Cash/UPI/Cheque) രേഖപ്പെടുത്താനും, ഡെലിവറി പണം ക്യാഷ് & ബാങ്കിലേക്ക് ഹാൻഡ്ഓവർ ചെയ്യാനും ഉപയോഗിക്കാം.',
+      stepsMl: [
+        'Routes Setup-ൽ റൂട്ട് പേരും സ്ഥിരം സെയിൽസ്‌മാനും കമ്മീഷൻ ശതമാനവും (%) സെറ്റ് ചെയ്യുക.',
+        'Route & Collections-ൽ ഓർഡറുകൾ റൂട്ടിലേക്ക് അസൈൻ ചെയ്ത് കളക്ഷനുകൾ രേഖപ്പെടുത്തി Cash Handover വഴി ക്യാഷ്/ബാങ്ക് അക്കൗണ്ടിലേക്ക് മാറ്റാം.',
+        'Commissions & Payroll ടാബിൽ മാസാന്ത്യ സെയിൽസ്‌മാൻ കമ്മീഷൻ കണക്കാക്കി സ്റ്റാഫ് പേറോൾ വൗച്ചറിലേക്ക് നേരിട്ട് പോസ്റ്റ് ചെയ്യാം.',
+      ],
+    ),
+    _GuideSectionItem(
+      id: 'hardware_upi_upgrade',
+      categoryId: 'system',
+      categoryLabel: 'സിസ്റ്റം & യൂണിറ്റുകൾ',
+      titleMl: 'ബാർകോഡ് സ്കാൻ, ബ്ലൂടൂത്ത് തെർമൽ പ്രിന്റ് & UPI വെരിഫിക്കേഷൻ',
+      subtitleEn: 'Camera/USB Barcode, 58mm/80mm Bluetooth ESC/POS & Dynamic UPI UTR Match',
+      icon: Icons.qr_code_scanner_rounded,
+      color: Color(0xFF0369A1),
+      summaryMl:
+          'മൊബൈൽ ക്യാമറ വഴിയോ USB സ്കാനർ വഴിയോ ബാർകോഡ് സ്കാൻ ചെയ്ത് ബില്ലിംഗ് നടത്താം, 58mm/80mm ബ്ലൂടൂത്ത് തെർമൽ പ്രിന്ററിൽ നേരിട്ട് പ്രിന്റ് ചെയ്യാം, കൂടാതെ 12-അക്ക UTR വഴി UPI പേയ്മെന്റുകൾ ഉറപ്പിക്കാം.',
+      stepsMl: [
+        'ഉൽപ്പന്നങ്ങളുടെ പാക്കുകളിൽ ബാർകോഡ്/SKU ചേർത്താൽ POS-ലും പുതിയ ഓർഡറിലും "Scan" ബട്ടൺ വഴി ഉടൻ കാർട്ടിൽ ചേർക്കാം.',
+        'Settings -> QR & പേ എന്നതിൽ പെയർ ചെയ്ത ബ്ലൂടൂത്ത് പ്രിന്റർ തിരഞ്ഞെടുത്ത് 58mm അല്ലെങ്കിൽ 80mm പേപ്പർ സൈസും Auto-Print-ഉം സെറ്റ് ചെയ്യാം.',
+        'ഓർഡറുകളിലെയും POS ബില്ലുകളിലെയും "Verify UPI" വഴി Dynamic Reference (trRef)-ഉം 12-അക്ക UTR നമ്പറും സേവ് ചെയ്ത് പേയ്മെന്റ് ഉറപ്പിക്കാം.',
+      ],
+    ),
   ];
 
   @override

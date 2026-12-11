@@ -35,6 +35,8 @@ class VoucherTypeKey {
   static const String purchaseBill = 'purchase_bill';
   static const String paymentOut = 'payment_out';
   static const String debitNote = 'debit_note';
+  static const String stockTransfer = 'stock_transfer';
+  static const String productionRequest = 'production_request';
 
   static const List<String> allKeys = [
     saleInvoice,
@@ -49,6 +51,8 @@ class VoucherTypeKey {
     purchaseBill,
     paymentOut,
     debitNote,
+    stockTransfer,
+    productionRequest,
   ];
 }
 
@@ -174,6 +178,8 @@ class DocumentSeriesConfig {
       VoucherTypeKey.purchaseBill: const DocumentSeriesConfig(prefix: 'PB-'),
       VoucherTypeKey.paymentOut: const DocumentSeriesConfig(prefix: 'PAYOUT-'),
       VoucherTypeKey.debitNote: const DocumentSeriesConfig(prefix: 'DN-'),
+      VoucherTypeKey.stockTransfer: const DocumentSeriesConfig(prefix: 'STN-'),
+      VoucherTypeKey.productionRequest: const DocumentSeriesConfig(prefix: 'PRQ-'),
     };
   }
 }

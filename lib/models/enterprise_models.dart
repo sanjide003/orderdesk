@@ -584,6 +584,8 @@ class RolePermissionMatrix {
       'bin',
       'governance',
       'analytics_backup',
+      'branch_transfers',
+      'routes_commissions',
     },
     'accountant': {
       'home',
@@ -611,6 +613,8 @@ class RolePermissionMatrix {
       'customers',
       'erp_plan',
       'analytics_backup',
+      'branch_transfers',
+      'routes_commissions',
     },
     'sales': {
       'home',
@@ -631,6 +635,8 @@ class RolePermissionMatrix {
       'bulk_whatsapp',
       'message_logs',
       'erp_plan',
+      'branch_transfers',
+      'routes_commissions',
     },
     'warehouse': {
       'home',
@@ -647,6 +653,7 @@ class RolePermissionMatrix {
       'sale_return',
       'purchase_return',
       'erp_plan',
+      'branch_transfers',
     },
     'production': {
       'home',
@@ -663,6 +670,7 @@ class RolePermissionMatrix {
       'sale_return',
       'purchase_return',
       'erp_plan',
+      'branch_transfers',
     },
     'outlet_partner': {
       'outlet_portal',

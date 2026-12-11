@@ -8,8 +8,10 @@ import '../models/order_model.dart';
 import '../models/purchase_models.dart';
 import '../models/voucher_models.dart';
 import '../services/app_strings.dart';
+import '../services/esc_pos_builder.dart';
 import '../services/firestore_service.dart';
 import '../services/pincode_service.dart';
+import '../services/thermal_printer_service.dart';
 import '../services/ui_helpers.dart';
 import '../widgets/brand_media_widgets.dart';
 
@@ -99,6 +101,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final Map<String, TextEditingController> _seriesNextCtrls = {};
   final Map<String, TextEditingController> _seriesPadCtrls = {};
 
+  // Phase 11+ Thermal Printer, UPI Verification & Commissions
+  late String _thermalPrinterName;
+  late String _thermalPrinterAddress;
+  late int _thermalPaperWidthMm;
+  late bool _autoPrintReceiptOnPos;
+  List<BluetoothPrinterDevice> _bondedPrinters = [];
+  bool _loadingPrinters = false;
+  late String _upiGatewayMode;
+  late TextEditingController _upiVerifyApiUrlCtrl;
+  late TextEditingController _upiMerchantIdCtrl;
+  late TextEditingController _defaultCommissionPctCtrl;
+  late bool _autoPostCommissionToPayroll;
+
   static const List<int> _presetColors = [
     0xFF0F766E,
     0xFF1D4ED8,
@@ -135,6 +150,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _thresholdCtrl = TextEditingController();
     _belowCtrl = TextEditingController();
     _lockedPeriodMonthCtrl = TextEditingController();
+    _upiVerifyApiUrlCtrl = TextEditingController();
+    _upiMerchantIdCtrl = TextEditingController();
+    _defaultCommissionPctCtrl = TextEditingController();
     _applyFromData(widget.profile, widget.rules);
   }
 
@@ -214,6 +232,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _seriesNextCtrls[key] = TextEditingController(text: '${cfg.nextNumber}');
       _seriesPadCtrls[key] = TextEditingController(text: '${cfg.padding}');
     }
+    _thermalPrinterName = profile.thermalPrinterName;
+    _thermalPrinterAddress = profile.thermalPrinterAddress;
+    _thermalPaperWidthMm = profile.thermalPaperWidthMm == 80 ? 80 : 58;
+    _autoPrintReceiptOnPos = profile.autoPrintReceiptOnPos;
+    _upiGatewayMode = profile.upiGatewayMode == 'webhook_proxy'
+        ? 'webhook_proxy'
+        : 'manual_utr';
+    _upiVerifyApiUrlCtrl.text = profile.upiVerifyApiUrl;
+    _upiMerchantIdCtrl.text = profile.upiMerchantId;
+    _defaultCommissionPctCtrl.text =
+        profile.defaultSalesCommissionPercent.toStringAsFixed(1);
+    _autoPostCommissionToPayroll = profile.autoPostCommissionToPayroll;
   }
 
   @override
@@ -242,6 +272,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _thresholdCtrl.dispose();
     _belowCtrl.dispose();
     _lockedPeriodMonthCtrl.dispose();
+    _upiVerifyApiUrlCtrl.dispose();
+    _upiMerchantIdCtrl.dispose();
+    _defaultCommissionPctCtrl.dispose();
     for (final c in _customValueCtrls) {
       c.dispose();
     }
@@ -255,6 +288,66 @@ class _SettingsScreenState extends State<SettingsScreen> {
       c.dispose();
     }
     super.dispose();
+  }
+
+  Future<void> _scanThermalPrinters(AppStrings s) async {
+    setState(() => _loadingPrinters = true);
+    try {
+      final list = await ThermalPrinterService.getBondedPrinters();
+      if (!mounted) return;
+      setState(() {
+        _bondedPrinters = list;
+        _loadingPrinters = false;
+      });
+      if (list.isEmpty) {
+        UiHelpers.showFeedback(
+          context,
+          ThermalPrinterService.supportsDirectBluetooth
+              ? s.t('no_bt_printers_found')
+              : s.t('bt_android_only_note'),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _loadingPrinters = false);
+        UiHelpers.showFeedback(context, s.t('action_failed'), isError: true);
+      }
+    }
+  }
+
+  Future<void> _sendThermalTestPrint(
+      BusinessProfile liveProfile, AppStrings s) async {
+    if (!ThermalPrinterService.supportsDirectBluetooth ||
+        _thermalPrinterAddress.trim().isEmpty) {
+      UiHelpers.showFeedback(
+        context,
+        s.t('select_bt_printer_first'),
+        isError: true,
+      );
+      return;
+    }
+    final previewProf = liveProfile.copyWith(
+      brandName: _brandCtrl.text.trim().isEmpty
+          ? liveProfile.brandName
+          : _brandCtrl.text.trim(),
+      thermalPrinterName: _thermalPrinterName,
+      thermalPrinterAddress: _thermalPrinterAddress,
+      thermalPaperWidthMm: _thermalPaperWidthMm,
+    );
+    final raw = EscPosReceiptBuilder.buildTestPage(
+      profile: previewProf,
+      paperWidthMm: _thermalPaperWidthMm,
+    );
+    final ok = await ThermalPrinterService.printRawEscPos(
+      address: _thermalPrinterAddress.trim(),
+      bytes: raw,
+    );
+    if (!mounted) return;
+    UiHelpers.showFeedback(
+      context,
+      ok ? s.t('thermal_print_sent') : s.t('action_failed'),
+      isError: !ok,
+    );
   }
 
   Future<void> _lookupBusinessPincode(String raw, AppStrings s) async {
@@ -532,6 +625,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     .clamp(2, 8),
               ),
           },
+          thermalPrinterName: _thermalPrinterName.trim(),
+          thermalPrinterAddress: _thermalPrinterAddress.trim(),
+          thermalPaperWidthMm: _thermalPaperWidthMm,
+          autoPrintReceiptOnPos: _autoPrintReceiptOnPos,
+          upiGatewayMode: _upiGatewayMode,
+          upiVerifyApiUrl: _upiVerifyApiUrlCtrl.text.trim(),
+          upiMerchantId: _upiMerchantIdCtrl.text.trim(),
+          defaultSalesCommissionPercent:
+              (double.tryParse(_defaultCommissionPctCtrl.text.trim()) ?? 2.0)
+                  .clamp(0.0, 50.0),
+          autoPostCommissionToPayroll: _autoPostCommissionToPayroll,
         ),
       );
       await widget.service.saveDeliveryRules(
@@ -1141,7 +1245,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     ),
                                   ),
                                 ],
-                                const SizedBox(height: 10),
+                                  const SizedBox(height: 10),
                                 SizedBox(
                                   width: double.infinity,
                                   child: FilledButton.icon(
@@ -1164,6 +1268,187 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ],
                             );
                           },
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      _CardBox(
+                        title: s.t('upi_verify_settings_title'),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              s.t('upi_verify_settings_sub'),
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: Colors.grey.shade600,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            SizedBox(
+                              width: double.infinity,
+                              child: SegmentedButton<String>(
+                                segments: [
+                                  ButtonSegment(
+                                    value: 'manual_utr',
+                                    label: Text(s.t('upi_mode_manual_utr'),
+                                        style: const TextStyle(fontSize: 11.5)),
+                                  ),
+                                  ButtonSegment(
+                                    value: 'webhook_proxy',
+                                    label: Text(s.t('upi_mode_webhook'),
+                                        style: const TextStyle(fontSize: 11.5)),
+                                  ),
+                                ],
+                                selected: {_upiGatewayMode},
+                                onSelectionChanged: (sel) => setState(
+                                    () => _upiGatewayMode = sel.first),
+                              ),
+                            ),
+                            if (_upiGatewayMode == 'webhook_proxy') ...[
+                              const SizedBox(height: 10),
+                              _field(_upiVerifyApiUrlCtrl,
+                                  s.t('upi_gateway_url_label')),
+                              _field(_upiMerchantIdCtrl,
+                                  s.t('upi_merchant_id_label')),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      _CardBox(
+                        title: s.t('thermal_printer_settings'),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              ThermalPrinterService.supportsDirectBluetooth
+                                  ? s.t('thermal_printer_sub')
+                                  : s.t('bt_android_only_note'),
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: Colors.grey.shade600,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 8),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFF8FAFC),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(color: Colors.black12),
+                                    ),
+                                    child: Text(
+                                      _thermalPrinterAddress.isEmpty
+                                          ? s.t('no_printer_selected')
+                                          : '${_thermalPrinterName.isNotEmpty ? _thermalPrinterName : "Printer"} ($_thermalPrinterAddress)',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                FilledButton.tonalIcon(
+                                  onPressed: _loadingPrinters
+                                      ? null
+                                      : () => _scanThermalPrinters(s),
+                                  icon: _loadingPrinters
+                                      ? const SizedBox(
+                                          width: 14,
+                                          height: 14,
+                                          child: CircularProgressIndicator(
+                                              strokeWidth: 2),
+                                        )
+                                      : const Icon(
+                                          Icons.bluetooth_searching_rounded,
+                                          size: 16),
+                                  label: Text(s.t('scan_printers_btn')),
+                                ),
+                              ],
+                            ),
+                            if (_bondedPrinters.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              DropdownButtonFormField<String>(
+                                initialValue: _bondedPrinters.any((d) =>
+                                        d.address == _thermalPrinterAddress)
+                                    ? _thermalPrinterAddress
+                                    : null,
+                                isDense: true,
+                                decoration: InputDecoration(
+                                  labelText: s.t('paired_bt_printers'),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                ),
+                                items: _bondedPrinters
+                                    .map((d) => DropdownMenuItem(
+                                          value: d.address,
+                                          child:
+                                              Text('${d.name} (${d.address})'),
+                                        ))
+                                    .toList(),
+                                onChanged: (addr) {
+                                  if (addr == null) return;
+                                  final dev = _bondedPrinters
+                                      .firstWhere((d) => d.address == addr);
+                                  setState(() {
+                                    _thermalPrinterAddress = dev.address;
+                                    _thermalPrinterName = dev.name;
+                                  });
+                                },
+                              ),
+                            ],
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: SegmentedButton<int>(
+                                    segments: const [
+                                      ButtonSegment(
+                                          value: 58, label: Text('58mm')),
+                                      ButtonSegment(
+                                          value: 80, label: Text('80mm')),
+                                    ],
+                                    selected: {_thermalPaperWidthMm},
+                                    onSelectionChanged: (sel) => setState(
+                                        () => _thermalPaperWidthMm = sel.first),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                OutlinedButton.icon(
+                                  onPressed: () =>
+                                      _sendThermalTestPrint(liveProfile, s),
+                                  icon: const Icon(Icons.print_outlined,
+                                      size: 16),
+                                  label: Text(s.t('test_print_btn')),
+                                ),
+                              ],
+                            ),
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              dense: true,
+                              title: Text(
+                                s.t('auto_print_pos_label'),
+                                style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600),
+                              ),
+                              subtitle: Text(
+                                s.t('auto_print_pos_sub'),
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                              value: _autoPrintReceiptOnPos,
+                              onChanged: (v) =>
+                                  setState(() => _autoPrintReceiptOnPos = v),
+                            ),
+                          ],
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -1695,6 +1980,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                         borderRadius: BorderRadius.circular(10)),
                                   ),
                                 ),
+                                const Divider(height: 16),
+                                _sectionSubhead(s.t('erp_commission_settings')),
+                                _field(
+                                  _defaultCommissionPctCtrl,
+                                  s.t('default_commission_pct'),
+                                  type: const TextInputType.numberWithOptions(
+                                      decimal: true),
+                                ),
+                                SwitchListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  dense: true,
+                                  title: Text(
+                                    s.t('auto_post_commission_payroll'),
+                                    style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600),
+                                  ),
+                                  value: _autoPostCommissionToPayroll,
+                                  onChanged: (v) => setState(() =>
+                                      _autoPostCommissionToPayroll = v),
+                                ),
                                 const SizedBox(height: 10),
                                 SizedBox(
                                   width: double.infinity,
@@ -1895,6 +2201,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         return s.t('tile_payment_out');
       case VoucherTypeKey.debitNote:
         return s.t('tile_purchase_return');
+      case VoucherTypeKey.stockTransfer:
+        return s.t('tile_branch_transfers');
+      case VoucherTypeKey.productionRequest:
+        return s.t('tab_production_queue');
       default:
         return typeKey;
     }

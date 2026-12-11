@@ -108,18 +108,21 @@ def main() -> None:
     manifest_path = Path("android/app/src/main/AndroidManifest.xml")
     if manifest_path.exists():
         m = manifest_path.read_text()
-        if "android.permission.INTERNET" not in m:
-            m = m.replace(
-                "<application",
-                '<uses-permission android:name="android.permission.INTERNET"/>\n    <application',
-                1,
-            )
-        if "android.permission.REQUEST_INSTALL_PACKAGES" not in m:
-            m = m.replace(
-                "<application",
-                '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n    <application',
-                1,
-            )
+        for perm in (
+            "android.permission.INTERNET",
+            "android.permission.REQUEST_INSTALL_PACKAGES",
+            "android.permission.CAMERA",
+            "android.permission.BLUETOOTH",
+            "android.permission.BLUETOOTH_ADMIN",
+            "android.permission.BLUETOOTH_CONNECT",
+            "android.permission.BLUETOOTH_SCAN",
+        ):
+            if perm not in m:
+                m = m.replace(
+                    "<application",
+                    f'<uses-permission android:name="{perm}"/>\n    <application',
+                    1,
+                )
         if "android:allowBackup" not in m:
             m = m.replace("<application", '<application android:allowBackup="false"', 1)
         if "androidx.core.content.FileProvider" not in m:
@@ -143,6 +146,20 @@ def main() -> None:
     groovy_path = Path("android/app/build.gradle")
     if kts_path.exists():
         g = kts_path.read_text()
+        if re.search(r"minSdk\s*=\s*flutter\.minSdkVersion", g):
+            g = re.sub(
+                r"minSdk\s*=\s*flutter\.minSdkVersion",
+                "minSdk = 23",
+                g,
+                count=1,
+            )
+        elif re.search(r"minSdkVersion\s+flutter\.minSdkVersion", g):
+            g = re.sub(
+                r"minSdkVersion\s+flutter\.minSdkVersion",
+                "minSdk = 23",
+                g,
+                count=1,
+            )
         if installed_ndk and re.search(r"ndkVersion\s*=\s*flutter\.ndkVersion", g):
             g = re.sub(
                 r"ndkVersion\s*=\s*flutter\.ndkVersion",
@@ -201,6 +218,20 @@ def main() -> None:
         kts_path.write_text(g)
     elif groovy_path.exists():
         g = groovy_path.read_text()
+        if re.search(r"minSdkVersion\s+flutter\.minSdkVersion", g):
+            g = re.sub(
+                r"minSdkVersion\s+flutter\.minSdkVersion",
+                "minSdkVersion 23",
+                g,
+                count=1,
+            )
+        elif re.search(r"minSdk\s+flutter\.minSdkVersion", g):
+            g = re.sub(
+                r"minSdk\s+flutter\.minSdkVersion",
+                "minSdk 23",
+                g,
+                count=1,
+            )
         if installed_ndk and re.search(r"ndkVersion\s+flutter\.ndkVersion", g):
             g = re.sub(
                 r"ndkVersion\s+flutter\.ndkVersion",

@@ -16,7 +16,9 @@ import '../services/inventory_service.dart';
 import '../services/pincode_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
+import '../services/upi_verification_service.dart';
 import '../services/whatsapp_service.dart';
+import '../widgets/barcode_scanner_sheet.dart';
 
 class NewOrderScreen extends StatefulWidget {
   final FirestoreService service;
@@ -363,6 +365,34 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
     return items;
   }
 
+  Future<void> _scanBarcodeAddItem() async {
+    final code = await BarcodeScannerSheet.scanCode(
+      context,
+      s: widget.s,
+      primaryColor: Color(widget.profile.primaryColorHex),
+    );
+    if (code == null || !mounted) return;
+    final matched = findPackByBarcode(widget.products, code);
+    if (matched == null) {
+      UiHelpers.showFeedback(
+        context,
+        '${widget.s.t("barcode_not_matched")}: $code',
+        isError: true,
+      );
+      return;
+    }
+    final key = '${matched.product.id}__${matched.pack.label}';
+    final nextQty = (_cartQty[key] ?? 0) + 1;
+    setState(() {
+      _cartQty[key] = nextQty;
+      _qtyControllerFor(key).text = '$nextQty';
+    });
+    UiHelpers.showFeedback(
+      context,
+      '+1 ${matched.product.name} (${matched.pack.label})',
+    );
+  }
+
   void _clear() {
     setState(() {
       _phoneCtrl.clear();
@@ -612,6 +642,9 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       unitName: selectedUnit?.name ?? '',
       channelType: selectedUnit?.channelType ?? 'direct',
       approvalStatus: 'approved',
+      upiRefId: (!_isPromotional && effectivePayMode == 'UPI')
+          ? UpiVerificationService.generateUpiRef(prefix: 'ORD', invoiceNo: invNo)
+          : '',
       createdAt: now,
     );
     try {
@@ -671,7 +704,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
           attachBrandLogo: built.includeBrandLogo,
           qrAmount: dueAmt > 0.01 ? dueAmt : effectiveTotal,
           qrNote: 'Bill $invNo',
-          qrTrRef: invNo,
+          qrTrRef: order.upiRefId.isNotEmpty ? order.upiRefId : invNo,
           logMeta: WhatsAppLogMeta(
             recipientName: order.customerName,
             orderId: orderId,
@@ -1114,6 +1147,20 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                     child: Text(s.t('select_items'),
                         style: const TextStyle(
                             fontWeight: FontWeight.w700, fontSize: 14)),
+                  ),
+                  FilledButton.tonalIcon(
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
+                    ),
+                    onPressed: _scanBarcodeAddItem,
+                    icon: const Icon(Icons.qr_code_scanner_rounded, size: 15),
+                    label: Text(
+                      s.t('scan_barcode_btn'),
+                      style: const TextStyle(
+                          fontSize: 11, fontWeight: FontWeight.w700),
+                    ),
                   ),
                 ],
               ),

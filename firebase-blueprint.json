@@ -328,6 +328,56 @@
         "accountId": { "type": "string" },
         "paymentMode": { "type": "string" }
       }
+    },
+    "StockTransfer": {
+      "title": "StockTransfer",
+      "description": "Two-step inter-unit stock transfer (draft -> dispatched -> received) between warehouse/production and retail/wholesale/distributor branches",
+      "type": "object",
+      "properties": {
+        "transferNumber": { "type": "string" },
+        "fromUnitId": { "type": "string" },
+        "toUnitId": { "type": "string" },
+        "status": { "type": "string", "enum": ["draft", "dispatched", "in_transit", "received", "cancelled"] },
+        "items": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "ProductionRequest": {
+      "title": "ProductionRequest",
+      "description": "Branch or outlet production replenishment request routed to manufacturing/HO queue",
+      "type": "object",
+      "properties": {
+        "requestNumber": { "type": "string" },
+        "requestingUnitId": { "type": "string" },
+        "urgency": { "type": "string", "enum": ["normal", "urgent"] },
+        "status": { "type": "string", "enum": ["requested", "scheduled", "in_production", "transferred", "completed", "cancelled"] },
+        "items": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "DeliveryRoute": {
+      "title": "DeliveryRoute",
+      "description": "Sales beat / delivery route assigned to salesman, van unit, commission percent, and customer stops",
+      "type": "object",
+      "properties": {
+        "routeCode": { "type": "string" },
+        "name": { "type": "string" },
+        "salesmanId": { "type": "string" },
+        "defaultCommissionPercent": { "type": "number" },
+        "active": { "type": "boolean" }
+      }
+    },
+    "RouteCollection": {
+      "title": "RouteCollection",
+      "description": "Daily route stop collection (Cash/UPI/Cheque) and Cash Handover settlement status",
+      "type": "object",
+      "properties": {
+        "routeId": { "type": "string" },
+        "salesmanId": { "type": "string" },
+        "amount": { "type": "number" },
+        "mode": { "type": "string" },
+        "handedOverToCashBank": { "type": "boolean" }
+      }
     }
   },
   "firestore": {
@@ -434,6 +484,22 @@
     "/business_units/{unitId}": {
       "schema": { "$ref": "#/entities/BusinessUnit" },
       "description": "Startup internal units (Main Office, Production) and expansion sales channels (Retail, Wholesale, Distributor)"
+    },
+    "/stock_transfers/{transferId}": {
+      "schema": { "$ref": "#/entities/StockTransfer" },
+      "description": "Inter-unit stock transfers (STN)"
+    },
+    "/production_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/ProductionRequest" },
+      "description": "Outlet production & replenishment requests (PRQ)"
+    },
+    "/delivery_routes/{routeId}": {
+      "schema": { "$ref": "#/entities/DeliveryRoute" },
+      "description": "Delivery beat routes and salesman assignments"
+    },
+    "/route_collections/{collectionId}": {
+      "schema": { "$ref": "#/entities/RouteCollection" },
+      "description": "Route payment collections and cash handover records"
     }
   }
 }

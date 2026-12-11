@@ -7,8 +7,10 @@ import '../models/business_profile.dart';
 import '../models/business_unit_model.dart';
 import '../models/delivery_rules.dart';
 import '../models/enterprise_models.dart';
+import '../models/expansion_models.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
+import '../models/voucher_models.dart';
 import '../services/app_strings.dart';
 import '../services/delivery_calculator.dart';
 import '../services/file_export_bridge.dart';
@@ -59,7 +61,7 @@ class _OutletPortalScreenState extends State<OutletPortalScreen>
   @override
   void initState() {
     super.initState();
-    _tabCtrl = TabController(length: 3, vsync: this);
+    _tabCtrl = TabController(length: 4, vsync: this);
   }
 
   @override
@@ -414,6 +416,7 @@ class _OutletPortalScreenState extends State<OutletPortalScreen>
                           ? s.t('tab_my_orders')
                           : '${s.t('tab_my_orders')} (${unitOrders.length})',
                     ),
+                    Tab(text: s.t('tab_stock_requests')),
                     Tab(text: s.t('tab_account_pay')),
                   ],
                 ),
@@ -431,6 +434,10 @@ class _OutletPortalScreenState extends State<OutletPortalScreen>
               ),
               _buildMyOrdersTab(
                 unitOrders: unitOrders,
+                primary: primary,
+              ),
+              _buildStockAndRequestsTab(
+                unit: unit,
                 primary: primary,
               ),
               _buildAccountTab(
@@ -1045,6 +1052,422 @@ class _OutletPortalScreenState extends State<OutletPortalScreen>
           ),
         ],
       ],
+    );
+  }
+
+  Future<void> _openOutletProductionRequestDialog(
+      BusinessUnitModel unit) async {
+    final s = widget.s;
+    final primary = Color(widget.profile.primaryColorHex);
+    final activeProds = widget.products
+        .where((p) => !p.isDeleted && p.active && p.packs.isNotEmpty)
+        .toList();
+    if (activeProds.isEmpty) return;
+
+    ProductModel pickedProd = activeProds.first;
+    ProductPack pickedPack = pickedProd.packs.first;
+    String urgency = 'normal';
+    final qtyCtrl = TextEditingController(text: '20');
+    final notesCtrl = TextEditingController();
+    final reqItems = <ProductionRequestItem>[];
+    bool saving = false;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (mCtx) => StatefulBuilder(
+        builder: (mCtx, setM) => Padding(
+          padding: EdgeInsets.only(
+            left: 16,
+            right: 16,
+            top: 6,
+            bottom: MediaQuery.of(mCtx).viewInsets.bottom + 18,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  s.t('new_production_request'),
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 10),
+                SegmentedButton<String>(
+                  style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                  segments: [
+                    ButtonSegment(
+                        value: 'normal', label: Text(s.t('priority_normal'))),
+                    ButtonSegment(
+                        value: 'urgent', label: Text(s.t('priority_urgent'))),
+                  ],
+                  selected: {urgency},
+                  onSelectionChanged: (sel) =>
+                      setM(() => urgency = sel.first),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: DropdownButtonFormField<String>(
+                        initialValue: '${pickedProd.id}::${pickedPack.label}',
+                        isDense: true,
+                        decoration: InputDecoration(
+                          labelText: s.t('product_pack_label'),
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                        ),
+                        items: [
+                          for (final p in activeProds)
+                            for (final pk in p.packs)
+                              DropdownMenuItem(
+                                value: '${p.id}::${pk.label}',
+                                child: Text('${p.name} (${pk.label})',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 12)),
+                              ),
+                        ],
+                        onChanged: (v) {
+                          if (v == null) return;
+                          final parts = v.split('::');
+                          final p =
+                              activeProds.firstWhere((e) => e.id == parts.first);
+                          final pk =
+                              p.packs.firstWhere((e) => e.label == parts.last);
+                          setM(() {
+                            pickedProd = p;
+                            pickedPack = pk;
+                          });
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    SizedBox(
+                      width: 68,
+                      child: TextField(
+                        controller: qtyCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          labelText: s.t('qty_short'),
+                          isDense: true,
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton.filled(
+                      style: IconButton.styleFrom(backgroundColor: primary),
+                      onPressed: () {
+                        final q = double.tryParse(qtyCtrl.text.trim()) ?? 1;
+                        if (q <= 0) return;
+                        setM(() {
+                          reqItems.add(ProductionRequestItem(
+                            productId: pickedProd.id,
+                            productName: pickedProd.name,
+                            packLabel: pickedPack.label,
+                            requestedQty: q,
+                          ));
+                        });
+                      },
+                      icon: const Icon(Icons.add, size: 19),
+                    ),
+                  ],
+                ),
+                if (reqItems.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  ...reqItems.asMap().entries.map((e) => Container(
+                        margin: const EdgeInsets.only(bottom: 4),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF4F7F6),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${e.value.productName} (${e.value.packLabel}) × ${e.value.requestedQty.toStringAsFixed(0)}',
+                                style: const TextStyle(
+                                    fontSize: 12, fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () =>
+                                  setM(() => reqItems.removeAt(e.key)),
+                              icon: const Icon(Icons.delete_outline,
+                                  size: 16, color: Colors.red),
+                            ),
+                          ],
+                        ),
+                      )),
+                ],
+                const SizedBox(height: 8),
+                TextField(
+                  controller: notesCtrl,
+                  decoration: InputDecoration(
+                    labelText: s.t('notes'),
+                    isDense: true,
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  style: CompactButtonStyles.filled(primary),
+                  onPressed: saving || reqItems.isEmpty
+                      ? null
+                      : () async {
+                          setM(() => saving = true);
+                          try {
+                            final now = DateTime.now();
+                            final reqNo = await widget.service
+                                .allocateNextDocumentNumber(
+                              VoucherTypeKey.productionRequest,
+                              widget.profile,
+                              date: now,
+                            );
+                            final req = ProductionRequestModel(
+                              id: '',
+                              requestNumber: reqNo,
+                              requestingUnitId: unit.id,
+                              requestingUnitName: unit.name,
+                              channelType: unit.channelType,
+                              items: reqItems,
+                              urgency: urgency,
+                              neededByDate: now.add(const Duration(days: 1)),
+                              status: 'pending',
+                              notes: notesCtrl.text.trim(),
+                              requestedByEmail: FirebaseAuth
+                                      .instance.currentUser?.email ??
+                                  widget.myRoleDoc?.email ??
+                                  '',
+                              createdAt: now,
+                              updatedAt: now,
+                            );
+                            await widget.service.saveProductionRequest(req);
+                            if (mCtx.mounted) Navigator.pop(mCtx);
+                            if (mounted) {
+                              UiHelpers.showFeedback(
+                                  context, s.t('production_request_saved'));
+                            }
+                          } catch (_) {
+                            setM(() => saving = false);
+                            if (mounted) {
+                              UiHelpers.showFeedback(
+                                  context, s.t('action_failed'),
+                                  isError: true);
+                            }
+                          }
+                        },
+                  icon: const Icon(Icons.send_rounded, size: 17),
+                  label: Text(s.t('submit_production_request')),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    qtyCtrl.dispose();
+    notesCtrl.dispose();
+  }
+
+  Widget _buildStockAndRequestsTab({
+    required BusinessUnitModel unit,
+    required Color primary,
+  }) {
+    final s = widget.s;
+    final df = DateFormat('dd MMM yy');
+    return StreamBuilder<List<StockTransferModel>>(
+      stream: widget.service.watchStockTransfers(unitId: unit.id),
+      builder: (context, trSnap) {
+        final transfers = (trSnap.data ?? const <StockTransferModel>[])
+            .where((t) => t.toUnitId == unit.id && t.isInTransit)
+            .toList();
+        return StreamBuilder<List<ProductionRequestModel>>(
+          stream: widget.service.watchProductionRequests(unitId: unit.id),
+          builder: (context, reqSnap) {
+            final reqs = reqSnap.data ?? const <ProductionRequestModel>[];
+            return ListView(
+              padding: const EdgeInsets.all(12),
+              children: [
+                if (transfers.isNotEmpty) ...[
+                  Text(
+                    s.t('incoming_stock_dispatches'),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w800, fontSize: 13.5),
+                  ),
+                  const SizedBox(height: 6),
+                  ...transfers.map((tr) => Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.blue.shade200),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${tr.transferNumber} · ${tr.fromUnitName} → ${tr.toUnitName}',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w800, fontSize: 13),
+                            ),
+                            const SizedBox(height: 4),
+                            ...tr.items.map((it) => Text(
+                                  '• ${it.productName} (${it.packLabel}) × ${it.dispatchedQty.toStringAsFixed(0)}',
+                                  style: const TextStyle(fontSize: 12),
+                                )),
+                            const SizedBox(height: 8),
+                            FilledButton.icon(
+                              style: CompactButtonStyles.filled(
+                                  Colors.green.shade700),
+                              onPressed: () async {
+                                final qtyMap = {
+                                  for (final it in tr.items)
+                                    '${it.productId}__${it.packLabel.trim().toLowerCase()}':
+                                        it.dispatchedQty,
+                                };
+                                await widget.service.receiveStockTransfer(
+                                  transfer: tr,
+                                  receivedQuantitiesByKey: qtyMap,
+                                  receiverEmail: FirebaseAuth
+                                          .instance.currentUser?.email ??
+                                      '',
+                                  actorRole: 'outlet_partner',
+                                );
+                                if (mounted) {
+                                  UiHelpers.showFeedback(
+                                      context, s.t('transfer_received_ok'));
+                                }
+                              },
+                              icon: const Icon(Icons.inventory_rounded,
+                                  size: 16),
+                              label: Text(s.t('confirm_receipt_btn')),
+                            ),
+                          ],
+                        ),
+                      )),
+                  const SizedBox(height: 10),
+                ],
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        s.t('tab_production_queue'),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w800, fontSize: 13.5),
+                      ),
+                    ),
+                    FilledButton.icon(
+                      style: CompactButtonStyles.filled(primary),
+                      onPressed: () => _openOutletProductionRequestDialog(unit),
+                      icon: const Icon(Icons.add, size: 16),
+                      label: Text(s.t('new_production_request')),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (reqs.isEmpty)
+                  Text(
+                    s.t('no_production_requests'),
+                    style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
+                  )
+                else
+                  ...reqs.map((r) => Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(11),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(color: Colors.black12),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    r.requestNumber,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 13),
+                                  ),
+                                ),
+                                Text(
+                                  '${r.status.toUpperCase()} · ${df.format(r.createdAt)}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: primary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            ...r.items.map((it) => Text(
+                                  '• ${it.productName} (${it.packLabel}) × ${it.effectiveQty.toStringAsFixed(0)}',
+                                  style: const TextStyle(fontSize: 12),
+                                )),
+                          ],
+                        ),
+                      )),
+                const SizedBox(height: 12),
+                Text(
+                  s.t('my_unit_stock_levels'),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w800, fontSize: 13.5),
+                ),
+                const SizedBox(height: 6),
+                ...widget.products
+                    .where((p) => !p.isDeleted && p.active)
+                    .map((p) => Container(
+                          margin: const EdgeInsets.only(bottom: 6),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: Colors.black12),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(p.name,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 12.5)),
+                              const SizedBox(height: 4),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                children: p.packs
+                                    .map((pk) => Text(
+                                          '${pk.label}: ${pk.exactBranchStock(unit.id).toStringAsFixed(0)} pcs',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: Colors.grey.shade800,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ))
+                                    .toList(),
+                              ),
+                            ],
+                          ),
+                        )),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 

@@ -13,6 +13,7 @@ import '../models/manufacturing_models.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
 import '../models/purchase_models.dart';
+import '../models/expansion_models.dart';
 import '../models/staff_models.dart';
 import '../models/voucher_models.dart';
 import 'accounting_service.dart';
@@ -5405,6 +5406,178 @@ class PdfDocumentService {
                 style: pw.TextStyle(fontSize: fSmall, color: _black)),
           ],
         ),
+      ),
+    );
+    return pdf.save();
+  }
+
+  /// A4 Inter-Unit Stock Transfer & Dispatch Slip PDF.
+  static Future<Uint8List> buildStockTransferSlipPdf({
+    required StockTransferModel transfer,
+    required BusinessProfile profile,
+  }) async {
+    final fonts = await _loadFonts();
+    final pdf = pw.Document(
+      theme: pw.ThemeData.withFont(
+        base: fonts.regular,
+        bold: fonts.bold,
+        fontFallback: fonts.fallback,
+      ),
+    );
+    final df = DateFormat('dd MMM yyyy, hh:mm a');
+    final sellerTitle = profile.brandName.trim().isNotEmpty
+        ? profile.brandName.trim()
+        : profile.legalName.trim();
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(24),
+        build: (_) => [
+          pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(
+                    sellerTitle.toUpperCase(),
+                    style: pw.TextStyle(
+                      fontSize: 15,
+                      fontWeight: pw.FontWeight.bold,
+                      color: _black,
+                    ),
+                  ),
+                  if (profile.gstin.trim().isNotEmpty)
+                    pw.Text(
+                      'GSTIN: ${profile.gstin.trim()}',
+                      style: const pw.TextStyle(fontSize: 9, color: _black),
+                    ),
+                ],
+              ),
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.end,
+                children: [
+                  pw.Text(
+                    'STOCK TRANSFER SLIP',
+                    style: pw.TextStyle(
+                      fontSize: 14,
+                      fontWeight: pw.FontWeight.bold,
+                      color: _black,
+                    ),
+                  ),
+                  pw.Text(
+                    'No: ${transfer.transferNumber.isNotEmpty ? transfer.transferNumber : transfer.id}',
+                    style: pw.TextStyle(
+                      fontSize: 10,
+                      fontWeight: pw.FontWeight.bold,
+                      color: _black,
+                    ),
+                  ),
+                  pw.Text(
+                    'Date: ${df.format(transfer.createdAt)}',
+                    style: const pw.TextStyle(fontSize: 9, color: _black),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          pw.SizedBox(height: 10),
+          pw.Container(
+            padding: const pw.EdgeInsets.all(10),
+            decoration: pw.BoxDecoration(
+              border: pw.Border.all(color: PdfColors.grey400, width: 0.7),
+            ),
+            child: pw.Row(
+              children: [
+                pw.Expanded(
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text('FROM UNIT',
+                          style: pw.TextStyle(
+                              fontSize: 8.5, fontWeight: pw.FontWeight.bold)),
+                      pw.Text(transfer.fromUnitName,
+                          style: pw.TextStyle(
+                              fontSize: 10.5, fontWeight: pw.FontWeight.bold)),
+                    ],
+                  ),
+                ),
+                pw.Expanded(
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text('TO UNIT',
+                          style: pw.TextStyle(
+                              fontSize: 8.5, fontWeight: pw.FontWeight.bold)),
+                      pw.Text(transfer.toUnitName,
+                          style: pw.TextStyle(
+                              fontSize: 10.5, fontWeight: pw.FontWeight.bold)),
+                    ],
+                  ),
+                ),
+                pw.Expanded(
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.end,
+                    children: [
+                      pw.Text('STATUS',
+                          style: pw.TextStyle(
+                              fontSize: 8.5, fontWeight: pw.FontWeight.bold)),
+                      pw.Text(transfer.status.toUpperCase(),
+                          style: pw.TextStyle(
+                              fontSize: 10, fontWeight: pw.FontWeight.bold)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (transfer.vehicleOrCourier.trim().isNotEmpty ||
+              transfer.driverName.trim().isNotEmpty ||
+              transfer.createdByEmail.trim().isNotEmpty) ...[
+            pw.SizedBox(height: 6),
+            pw.Text(
+              'Vehicle/Courier: ${transfer.vehicleOrCourier}${transfer.driverName.isNotEmpty ? " · Driver: ${transfer.driverName}" : ""}${transfer.createdByEmail.isNotEmpty ? " · By: ${transfer.createdByEmail}" : ""}',
+              style: const pw.TextStyle(fontSize: 9.5, color: _black),
+            ),
+          ],
+          pw.SizedBox(height: 12),
+          pw.TableHelper.fromTextArray(
+            headerStyle:
+                pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9.5),
+            cellStyle: const pw.TextStyle(fontSize: 9.5),
+            headerDecoration:
+                const pw.BoxDecoration(color: PdfColors.grey200),
+            headers: ['#', 'Item & Pack', 'Dispatched', 'Received', 'Shortage'],
+            data: transfer.items.asMap().entries.map((entry) {
+              final idx = entry.key + 1;
+              final it = entry.value;
+              return [
+                '$idx',
+                '${it.productName} (${it.packLabel})',
+                it.dispatchedQty.toStringAsFixed(0),
+                it.receivedQty.toStringAsFixed(0),
+                it.shortageQty.toStringAsFixed(0),
+              ];
+            }).toList(),
+          ),
+          if (transfer.notes.trim().isNotEmpty) ...[
+            pw.SizedBox(height: 10),
+            pw.Text('Notes: ${transfer.notes.trim()}',
+                style: const pw.TextStyle(fontSize: 9.5)),
+          ],
+          pw.SizedBox(height: 28),
+          pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.Text('Dispatched Signatory: __________________',
+                  style: const pw.TextStyle(fontSize: 9)),
+              pw.Text('Received Signatory: __________________',
+                  style: const pw.TextStyle(fontSize: 9)),
+            ],
+          ),
+        ],
       ),
     );
     return pdf.save();

@@ -12,10 +12,14 @@ import '../services/file_export_bridge.dart';
 import '../services/firestore_service.dart';
 import '../services/pdf_document_service.dart';
 import '../services/template_engine.dart';
+import '../services/thermal_printer_service.dart';
 import '../services/ui_helpers.dart';
+import '../services/upi_verification_service.dart';
 import '../services/whatsapp_service.dart';
+import '../widgets/barcode_scanner_sheet.dart';
 import '../widgets/brand_media_widgets.dart';
 import '../widgets/compact_ui.dart';
+import '../widgets/upi_verify_sheet.dart';
 
 class MobilePosScreen extends StatefulWidget {
   final FirestoreService service;
@@ -182,10 +186,22 @@ class _MobilePosScreenState extends State<MobilePosScreen> {
   void _onSearchSubmitted(String raw) {
     final q = raw.trim().toLowerCase();
     if (q.isEmpty) return;
+    final matched = findPackByBarcode(widget.products, raw);
+    if (matched != null) {
+      _addToCart(matched.product, matched.pack);
+      _searchCtrl.clear();
+      setState(() => _search = '');
+      UiHelpers.showFeedback(
+        context,
+        '+1 ${matched.product.name} (${matched.pack.label})',
+      );
+      return;
+    }
     for (final p in widget.products) {
       if (!p.active || p.packs.isEmpty) continue;
       for (final pk in p.packs) {
-        if (pk.label.trim().toLowerCase() == q ||
+        if (pk.barcode.trim().toLowerCase() == q ||
+            pk.label.trim().toLowerCase() == q ||
             p.hsnCode.trim().toLowerCase() == q ||
             p.name.trim().toLowerCase() == q) {
           _addToCart(p, pk);
@@ -195,6 +211,31 @@ class _MobilePosScreenState extends State<MobilePosScreen> {
           return;
         }
       }
+    }
+  }
+
+  Future<void> _scanBarcodeToCart() async {
+    final code = await BarcodeScannerSheet.scanCode(
+      context,
+      s: widget.s,
+      primaryColor: Color(widget.profile.primaryColorHex),
+    );
+    if (code == null || !mounted) return;
+    final matched = findPackByBarcode(widget.products, code);
+    if (matched != null) {
+      _addToCart(matched.product, matched.pack);
+      UiHelpers.showFeedback(
+        context,
+        '+1 ${matched.product.name} (${matched.pack.label})',
+      );
+    } else {
+      _searchCtrl.text = code;
+      setState(() => _search = code);
+      UiHelpers.showFeedback(
+        context,
+        '${widget.s.t("barcode_not_matched")}: $code',
+        isError: true,
+      );
     }
   }
 
@@ -256,14 +297,55 @@ class _MobilePosScreenState extends State<MobilePosScreen> {
                   amount: order.balanceDue > 0.01
                       ? order.balanceDue
                       : order.totalAmount,
-                  note: 'POS ${order.displayInvoiceNumber}',
-                  trRef: order.displayInvoiceNumber,
-                  qrSize: 132,
-                  compact: true,
-                ),
-              ],
-              const SizedBox(height: 12),
+                note: 'POS ${order.displayInvoiceNumber}',
+                trRef: order.upiRefId.isNotEmpty
+                    ? order.upiRefId
+                    : order.displayInvoiceNumber,
+                qrSize: 132,
+                compact: true,
+              ),
+            ],
+            const SizedBox(height: 12),
             FilledButton.icon(
+              style: CompactButtonStyles.filled(primary),
+              onPressed: () async {
+                await ThermalPrinterService.printOrderReceipt(
+                  dCtx,
+                  order: order,
+                  profile: widget.profile,
+                  s: s,
+                );
+              },
+              icon: const Icon(Icons.bluetooth_connected_rounded, size: 17),
+              label: Text(
+                '${s.t("thermal_print_direct")} (${widget.profile.thermalPaperWidthMm}mm)',
+              ),
+            ),
+            if (order.paymentMode.contains('UPI') ||
+                order.paymentMode == 'Split' ||
+                order.isPaymentPending) ...[
+              const SizedBox(height: 6),
+              OutlinedButton.icon(
+                style: CompactButtonStyles.outlined(fg: Colors.indigo.shade700),
+                onPressed: () async {
+                  await UpiVerifySheet.open(
+                    context: dCtx,
+                    service: widget.service,
+                    order: order,
+                    profile: widget.profile,
+                    s: s,
+                  );
+                },
+                icon: const Icon(Icons.verified_outlined, size: 17),
+                label: Text(
+                  order.upiVerificationStatus != 'unverified'
+                      ? '${s.t("upi_verified_badge")} (${order.upiTransactionUtr})'
+                      : s.t('verify_upi_payment'),
+                ),
+              ),
+            ],
+            const SizedBox(height: 6),
+            OutlinedButton.icon(
               onPressed: () async {
                 final bytes = await PdfDocumentService.buildThermalPosReceiptPdf(
                   order: order,
@@ -424,6 +506,12 @@ class _MobilePosScreenState extends State<MobilePosScreen> {
           ? 'Paid'
           : (paidTotal > 0 ? 'Partial' : 'Pending');
 
+      final isUpiMode =
+          _payMode == 'UPI' || (_payMode == 'Split' && (double.tryParse(_splitUpiCtrl.text.trim()) ?? 0) > 0);
+      final generatedUpiRef = isUpiMode
+          ? UpiVerificationService.generateUpiRef(prefix: 'POS', invoiceNo: posNo)
+          : '';
+
       final rawOrder = OrderModel(
         id: '',
         customerName: _custNameCtrl.text.trim().isEmpty
@@ -448,6 +536,7 @@ class _MobilePosScreenState extends State<MobilePosScreen> {
         pricingTier: _pricingTier,
         isPosOrder: true,
         paymentBreakdown: breakdown,
+        upiRefId: generatedUpiRef,
         createdAt: now,
         paidAt: now,
         dispatchedAt: now,
@@ -476,6 +565,14 @@ class _MobilePosScreenState extends State<MobilePosScreen> {
       );
 
       _clearCart();
+      if (widget.profile.autoPrintReceiptOnPos && mounted) {
+        await ThermalPrinterService.printOrderReceipt(
+          context,
+          order: savedOrder,
+          profile: widget.profile,
+          s: s,
+        );
+      }
       if (mounted) {
         await _showPostSaleReceiptDialog(savedOrder);
       }
@@ -1187,32 +1284,57 @@ class _MobilePosScreenState extends State<MobilePosScreen> {
               ],
               searchField: SizedBox(
                 height: CompactButtonStyles.searchHeight,
-                child: TextField(
-                  controller: _searchCtrl,
-                  onChanged: (v) => setState(() => _search = v.trim()),
-                  onSubmitted: _onSearchSubmitted,
-                  style: const TextStyle(fontSize: 12.5),
-                  decoration: InputDecoration(
-                    hintText: s.isMl
-                        ? 'ബാർകോഡ് / SKU / പേര്...'
-                        : 'Scan barcode/SKU or search product...',
-                    prefixIcon: const Icon(Icons.qr_code_scanner, size: 17),
-                    suffixIcon: _search.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.close, size: 15),
-                            onPressed: () {
-                              _searchCtrl.clear();
-                              setState(() => _search = '');
-                            },
-                          )
-                        : null,
-                    isDense: true,
-                    filled: true,
-                    fillColor: const Color(0xFFF8FAFC),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(9),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _searchCtrl,
+                        onChanged: (v) => setState(() => _search = v.trim()),
+                        onSubmitted: _onSearchSubmitted,
+                        style: const TextStyle(fontSize: 12.5),
+                        decoration: InputDecoration(
+                          hintText: s.isMl
+                              ? 'ബാർകോഡ് / SKU / പേര്...'
+                              : 'Scan barcode/SKU or search...',
+                          prefixIcon:
+                              const Icon(Icons.search_rounded, size: 17),
+                          suffixIcon: _search.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.close, size: 15),
+                                  onPressed: () {
+                                    _searchCtrl.clear();
+                                    setState(() => _search = '');
+                                  },
+                                )
+                              : null,
+                          isDense: true,
+                          filled: true,
+                          fillColor: const Color(0xFFF8FAFC),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 6),
+                    SizedBox(
+                      height: CompactButtonStyles.searchHeight,
+                      child: FilledButton.tonalIcon(
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: _scanBarcodeToCart,
+                        icon: const Icon(Icons.qr_code_scanner_rounded,
+                            size: 16),
+                        label: Text(
+                          s.t('scan_barcode_btn'),
+                          style: const TextStyle(
+                              fontSize: 11, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               line2Trailing: CompactDropdownBox<String>(

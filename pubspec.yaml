@@ -25,6 +25,7 @@ dependencies:
   printing: ^5.14.3
   qr: ^3.0.3
   image: ^4.3.0
+  mobile_scanner: ^6.0.10
 
 dev_dependencies:
   flutter_test:

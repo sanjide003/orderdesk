@@ -134,6 +134,15 @@ class OrderModel {
   final String channelType; // 'direct' | 'retail' | 'wholesale' | 'distributor'
   final String approvalStatus; // 'approved' | 'pending_approval' | 'rejected'
   final String submittedByEmail;
+  final String upiRefId;
+  final String upiTransactionUtr;
+  final String upiVerificationStatus; // 'unverified' | 'utr_verified' | 'gateway_verified'
+  final DateTime? upiVerifiedAt;
+  final String routeId;
+  final String routeName;
+  final String salesmanId;
+  final String salesmanName;
+  final double commissionAmount;
   final bool isDeleted;
   final DateTime createdAt;
   final DateTime? dispatchedAt;
@@ -228,6 +237,15 @@ class OrderModel {
     this.channelType = 'direct',
     this.approvalStatus = 'approved',
     this.submittedByEmail = '',
+    this.upiRefId = '',
+    this.upiTransactionUtr = '',
+    this.upiVerificationStatus = 'unverified',
+    this.upiVerifiedAt,
+    this.routeId = '',
+    this.routeName = '',
+    this.salesmanId = '',
+    this.salesmanName = '',
+    this.commissionAmount = 0,
     this.isDeleted = false,
     required this.createdAt,
     this.dispatchedAt,
@@ -324,6 +342,15 @@ class OrderModel {
     String? channelType,
     String? approvalStatus,
     String? submittedByEmail,
+    String? upiRefId,
+    String? upiTransactionUtr,
+    String? upiVerificationStatus,
+    DateTime? upiVerifiedAt,
+    String? routeId,
+    String? routeName,
+    String? salesmanId,
+    String? salesmanName,
+    double? commissionAmount,
     bool? isDeleted,
     DateTime? createdAt,
     DateTime? dispatchedAt,
@@ -375,6 +402,16 @@ class OrderModel {
       channelType: channelType ?? this.channelType,
       approvalStatus: approvalStatus ?? this.approvalStatus,
       submittedByEmail: submittedByEmail ?? this.submittedByEmail,
+      upiRefId: upiRefId ?? this.upiRefId,
+      upiTransactionUtr: upiTransactionUtr ?? this.upiTransactionUtr,
+      upiVerificationStatus:
+          upiVerificationStatus ?? this.upiVerificationStatus,
+      upiVerifiedAt: upiVerifiedAt ?? this.upiVerifiedAt,
+      routeId: routeId ?? this.routeId,
+      routeName: routeName ?? this.routeName,
+      salesmanId: salesmanId ?? this.salesmanId,
+      salesmanName: salesmanName ?? this.salesmanName,
+      commissionAmount: commissionAmount ?? this.commissionAmount,
       isDeleted: isDeleted ?? this.isDeleted,
       createdAt: createdAt ?? this.createdAt,
       dispatchedAt: dispatchedAt ?? this.dispatchedAt,
@@ -518,6 +555,18 @@ class OrderModel {
       approvalStatus:
           approvalStatuses.contains(rawApproval) ? rawApproval : 'approved',
       submittedByEmail: (map['submittedByEmail'] ?? '') as String,
+      upiRefId: (map['upiRefId'] ?? '') as String,
+      upiTransactionUtr: (map['upiTransactionUtr'] ?? '') as String,
+      upiVerificationStatus:
+          (map['upiVerificationStatus'] ?? 'unverified') as String,
+      upiVerifiedAt: map['upiVerifiedAt'] != null
+          ? parseDate(map['upiVerifiedAt'])
+          : null,
+      routeId: (map['routeId'] ?? '') as String,
+      routeName: (map['routeName'] ?? '') as String,
+      salesmanId: (map['salesmanId'] ?? '') as String,
+      salesmanName: (map['salesmanName'] ?? '') as String,
+      commissionAmount: ((map['commissionAmount'] ?? 0) as num).toDouble(),
       isDeleted: (map['isDeleted'] ?? false) as bool,
       createdAt: parseDate(map['createdAt']),
       dispatchedAt:
@@ -584,6 +633,18 @@ class OrderModel {
         'channelType': channelType,
         'approvalStatus': approvalStatus,
         'submittedByEmail': submittedByEmail,
+        if (upiRefId.isNotEmpty) 'upiRefId': upiRefId,
+        if (upiTransactionUtr.isNotEmpty)
+          'upiTransactionUtr': upiTransactionUtr,
+        if (upiVerificationStatus != 'unverified')
+          'upiVerificationStatus': upiVerificationStatus,
+        if (upiVerifiedAt != null)
+          'upiVerifiedAt': Timestamp.fromDate(upiVerifiedAt!),
+        if (routeId.isNotEmpty) 'routeId': routeId,
+        if (routeName.isNotEmpty) 'routeName': routeName,
+        if (salesmanId.isNotEmpty) 'salesmanId': salesmanId,
+        if (salesmanName.isNotEmpty) 'salesmanName': salesmanName,
+        if (commissionAmount > 0) 'commissionAmount': commissionAmount,
         'isDeleted': isDeleted,
         'createdAt': Timestamp.fromDate(createdAt),
         'dispatchedAt':

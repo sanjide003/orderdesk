@@ -10,6 +10,7 @@ import '../services/lakfa_seed_data.dart';
 import '../services/pdf_document_service.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
+import '../widgets/barcode_scanner_sheet.dart';
 import '../widgets/compact_ui.dart';
 import 'bin_screen.dart';
 
@@ -269,9 +270,11 @@ class ProductsScreen extends StatelessWidget {
     for (final e in entries) {
       final qty = counts[e.key] ?? 0;
       if (qty <= 0) continue;
-      final skuCode = e.prod.hsnCode.isNotEmpty
-          ? '${e.prod.hsnCode}-${e.pack.label.replaceAll(' ', '')}'
-          : '${e.prod.id.substring(0, e.prod.id.length.clamp(0, 6)).toUpperCase()}-${e.pack.label.replaceAll(' ', '')}';
+      final skuCode = e.pack.barcode.trim().isNotEmpty
+          ? e.pack.barcode.trim()
+          : (e.prod.hsnCode.isNotEmpty
+              ? '${e.prod.hsnCode}-${e.pack.label.replaceAll(' ', '')}'
+              : '${e.prod.id.substring(0, e.prod.id.length.clamp(0, 6)).toUpperCase()}-${e.pack.label.replaceAll(' ', '')}');
       labels.add(
         BarcodeLabelRequest(
           productName: e.prod.name,
@@ -480,6 +483,7 @@ class ProductsScreen extends StatelessWidget {
     final delC = TextEditingController(
       text: existingPack != null ? '${existingPack.deliveryCharge.toInt()}' : '0',
     );
+    final barcodeC = TextEditingController(text: existingPack?.barcode ?? '');
     return showDialog<ProductPack>(
       context: context,
       builder: (dCtx) => AlertDialog(
@@ -574,6 +578,31 @@ class ProductsScreen extends StatelessWidget {
                       borderRadius: BorderRadius.circular(10)),
                 ),
               ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: barcodeC,
+                decoration: InputDecoration(
+                  labelText: s.t('pack_barcode_sku'),
+                  hintText: 'EAN-13 / Code128 / SKU',
+                  isDense: true,
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                  suffixIcon: IconButton(
+                    tooltip: s.t('scan_barcode_btn'),
+                    icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                    onPressed: () async {
+                      final scanned = await BarcodeScannerSheet.scanCode(
+                        dCtx,
+                        s: s,
+                        primaryColor: const Color(0xFF0F766E),
+                      );
+                      if (scanned != null && scanned.isNotEmpty) {
+                        barcodeC.text = scanned;
+                      }
+                    },
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -596,6 +625,8 @@ class ProductsScreen extends StatelessWidget {
                 deliveryCharge: double.tryParse(delC.text) ?? 0,
                 finishedStock: existingPack?.finishedStock ?? 0,
                 unitCogs: existingPack?.unitCogs ?? 0,
+                branchStocks: existingPack?.branchStocks ?? const {},
+                barcode: barcodeC.text.trim(),
               ),
             ),
             child: Text(s.t('save')),
@@ -1018,6 +1049,10 @@ class ProductsScreen extends StatelessWidget {
                                           'W:${TemplateEngine.formatMoney(pk.wholesalePrice)}',
                                         if (pk.distributorPrice > 0)
                                           'D:${TemplateEngine.formatMoney(pk.distributorPrice)}',
+                                        if (pk.barcode.trim().isNotEmpty)
+                                          'SKU:${pk.barcode.trim()}',
+                                        if (pk.branchStocks.isNotEmpty)
+                                          'Stk:${pk.branchStocks.values.fold<double>(0, (s, v) => s + v).toStringAsFixed(0)}',
                                       ].join(' | '),
                                       style: const TextStyle(
                                           fontSize: 11,

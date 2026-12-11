@@ -233,6 +233,7 @@ class InventoryService {
     List<OrderItem> previousDeductedItems = const [],
     bool autoDeductEnabled = true,
     bool isApprovedOrder = true,
+    String unitId = '',
   }) {
     if (!autoDeductEnabled) return const [];
     final shouldDeduct = !isDeleted &&
@@ -275,7 +276,7 @@ class InventoryService {
             meta.packLabel.trim().toLowerCase(),
       );
       if (packMatch.isEmpty) continue;
-      final available = packMatch.first.finishedStock;
+      final available = packMatch.first.stockForUnit(unitId);
       if (available < delta) {
         warnings.add(StockShortageWarning(
           productId: prod.id,

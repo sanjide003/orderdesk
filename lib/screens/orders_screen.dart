@@ -16,11 +16,13 @@ import '../services/inventory_service.dart';
 import '../services/pdf_document_service.dart';
 import '../services/pincode_service.dart';
 import '../services/template_engine.dart';
+import '../services/thermal_printer_service.dart';
 import '../services/ui_helpers.dart';
 import '../services/whatsapp_service.dart';
 import '../widgets/brand_media_widgets.dart';
 import '../widgets/compact_ui.dart';
 import '../widgets/message_history_view.dart';
+import '../widgets/upi_verify_sheet.dart';
 import 'bin_screen.dart';
 
 class OrdersScreen extends StatefulWidget {
@@ -1389,7 +1391,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
       attachBrandLogo: !forceTextOnly && built.includeBrandLogo,
       qrAmount: dueAmt,
       qrNote: 'Invoice ${order.displayInvoiceNumber}',
-      qrTrRef: order.displayInvoiceNumber,
+      qrTrRef: order.upiRefId.isNotEmpty
+          ? order.upiRefId
+          : order.displayInvoiceNumber,
       logMeta: WhatsAppLogMeta(
         recipientName: order.customerName,
         orderId: order.id,
@@ -1410,6 +1414,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
     required String title,
     required String filename,
     required Future<Uint8List> Function() buildBytes,
+    OrderModel? thermalOrder,
   }) async {
     final s = widget.s;
     final action = await showModalBottomSheet<String>(
@@ -1425,6 +1430,16 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   style: const TextStyle(
                       fontSize: 16, fontWeight: FontWeight.w800)),
               const SizedBox(height: 12),
+              if (thermalOrder != null) ...[
+                FilledButton.icon(
+                  onPressed: () => Navigator.pop(ctx, 'thermal'),
+                  icon: const Icon(Icons.bluetooth_connected_rounded, size: 18),
+                  label: Text(
+                    '${s.t("thermal_print_direct")} (${widget.profile.thermalPaperWidthMm}mm)',
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
               FilledButton.icon(
                 onPressed: () => Navigator.pop(ctx, 'download'),
                 icon: const Icon(Icons.download_rounded, size: 18),
@@ -1442,6 +1457,15 @@ class _OrdersScreenState extends State<OrdersScreen> {
       ),
     );
     if (action == null) return;
+    if (action == 'thermal' && thermalOrder != null && mounted) {
+      await ThermalPrinterService.printOrderReceipt(
+        context,
+        order: thermalOrder,
+        profile: widget.profile,
+        s: s,
+      );
+      return;
+    }
     try {
       final bytes = await buildBytes();
       if (action == 'download') {
@@ -1497,6 +1521,13 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 icon: const Icon(Icons.qr_code_2_rounded, size: 18),
                 label: Text(s.t('scan_and_pay_upi')),
               ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                style: CompactButtonStyles.outlined(fg: Colors.indigo.shade700),
+                onPressed: () => Navigator.pop(ctx, 'verify_upi'),
+                icon: const Icon(Icons.verified_outlined, size: 18),
+                label: Text(s.t('verify_upi_payment')),
+              ),
             ],
           ),
         ),
@@ -1506,6 +1537,14 @@ class _OrdersScreenState extends State<OrdersScreen> {
       await _openStageWhatsApp(order, 'payment');
     } else if (choice == 'whatsapp_text') {
       await _openStageWhatsApp(order, 'payment', forceTextOnly: true);
+    } else if (choice == 'verify_upi' && mounted) {
+      await UpiVerifySheet.open(
+        context: context,
+        service: widget.service,
+        order: order,
+        profile: widget.profile,
+        s: s,
+      );
     } else if (choice == 'qr' && mounted) {
       await showDialog(
         context: context,
@@ -1521,7 +1560,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 ? order.balanceDue
                 : order.totalAmount,
             note: 'Invoice ${order.displayInvoiceNumber}',
-            trRef: order.displayInvoiceNumber,
+            trRef: order.upiRefId.isNotEmpty
+                ? order.upiRefId
+                : order.displayInvoiceNumber,
           ),
           actions: [
             TextButton(
@@ -2605,6 +2646,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                                   '${s.t("gst_invoice_pdf")} (${order.displayInvoiceNumber})',
                                               filename:
                                                   '${order.displayInvoiceNumber}_invoice.pdf',
+                                              thermalOrder: order,
                                               buildBytes: () =>
                                                   PdfDocumentService
                                                       .buildGstTaxInvoicesPdf(

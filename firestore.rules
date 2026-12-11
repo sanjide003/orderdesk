@@ -95,7 +95,10 @@ service cloud.firestore {
     // Catalog, WhatsApp Templates & Logs
     match /products/{productId} {
       allow read: if isActiveUser();
-      allow create, update: if hasAnyRole(['owner', 'accountant', 'production', 'warehouse', 'sales']);
+      allow create: if hasAnyRole(['owner', 'accountant', 'production', 'warehouse', 'sales']);
+      allow update: if hasAnyRole(['owner', 'accountant', 'production', 'warehouse', 'sales']) ||
+        (hasAnyRole(['outlet_partner']) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['packs']));
       allow delete: if isOwner();
     }
 
@@ -182,8 +185,55 @@ service cloud.firestore {
     }
 
     match /stock_movements/{movementId} {
-      allow read: if hasAnyRole(['owner', 'accountant', 'production', 'warehouse']);
-      allow create, update: if hasAnyRole(['owner', 'accountant', 'sales', 'production', 'warehouse']);
+      allow read: if hasAnyRole(['owner', 'accountant', 'production', 'warehouse']) ||
+        (hasAnyRole(['outlet_partner']) &&
+          userUnitId() != '' &&
+          resource.data.unitId == userUnitId());
+      allow create, update: if hasAnyRole(['owner', 'accountant', 'sales', 'production', 'warehouse']) ||
+        (hasAnyRole(['outlet_partner']) &&
+          userUnitId() != '' &&
+          request.resource.data.unitId == userUnitId());
+      allow delete: if isOwner();
+    }
+
+    // Inter-Unit Stock Transfers & Outlet Production Requests
+    match /stock_transfers/{transferId} {
+      allow read: if isInternalUser() ||
+        (hasAnyRole(['outlet_partner']) &&
+          userUnitId() != '' &&
+          (resource.data.toUnitId == userUnitId() || resource.data.fromUnitId == userUnitId()));
+      allow create: if hasAnyRole(['owner', 'production', 'warehouse', 'accountant']);
+      allow update: if hasAnyRole(['owner', 'production', 'warehouse', 'accountant']) ||
+        (hasAnyRole(['outlet_partner']) &&
+          userUnitId() != '' &&
+          resource.data.toUnitId == userUnitId() &&
+          request.resource.data.status == 'received');
+      allow delete: if isOwner();
+    }
+
+    match /production_requests/{requestId} {
+      allow read: if isInternalUser() ||
+        (hasAnyRole(['outlet_partner']) &&
+          userUnitId() != '' &&
+          resource.data.requestingUnitId == userUnitId());
+      allow create: if isInternalUser() ||
+        (hasAnyRole(['outlet_partner']) &&
+          userUnitId() != '' &&
+          request.resource.data.requestingUnitId == userUnitId());
+      allow update: if hasAnyRole(['owner', 'production', 'warehouse', 'accountant']);
+      allow delete: if isOwner();
+    }
+
+    // Delivery Beat Routes & Route Collections
+    match /delivery_routes/{routeId} {
+      allow read: if isInternalUser();
+      allow create, update: if hasAnyRole(['owner', 'accountant', 'sales', 'warehouse']);
+      allow delete: if isOwner();
+    }
+
+    match /route_collections/{collectionId} {
+      allow read: if hasAnyRole(['owner', 'accountant', 'sales', 'warehouse']);
+      allow create, update: if hasAnyRole(['owner', 'accountant', 'sales']);
       allow delete: if isOwner();
     }
 

@@ -11,6 +11,7 @@ class ProductPack {
   final double finishedStock;
   final double unitCogs;
   final Map<String, double> branchStocks;
+  final String barcode;
 
   const ProductPack({
     required this.label,
@@ -23,12 +24,21 @@ class ProductPack {
     this.finishedStock = 0,
     this.unitCogs = 0,
     this.branchStocks = const {},
+    this.barcode = '',
   });
 
   double stockForUnit(String? unitId) {
     final key = unitId?.trim() ?? '';
     if (key.isEmpty || branchStocks.isEmpty) return finishedStock;
     return branchStocks[key] ?? finishedStock;
+  }
+
+  /// Returns exact branch-level stock allocated to [unitId] (0 if unallocated when branchStocks is active).
+  double exactBranchStock(String unitId) {
+    final key = unitId.trim();
+    if (key.isEmpty) return finishedStock;
+    if (branchStocks.containsKey(key)) return branchStocks[key]!;
+    return branchStocks.isEmpty ? finishedStock : 0.0;
   }
 
   double effectivePriceFor(String tier, {int quantity = 1}) {
@@ -55,6 +65,7 @@ class ProductPack {
     double? finishedStock,
     double? unitCogs,
     Map<String, double>? branchStocks,
+    String? barcode,
   }) {
     return ProductPack(
       label: label ?? this.label,
@@ -67,6 +78,7 @@ class ProductPack {
       finishedStock: finishedStock ?? this.finishedStock,
       unitCogs: unitCogs ?? this.unitCogs,
       branchStocks: branchStocks ?? this.branchStocks,
+      barcode: barcode ?? this.barcode,
     );
   }
 
@@ -95,6 +107,7 @@ class ProductPack {
       finishedStock: ((map['finishedStock'] ?? 0) as num).toDouble(),
       unitCogs: ((map['unitCogs'] ?? 0) as num).toDouble(),
       branchStocks: _parseBranchStocks(map['branchStocks']),
+      barcode: (map['barcode'] ?? '') as String,
     );
   }
 
@@ -109,6 +122,7 @@ class ProductPack {
         'finishedStock': finishedStock,
         'unitCogs': unitCogs,
         if (branchStocks.isNotEmpty) 'branchStocks': branchStocks,
+        if (barcode.trim().isNotEmpty) 'barcode': barcode.trim(),
       };
 }
 

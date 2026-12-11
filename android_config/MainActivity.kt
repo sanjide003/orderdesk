@@ -1,18 +1,64 @@
 package com.wapp.orderdesk
 
+import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.util.UUID
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     companion object {
         private const val UPDATER_CHANNEL = "com.wapp.orderdesk/app_updater"
+        private const val THERMAL_CHANNEL = "com.wapp.orderdesk/thermal_printer"
+        private const val BT_SPP_UUID = "00001101-0000-1000-8000-00805F9B34FB"
+        private const val REQ_BT_CONNECT = 4102
+    }
+
+    private val btExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private fun hasBluetoothConnectPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.BLUETOOTH_CONNECT
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
+    private fun requestBluetoothConnectPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !hasBluetoothConnectPermission()) {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(
+                    Manifest.permission.BLUETOOTH_CONNECT,
+                    Manifest.permission.BLUETOOTH_SCAN
+                ),
+                REQ_BT_CONNECT
+            )
+        }
+    }
+
+    private fun bluetoothAdapter(): BluetoothAdapter? {
+        val mgr = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        return mgr?.adapter
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -137,6 +183,80 @@ class MainActivity : FlutterActivity() {
                             result.success(true)
                         } catch (e: Exception) {
                             result.error("INSTALL_ERROR", e.message, null)
+                        }
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, THERMAL_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getBondedPrinters" -> {
+                        if (!hasBluetoothConnectPermission()) {
+                            requestBluetoothConnectPermissionIfNeeded()
+                            result.success(emptyList<Map<String, String>>())
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            val adapter = bluetoothAdapter()
+                            if (adapter == null || !adapter.isEnabled) {
+                                result.success(emptyList<Map<String, String>>())
+                                return@setMethodCallHandler
+                            }
+                            @Suppress("MissingPermission")
+                            val bonded = adapter.bondedDevices ?: emptySet()
+                            val list = bonded.map { dev ->
+                                @Suppress("MissingPermission")
+                                val name = dev.name ?: dev.address ?: "BT Printer"
+                                mapOf(
+                                    "name" to name,
+                                    "address" to (dev.address ?: "")
+                                )
+                            }.filter { (it["address"] ?: "").isNotEmpty() }
+                            result.success(list)
+                        } catch (e: Exception) {
+                            result.error("BT_SCAN_ERROR", e.message, null)
+                        }
+                    }
+
+                    "printRawBytes" -> {
+                        val address = call.argument<String>("address")?.trim() ?: ""
+                        val payload = call.argument<ByteArray>("bytes")
+                        if (address.isEmpty() || payload == null || payload.isEmpty()) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        if (!hasBluetoothConnectPermission()) {
+                            requestBluetoothConnectPermissionIfNeeded()
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        btExecutor.execute {
+                            var ok = false
+                            try {
+                                val adapter = bluetoothAdapter()
+                                if (adapter != null && adapter.isEnabled) {
+                                    @Suppress("MissingPermission")
+                                    val device = adapter.getRemoteDevice(address)
+                                    @Suppress("MissingPermission")
+                                    val socket = device.createRfcommSocketToServiceRecord(
+                                        UUID.fromString(BT_SPP_UUID)
+                                    )
+                                    socket.use { s ->
+                                        s.connect()
+                                        val out = s.outputStream
+                                        out.write(payload)
+                                        out.flush()
+                                        Thread.sleep(220)
+                                        ok = true
+                                    }
+                                }
+                            } catch (_: Exception) {
+                                ok = false
+                            }
+                            mainHandler.post { result.success(ok) }
                         }
                     }
 

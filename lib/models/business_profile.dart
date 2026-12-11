@@ -129,6 +129,17 @@ class BusinessProfile {
   final Map<String, DocumentSeriesConfig> documentSeries;
   final bool includeDateInSeries;
 
+  // Phase 11+ Hardware Thermal Printer, Dynamic UPI Verify & Salesman Commission Settings
+  final String thermalPrinterName;
+  final String thermalPrinterAddress;
+  final int thermalPaperWidthMm; // 58 | 80
+  final bool autoPrintReceiptOnPos;
+  final String upiGatewayMode; // 'manual_utr' | 'webhook_proxy'
+  final String upiVerifyApiUrl;
+  final String upiMerchantId;
+  final double defaultSalesCommissionPercent;
+  final bool autoPostCommissionToPayroll;
+
   const BusinessProfile({
     required this.brandName,
     this.legalName = '',
@@ -175,6 +186,15 @@ class BusinessProfile {
     this.lockedPeriodMonth = '',
     this.documentSeries = const {},
     this.includeDateInSeries = true,
+    this.thermalPrinterName = '',
+    this.thermalPrinterAddress = '',
+    this.thermalPaperWidthMm = 58,
+    this.autoPrintReceiptOnPos = false,
+    this.upiGatewayMode = 'manual_utr',
+    this.upiVerifyApiUrl = '',
+    this.upiMerchantId = '',
+    this.defaultSalesCommissionPercent = 2.0,
+    this.autoPostCommissionToPayroll = false,
   });
 
   static Uint8List? decodeBase64Image(String raw) {
@@ -358,6 +378,18 @@ class BusinessProfile {
       includeDateInSeries: map['includeDateInSeries'] is bool
           ? map['includeDateInSeries'] as bool
           : true,
+      thermalPrinterName: (map['thermalPrinterName'] ?? '') as String,
+      thermalPrinterAddress: (map['thermalPrinterAddress'] ?? '') as String,
+      thermalPaperWidthMm:
+          ((map['thermalPaperWidthMm'] ?? 58) as num).toInt() == 80 ? 80 : 58,
+      autoPrintReceiptOnPos: (map['autoPrintReceiptOnPos'] ?? false) as bool,
+      upiGatewayMode: (map['upiGatewayMode'] ?? 'manual_utr') as String,
+      upiVerifyApiUrl: (map['upiVerifyApiUrl'] ?? '') as String,
+      upiMerchantId: (map['upiMerchantId'] ?? '') as String,
+      defaultSalesCommissionPercent:
+          ((map['defaultSalesCommissionPercent'] ?? 2.0) as num).toDouble(),
+      autoPostCommissionToPayroll:
+          (map['autoPostCommissionToPayroll'] ?? false) as bool,
     );
   }
 
@@ -429,6 +461,15 @@ class BusinessProfile {
             entry.key: entry.value.toMap(),
         },
         'includeDateInSeries': includeDateInSeries,
+        'thermalPrinterName': thermalPrinterName,
+        'thermalPrinterAddress': thermalPrinterAddress,
+        'thermalPaperWidthMm': thermalPaperWidthMm,
+        'autoPrintReceiptOnPos': autoPrintReceiptOnPos,
+        'upiGatewayMode': upiGatewayMode,
+        'upiVerifyApiUrl': upiVerifyApiUrl,
+        'upiMerchantId': upiMerchantId,
+        'defaultSalesCommissionPercent': defaultSalesCommissionPercent,
+        'autoPostCommissionToPayroll': autoPostCommissionToPayroll,
       };
 
   BusinessProfile copyWith({
@@ -477,6 +518,15 @@ class BusinessProfile {
     String? lockedPeriodMonth,
     Map<String, DocumentSeriesConfig>? documentSeries,
     bool? includeDateInSeries,
+    String? thermalPrinterName,
+    String? thermalPrinterAddress,
+    int? thermalPaperWidthMm,
+    bool? autoPrintReceiptOnPos,
+    String? upiGatewayMode,
+    String? upiVerifyApiUrl,
+    String? upiMerchantId,
+    double? defaultSalesCommissionPercent,
+    bool? autoPostCommissionToPayroll,
   }) {
     return BusinessProfile(
       brandName: brandName ?? this.brandName,
@@ -537,6 +587,19 @@ class BusinessProfile {
       lockedPeriodMonth: lockedPeriodMonth ?? this.lockedPeriodMonth,
       documentSeries: documentSeries ?? this.documentSeries,
       includeDateInSeries: includeDateInSeries ?? this.includeDateInSeries,
+      thermalPrinterName: thermalPrinterName ?? this.thermalPrinterName,
+      thermalPrinterAddress:
+          thermalPrinterAddress ?? this.thermalPrinterAddress,
+      thermalPaperWidthMm: thermalPaperWidthMm ?? this.thermalPaperWidthMm,
+      autoPrintReceiptOnPos:
+          autoPrintReceiptOnPos ?? this.autoPrintReceiptOnPos,
+      upiGatewayMode: upiGatewayMode ?? this.upiGatewayMode,
+      upiVerifyApiUrl: upiVerifyApiUrl ?? this.upiVerifyApiUrl,
+      upiMerchantId: upiMerchantId ?? this.upiMerchantId,
+      defaultSalesCommissionPercent:
+          defaultSalesCommissionPercent ?? this.defaultSalesCommissionPercent,
+      autoPostCommissionToPayroll:
+          autoPostCommissionToPayroll ?? this.autoPostCommissionToPayroll,
     );
   }
 }
