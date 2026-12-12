@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import '../models/business_profile.dart';
 import '../models/business_unit_model.dart';
 import '../models/customer_model.dart';
@@ -71,6 +72,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   String _pricingTier = 'retail';
   String _selectedUnitId = '';
   String? _activeSuggestField;
+  DateTime? _customDueDate;
 
   TextEditingController _qtyControllerFor(String key) {
     return _qtyCtrls.putIfAbsent(key, () {
@@ -646,6 +648,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
           ? UpiVerificationService.generateUpiRef(invNo, now)
           : '',
       createdAt: now,
+      dueDate: _customDueDate ?? widget.profile.effectiveDueDateFor(now),
     );
     try {
       final orderId = await widget.service.createOrder(order);
@@ -691,8 +694,12 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
           customerAddress: order.address,
           invoiceNumber: invNo,
           packSummary: order.itemsSummary,
+          dueDate: order.dueDate,
           isPromotional: _isPromotional,
         );
+        if (mounted && _customDueDate != null) {
+          setState(() => _customDueDate = null);
+        }
         final dueAmt =
             (effectiveTotal - resolvedPaidAmt).clamp(0.0, effectiveTotal);
         await WhatsAppService.sendOrderMessage(
@@ -1544,6 +1551,68 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                     ),
                   ),
                 ],
+                const SizedBox(height: 8),
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () async {
+                    final now = DateTime.now();
+                    final current = _customDueDate ??
+                        widget.profile.effectiveDueDateFor(now);
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: current,
+                      firstDate: now.subtract(const Duration(days: 30)),
+                      lastDate: now.add(const Duration(days: 365)),
+                    );
+                    if (picked != null && mounted) {
+                      setState(() => _customDueDate = picked);
+                    }
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.grey.shade300),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.event_outlined,
+                            size: 16, color: Colors.grey.shade700),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '${s.t("invoice_due_date_label")}: ${DateFormat('dd/MM/yyyy').format(_customDueDate ?? widget.profile.effectiveDueDateFor(DateTime.now()))}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (_customDueDate != null)
+                          InkWell(
+                            onTap: () =>
+                                setState(() => _customDueDate = null),
+                            child: Padding(
+                              padding: const EdgeInsets.all(2),
+                              child: Icon(Icons.close,
+                                  size: 15, color: Colors.grey.shade600),
+                            ),
+                          )
+                        else
+                          Text(
+                            '+${widget.profile.defaultDueDays}d',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Colors.grey.shade600,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
               ] else ...[
                 Row(
                   children: [

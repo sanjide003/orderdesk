@@ -1178,6 +1178,19 @@ class AppStrings {
     'vehicle_driver_label': 'Vehicle / Courier',
     'verify_mark_paid': 'Verify & Mark Paid',
     'verify_upi_payment': 'Verify UPI / Enter UTR',
+    'business_email': 'Business Email',
+    'pan_number_label': 'PAN Number',
+    'default_due_days_label': 'Default Due Days',
+    'invoice_due_date_label': 'Invoice Due Date',
+    'bank_account_name_label': 'Account Holder / Business Name',
+    'bank_account_number_label': 'Bank Account Number',
+    'bank_ifsc_label': 'IFSC Code',
+    'bank_branch_label': 'Bank & Branch Name',
+    'authorised_signature_section': 'Authorised Signature',
+    'authorised_signature_sub': 'Displayed above Authorised Signatory on PDF invoices & documents',
+    'upload_signature_btn': 'Upload Signature',
+    'remove_signature_btn': 'Remove Signature',
+    'signature_updated_msg': 'Authorised signature updated!',
   };
 
   static const Map<String, String> _ml = {
@@ -2349,5 +2362,18 @@ class AppStrings {
     'vehicle_driver_label': 'വാഹനം / കൊറിയർ',
     'verify_mark_paid': 'ഉറപ്പാക്കി പെയ്ഡ് ആക്കുക',
     'verify_upi_payment': 'UPI ഉറപ്പാക്കുക / UTR',
+    'business_email': 'ബിസിനസ് ഇമെയിൽ',
+    'pan_number_label': 'PAN നമ്പർ',
+    'default_due_days_label': 'ഡിഫോൾട്ട് ഡ്യൂ ദിവസങ്ങൾ',
+    'invoice_due_date_label': 'ഇൻവോയ്സ് ഡ്യൂ തീയതി',
+    'bank_account_name_label': 'അക്കൗണ്ട് ഹോൾഡർ പേര്',
+    'bank_account_number_label': 'ബാങ്ക് അക്കൗണ്ട് നമ്പർ',
+    'bank_ifsc_label': 'IFSC കോഡ്',
+    'bank_branch_label': 'ബാങ്കും ബ്രാഞ്ചും',
+    'authorised_signature_section': 'അംഗീകൃത ഒപ്പ് (Signature)',
+    'authorised_signature_sub': 'PDF ഇൻവോയ്സുകളിലും രേഖകളിലും സീൽ / ഒപ്പായി പ്രിന്റ് ചെയ്യും',
+    'upload_signature_btn': 'ഒപ്പ് അപ്‌ലോഡ് ചെയ്യുക',
+    'remove_signature_btn': 'ഒപ്പ് നീക്കം ചെയ്യുക',
+    'signature_updated_msg': 'അംഗീകൃത ഒപ്പ് അപ്‌ഡേറ്റ് ചെയ്തു!',
   };
 }

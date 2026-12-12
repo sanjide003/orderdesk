@@ -114,6 +114,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late TextEditingController _defaultCommissionPctCtrl;
   late bool _autoPostCommissionToPayroll;
 
+  // Phase 12 Commercial Invoice Identity, Bank, Due Days & Authorised Signature
+  late TextEditingController _panNumberCtrl;
+  late TextEditingController _businessEmailCtrl;
+  late TextEditingController _defaultDueDaysCtrl;
+  late TextEditingController _bankAccountNameCtrl;
+  late TextEditingController _bankAccountNumberCtrl;
+  late TextEditingController _bankIfscCodeCtrl;
+  late TextEditingController _bankNameBranchCtrl;
+  late String _signatureBase64;
+
   static const List<int> _presetColors = [
     0xFF0F766E,
     0xFF1D4ED8,
@@ -153,6 +163,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _upiVerifyApiUrlCtrl = TextEditingController();
     _upiMerchantIdCtrl = TextEditingController();
     _defaultCommissionPctCtrl = TextEditingController();
+    _panNumberCtrl = TextEditingController();
+    _businessEmailCtrl = TextEditingController();
+    _defaultDueDaysCtrl = TextEditingController();
+    _bankAccountNameCtrl = TextEditingController();
+    _bankAccountNumberCtrl = TextEditingController();
+    _bankIfscCodeCtrl = TextEditingController();
+    _bankNameBranchCtrl = TextEditingController();
     _applyFromData(widget.profile, widget.rules);
   }
 
@@ -244,6 +261,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _defaultCommissionPctCtrl.text =
         profile.defaultSalesCommissionPercent.toStringAsFixed(1);
     _autoPostCommissionToPayroll = profile.autoPostCommissionToPayroll;
+    _panNumberCtrl.text = profile.panNumber;
+    _businessEmailCtrl.text = profile.businessEmail;
+    _defaultDueDaysCtrl.text = '${profile.defaultDueDays}';
+    _bankAccountNameCtrl.text = profile.bankAccountName;
+    _bankAccountNumberCtrl.text = profile.bankAccountNumber;
+    _bankIfscCodeCtrl.text = profile.bankIfscCode;
+    _bankNameBranchCtrl.text = profile.bankNameBranch;
+    _signatureBase64 = profile.signatureBase64;
   }
 
   @override
@@ -275,6 +300,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _upiVerifyApiUrlCtrl.dispose();
     _upiMerchantIdCtrl.dispose();
     _defaultCommissionPctCtrl.dispose();
+    _panNumberCtrl.dispose();
+    _businessEmailCtrl.dispose();
+    _defaultDueDaysCtrl.dispose();
+    _bankAccountNameCtrl.dispose();
+    _bankAccountNumberCtrl.dispose();
+    _bankIfscCodeCtrl.dispose();
+    _bankNameBranchCtrl.dispose();
     for (final c in _customValueCtrls) {
       c.dispose();
     }
@@ -432,12 +464,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
   }
 
+  Future<void> _pickSignatureImage(AppStrings s) async {
+    final files = await FilePicker.pickFiles(type: FileType.image);
+    if (files.isEmpty) return;
+    final raw = await files.first.readAsBytes();
+    if (raw.isEmpty) {
+      if (mounted) {
+        UiHelpers.showFeedback(context, s.t('image_decode_failed'),
+            isError: true);
+      }
+      return;
+    }
+    final resized = BrandMediaHelper.encodeAndResizeImage(
+      raw,
+      maxDimension: 360,
+      preferPng: true,
+    );
+    if (resized == null) {
+      if (mounted) {
+        UiHelpers.showFeedback(context, s.t('image_decode_failed'),
+            isError: true);
+      }
+      return;
+    }
+    setState(() {
+      _signatureBase64 = BrandMediaHelper.encodeBase64(resized);
+    });
+    if (mounted) {
+      UiHelpers.showFeedback(context, s.t('signature_updated_msg'));
+    }
+  }
+
   BusinessProfile _draftPreviewProfile(BusinessProfile base) => base.copyWith(
         brandName: _brandCtrl.text.trim().isEmpty
             ? base.brandName
             : _brandCtrl.text.trim(),
         legalName: _legalNameCtrl.text.trim(),
         brandLogoBase64: _brandLogoBase64,
+        signatureBase64: _signatureBase64,
         upiId: _upiIdCtrl.text.trim(),
         upiPayeeName: _upiPayeeCtrl.text.trim(),
         paymentQrBase64: _paymentQrBase64,
@@ -636,6 +700,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
               (double.tryParse(_defaultCommissionPctCtrl.text.trim()) ?? 2.0)
                   .clamp(0.0, 50.0),
           autoPostCommissionToPayroll: _autoPostCommissionToPayroll,
+          panNumber: _panNumberCtrl.text.trim().toUpperCase(),
+          businessEmail: _businessEmailCtrl.text.trim(),
+          bankAccountName: _bankAccountNameCtrl.text.trim(),
+          bankAccountNumber: _bankAccountNumberCtrl.text.trim(),
+          bankIfscCode: _bankIfscCodeCtrl.text.trim().toUpperCase(),
+          bankNameBranch: _bankNameBranchCtrl.text.trim(),
+          signatureBase64: _signatureBase64,
+          defaultDueDays:
+              (int.tryParse(_defaultDueDaysCtrl.text.trim()) ?? 7).clamp(0, 365),
         ),
       );
       await widget.service.saveDeliveryRules(
@@ -926,13 +999,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   _field(_phoneCtrl, s.t('business_phone'),
                                       type: TextInputType.phone),
                                 ),
-                                _field(_taglineCtrl, s.t('tagline')),
+                                _pairFields(
+                                  wide,
+                                  _field(_taglineCtrl, s.t('tagline')),
+                                  _field(_businessEmailCtrl,
+                                      s.t('business_email'),
+                                      type: TextInputType.emailAddress),
+                                ),
                                 const Divider(height: 14),
                                 _sectionSubhead(s.t('profile_group_gst')),
                                 _pairFields(
                                   wide,
                                   _field(_legalNameCtrl, s.t('legal_name')),
                                   _field(_gstinCtrl, s.t('gstin_label')),
+                                ),
+                                _pairFields(
+                                  wide,
+                                  _field(_panNumberCtrl, s.t('pan_number_label')),
+                                  _field(_bizStateCodeCtrl,
+                                      s.t('business_state_code')),
                                 ),
                                 _field(_bizAddressCtrl, s.t('business_address'),
                                     maxLines: 2),
@@ -984,12 +1069,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 ),
                                 _pairFields(
                                   wide,
-                                  _field(_bizStateCodeCtrl,
-                                      s.t('business_state_code')),
                                   _field(_invoicePrefixCtrl,
                                       s.t('invoice_prefix')),
+                                  _field(_defaultDueDaysCtrl,
+                                      s.t('default_due_days_label'),
+                                      type: TextInputType.number),
                                 ),
-                                _field(_invoiceTermsCtrl, s.t('invoice_terms')),
+                                _field(_invoiceTermsCtrl, s.t('invoice_terms'),
+                                    maxLines: 3),
                                 const Divider(height: 14),
                                 _sectionSubhead(
                                     s.t('profile_group_shipping_payment')),
@@ -998,8 +1085,129 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   _field(_courierCtrl, s.t('courier_name')),
                                   _field(_bankCtrl, s.t('payment_bank')),
                                 ),
+                                _pairFields(
+                                  wide,
+                                  _field(_bankAccountNameCtrl,
+                                      s.t('bank_account_name_label')),
+                                  _field(_bankAccountNumberCtrl,
+                                      s.t('bank_account_number_label'),
+                                      type: TextInputType.number),
+                                ),
+                                _pairFields(
+                                  wide,
+                                  _field(_bankIfscCodeCtrl,
+                                      s.t('bank_ifsc_label')),
+                                  _field(_bankNameBranchCtrl,
+                                      s.t('bank_branch_label')),
+                                ),
                                 _field(_trackingUrlCtrl, s.t('tracking_url'),
                                     type: TextInputType.url),
+                                Container(
+                                  margin: const EdgeInsets.only(bottom: 12),
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF8FAFC),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                        color: const Color(0xFFE2E8F0)),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 84,
+                                        height: 52,
+                                        decoration: BoxDecoration(
+                                          color: Colors.white,
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                          border: Border.all(
+                                              color: const Color(0xFFCBD5E1)),
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: _signatureBase64.isNotEmpty &&
+                                                BusinessProfile
+                                                        .decodeBase64Image(
+                                                            _signatureBase64) !=
+                                                    null
+                                            ? ClipRRect(
+                                                borderRadius:
+                                                    BorderRadius.circular(7),
+                                                child: Image.memory(
+                                                  BusinessProfile
+                                                      .decodeBase64Image(
+                                                          _signatureBase64)!,
+                                                  fit: BoxFit.contain,
+                                                  width: 80,
+                                                  height: 48,
+                                                ),
+                                              )
+                                            : Icon(
+                                                Icons.draw_outlined,
+                                                color: Colors.grey.shade400,
+                                                size: 24,
+                                              ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              s.t('authorised_signature_section'),
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 13,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              s.t('authorised_signature_sub'),
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                color: Colors.grey.shade600,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 6),
+                                            Wrap(
+                                              spacing: 8,
+                                              runSpacing: 6,
+                                              children: [
+                                                FilledButton.tonalIcon(
+                                                  onPressed: () =>
+                                                      _pickSignatureImage(s),
+                                                  icon: const Icon(
+                                                      Icons.draw_rounded,
+                                                      size: 16),
+                                                  label: Text(s.t(
+                                                      'upload_signature_btn')),
+                                                ),
+                                                if (_signatureBase64.isNotEmpty)
+                                                  TextButton.icon(
+                                                    onPressed: () {
+                                                      setState(() =>
+                                                          _signatureBase64 =
+                                                              '');
+                                                    },
+                                                    icon: const Icon(
+                                                        Icons.delete_outline,
+                                                        size: 16,
+                                                        color: Colors.red),
+                                                    label: Text(
+                                                      s.t(
+                                                          'remove_signature_btn'),
+                                                      style: const TextStyle(
+                                                          color: Colors.red),
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                                 const Divider(height: 14),
                                 _sectionSubhead(s.t('profile_group_links')),
                                 _pairFields(

@@ -145,6 +145,7 @@ class OrderModel {
   final double commissionAmount;
   final bool isDeleted;
   final DateTime createdAt;
+  final DateTime? dueDate;
   final DateTime? dispatchedAt;
   final DateTime? deletedAt;
 
@@ -248,9 +249,13 @@ class OrderModel {
     this.commissionAmount = 0,
     this.isDeleted = false,
     required this.createdAt,
+    this.dueDate,
     this.dispatchedAt,
     this.deletedAt,
   });
+
+  DateTime resolveDueDate(int defaultDueDays) =>
+      dueDate ?? createdAt.add(Duration(days: defaultDueDays.clamp(0, 365)));
 
   String get displayInvoiceNumber {
     if (invoiceNumber.trim().isNotEmpty) return invoiceNumber.trim();
@@ -353,6 +358,7 @@ class OrderModel {
     double? commissionAmount,
     bool? isDeleted,
     DateTime? createdAt,
+    DateTime? dueDate,
     DateTime? dispatchedAt,
     DateTime? deletedAt,
   }) {
@@ -414,6 +420,7 @@ class OrderModel {
       commissionAmount: commissionAmount ?? this.commissionAmount,
       isDeleted: isDeleted ?? this.isDeleted,
       createdAt: createdAt ?? this.createdAt,
+      dueDate: dueDate ?? this.dueDate,
       dispatchedAt: dispatchedAt ?? this.dispatchedAt,
       deletedAt: deletedAt ?? this.deletedAt,
     );
@@ -569,6 +576,7 @@ class OrderModel {
       commissionAmount: ((map['commissionAmount'] ?? 0) as num).toDouble(),
       isDeleted: (map['isDeleted'] ?? false) as bool,
       createdAt: parseDate(map['createdAt']),
+      dueDate: map['dueDate'] != null ? parseDate(map['dueDate']) : null,
       dispatchedAt:
           map['dispatchedAt'] != null ? parseDate(map['dispatchedAt']) : null,
       deletedAt:
@@ -647,6 +655,7 @@ class OrderModel {
         if (commissionAmount > 0) 'commissionAmount': commissionAmount,
         'isDeleted': isDeleted,
         'createdAt': Timestamp.fromDate(createdAt),
+        if (dueDate != null) 'dueDate': Timestamp.fromDate(dueDate!),
         'dispatchedAt':
             dispatchedAt != null ? Timestamp.fromDate(dispatchedAt!) : null,
         'deletedAt':

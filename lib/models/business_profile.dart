@@ -140,6 +140,16 @@ class BusinessProfile {
   final double defaultSalesCommissionPercent;
   final bool autoPostCommissionToPayroll;
 
+  // Phase 12 Commercial Invoice Identity, Bank, Due Days & Authorised Signature
+  final String panNumber;
+  final String businessEmail;
+  final String bankAccountName;
+  final String bankAccountNumber;
+  final String bankIfscCode;
+  final String bankNameBranch;
+  final String signatureBase64;
+  final int defaultDueDays;
+
   const BusinessProfile({
     required this.brandName,
     this.legalName = '',
@@ -195,6 +205,14 @@ class BusinessProfile {
     this.upiMerchantId = '',
     this.defaultSalesCommissionPercent = 2.0,
     this.autoPostCommissionToPayroll = false,
+    this.panNumber = '',
+    this.businessEmail = '',
+    this.bankAccountName = '',
+    this.bankAccountNumber = '',
+    this.bankIfscCode = '',
+    this.bankNameBranch = '',
+    this.signatureBase64 = '',
+    this.defaultDueDays = 7,
   });
 
   static Uint8List? decodeBase64Image(String raw) {
@@ -215,7 +233,34 @@ class BusinessProfile {
 
   Uint8List? get brandLogoBytes => decodeBase64Image(brandLogoBase64);
   Uint8List? get paymentQrBytes => decodeBase64Image(paymentQrBase64);
+  Uint8List? get signatureBytes => decodeBase64Image(signatureBase64);
   bool get hasCustomLogo => (brandLogoBytes?.isNotEmpty ?? false);
+  bool get hasSignature => (signatureBytes?.isNotEmpty ?? false);
+  bool get hasStructuredBankDetails =>
+      bankAccountName.trim().isNotEmpty ||
+      bankAccountNumber.trim().isNotEmpty ||
+      bankIfscCode.trim().isNotEmpty ||
+      bankNameBranch.trim().isNotEmpty;
+
+  DateTime effectiveDueDateFor(DateTime docDate) =>
+      docDate.add(Duration(days: defaultDueDays.clamp(0, 365)));
+
+  List<String> get formattedTermsLines {
+    final rawLines = invoiceTerms
+        .split(RegExp(r'\r?\n'))
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (rawLines.isEmpty) {
+      return const ['1. Thank you for your business!'];
+    }
+    return [
+      for (int i = 0; i < rawLines.length; i++)
+        RegExp(r'^\d+[.)]\s*').hasMatch(rawLines[i])
+            ? rawLines[i]
+            : '${i + 1}. ${rawLines[i]}',
+    ];
+  }
   bool get hasValidUpiId {
     final trimmed = upiId.trim();
     final atIndex = trimmed.indexOf('@');
@@ -390,6 +435,14 @@ class BusinessProfile {
           ((map['defaultSalesCommissionPercent'] ?? 2.0) as num).toDouble(),
       autoPostCommissionToPayroll:
           (map['autoPostCommissionToPayroll'] ?? false) as bool,
+      panNumber: (map['panNumber'] ?? '') as String,
+      businessEmail: (map['businessEmail'] ?? '') as String,
+      bankAccountName: (map['bankAccountName'] ?? '') as String,
+      bankAccountNumber: (map['bankAccountNumber'] ?? '') as String,
+      bankIfscCode: (map['bankIfscCode'] ?? '') as String,
+      bankNameBranch: (map['bankNameBranch'] ?? '') as String,
+      signatureBase64: (map['signatureBase64'] ?? '') as String,
+      defaultDueDays: ((map['defaultDueDays'] ?? 7) as num).toInt().clamp(0, 365),
     );
   }
 
@@ -470,6 +523,14 @@ class BusinessProfile {
         'upiMerchantId': upiMerchantId,
         'defaultSalesCommissionPercent': defaultSalesCommissionPercent,
         'autoPostCommissionToPayroll': autoPostCommissionToPayroll,
+        'panNumber': panNumber,
+        'businessEmail': businessEmail,
+        'bankAccountName': bankAccountName,
+        'bankAccountNumber': bankAccountNumber,
+        'bankIfscCode': bankIfscCode,
+        'bankNameBranch': bankNameBranch,
+        'signatureBase64': signatureBase64,
+        'defaultDueDays': defaultDueDays,
       };
 
   BusinessProfile copyWith({
@@ -527,6 +588,14 @@ class BusinessProfile {
     String? upiMerchantId,
     double? defaultSalesCommissionPercent,
     bool? autoPostCommissionToPayroll,
+    String? panNumber,
+    String? businessEmail,
+    String? bankAccountName,
+    String? bankAccountNumber,
+    String? bankIfscCode,
+    String? bankNameBranch,
+    String? signatureBase64,
+    int? defaultDueDays,
   }) {
     return BusinessProfile(
       brandName: brandName ?? this.brandName,
@@ -600,6 +669,14 @@ class BusinessProfile {
           defaultSalesCommissionPercent ?? this.defaultSalesCommissionPercent,
       autoPostCommissionToPayroll:
           autoPostCommissionToPayroll ?? this.autoPostCommissionToPayroll,
+      panNumber: panNumber ?? this.panNumber,
+      businessEmail: businessEmail ?? this.businessEmail,
+      bankAccountName: bankAccountName ?? this.bankAccountName,
+      bankAccountNumber: bankAccountNumber ?? this.bankAccountNumber,
+      bankIfscCode: bankIfscCode ?? this.bankIfscCode,
+      bankNameBranch: bankNameBranch ?? this.bankNameBranch,
+      signatureBase64: signatureBase64 ?? this.signatureBase64,
+      defaultDueDays: defaultDueDays ?? this.defaultDueDays,
     );
   }
 }

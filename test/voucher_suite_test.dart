@@ -5,6 +5,7 @@ import 'package:orderdesk/models/business_profile.dart';
 import 'package:orderdesk/models/customer_model.dart';
 import 'package:orderdesk/models/enterprise_models.dart';
 import 'package:orderdesk/models/order_model.dart';
+import 'package:orderdesk/models/product_model.dart';
 import 'package:orderdesk/models/purchase_models.dart';
 import 'package:orderdesk/models/voucher_models.dart';
 import 'package:orderdesk/services/accounting_service.dart';
@@ -1079,6 +1080,186 @@ void main() {
         ),
         'owner',
       );
+    });
+  });
+
+  group('Commercial Invoice Profile, Due Date, Signature & PDF Redesign', () {
+    test('BusinessProfile roundtrips PAN, email, structured bank, due days, terms & signature bytes', () {
+      const tinyPngB64 =
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+      final profile = testProfile.copyWith(
+        panNumber: 'AANFL3778R',
+        businessEmail: 'sales@malabarspices.in',
+        bankAccountName: 'Malabar Spices Pvt Ltd',
+        bankAccountNumber: '2597639886035380',
+        bankIfscCode: 'AUBL0002670',
+        bankNameBranch: 'AU Small Finance Bank, MG Road Kochi',
+        signatureBase64: tinyPngB64,
+        defaultDueDays: 10,
+        invoiceTerms:
+            'Goods once sold will not be taken back\n2. Subject to Kochi jurisdiction',
+      );
+
+      final restored = BusinessProfile.fromMap(profile.toMap());
+      expect(restored.panNumber, 'AANFL3778R');
+      expect(restored.businessEmail, 'sales@malabarspices.in');
+      expect(restored.bankAccountName, 'Malabar Spices Pvt Ltd');
+      expect(restored.bankAccountNumber, '2597639886035380');
+      expect(restored.bankIfscCode, 'AUBL0002670');
+      expect(restored.bankNameBranch, 'AU Small Finance Bank, MG Road Kochi');
+      expect(restored.hasStructuredBankDetails, isTrue);
+      expect(restored.hasSignature, isTrue);
+      expect(restored.signatureBytes?.isNotEmpty, isTrue);
+      expect(restored.defaultDueDays, 10);
+      expect(restored.effectiveDueDateFor(DateTime(2026, 12, 1)),
+          DateTime(2026, 12, 11));
+      expect(restored.formattedTermsLines, [
+        '1. Goods once sold will not be taken back',
+        '2. Subject to Kochi jurisdiction',
+      ]);
+    });
+
+    test('OrderModel resolves explicit or default dueDate and TemplateEngine replaces commercial tokens', () {
+      final orderDefault = OrderModel(
+        id: 'o_due1',
+        customerName: 'Sulthan',
+        phone: '9188453042',
+        items: const [],
+        subtotal: 1300,
+        deliveryCharge: 250,
+        totalAmount: 1550,
+        createdAt: DateTime(2026, 12, 12),
+      );
+      expect(orderDefault.resolveDueDate(7), DateTime(2026, 12, 19));
+
+      final orderCustom = orderDefault.copyWith(dueDate: DateTime(2026, 12, 25));
+      expect(orderCustom.resolveDueDate(7), DateTime(2026, 12, 25));
+      final roundtrip = OrderModel.fromMap('o_due1', orderCustom.toMap());
+      expect(roundtrip.dueDate, DateTime(2026, 12, 25));
+
+      final profile = testProfile.copyWith(
+        panNumber: 'AANFL3778R',
+        businessEmail: 'sales@malabarspices.in',
+        bankAccountName: 'Malabar Spices',
+        bankIfscCode: 'AUBL0002670',
+        bankAccountNumber: '1234567890',
+        bankNameBranch: 'AU Bank Kochi',
+      );
+      final rendered = TemplateEngine.render(
+        templateBody:
+            'PAN: {{pan_number}} | Email: {{business_email}} | Due: {{due_date}}\n{{bank_details}}',
+        profile: profile,
+        products: const [],
+        dueDate: DateTime(2026, 12, 19),
+      );
+      expect(rendered.contains('AANFL3778R'), isTrue);
+      expect(rendered.contains('sales@malabarspices.in'), isTrue);
+      expect(rendered.contains('19/12/2026'), isTrue);
+      expect(rendered.contains('AUBL0002670'), isTrue);
+    });
+
+    test('Redesigned commercial PDF builders emit valid %PDF bytes for Invoice, Quotation, Proforma, and Challan', () async {
+      const tinyPngB64 =
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+      final profile = testProfile.copyWith(
+        panNumber: 'AANFL3778R',
+        businessEmail: 'dweepdelights@gmail.com',
+        upiId: 'malabar@aubiz',
+        bankAccountName: 'Malabar Spices Pvt Ltd',
+        bankIfscCode: 'AUBL0002670',
+        bankAccountNumber: '2597639886035380',
+        bankNameBranch: 'AU Small Finance Bank, MG Road Kochi',
+        signatureBase64: tinyPngB64,
+        brandLogoBase64: tinyPngB64,
+        invoiceTerms:
+            '1. Goods once sold will not be taken back or exchanged\n2. All disputes are subject to Ernakulam jurisdiction only',
+      );
+
+      final order = OrderModel(
+        id: 'inv_479',
+        invoiceNumber: '479',
+        customerName: 'Sulthan Mohammed',
+        phone: '9188453042',
+        address: 'Kavaratti, Lakshadweep',
+        items: const [
+          OrderItem(
+            productId: 'p1',
+            productName: 'KARAKKA - PACK OF 250 GMS',
+            packLabel: '1 PACK',
+            unitPrice: 150,
+            packDeliveryCharge: 0,
+            quantity: 1,
+            hsnCode: '2106',
+            gstPercent: 5,
+            gstInclusive: true,
+          ),
+        ],
+        subtotal: 150,
+        deliveryCharge: 250,
+        totalAmount: 400,
+        paymentMode: 'UPI',
+        paymentStatus: 'Pending',
+        createdAt: DateTime(2026, 12, 12),
+        dueDate: DateTime(2026, 12, 19),
+      );
+
+      final invPdf = await PdfDocumentService.buildGstTaxInvoicesPdf(
+        orders: [order],
+        profile: profile,
+        products: const [
+          ProductModel(
+            id: 'p1',
+            name: 'KARAKKA - PACK OF 250 GMS',
+            hsnCode: '2106',
+            gstPercent: 5,
+            gstInclusive: true,
+          ),
+        ],
+      );
+      expect(invPdf.length, greaterThan(500));
+      expect(String.fromCharCodes(invPdf.take(4)), '%PDF');
+
+      final quotePdf = await PdfDocumentService.buildQuotationPdf(
+        quotation: QuotationModel(
+          id: 'q_1',
+          quoteNumber: 'QTN-01',
+          customerName: 'Sulthan Mohammed',
+          phone: '9188453042',
+          items: order.items,
+          subtotal: 150,
+          taxableSubtotal: 142.86,
+          totalTax: 7.14,
+          deliveryCharge: 250,
+          totalAmount: 400,
+          validUntil: DateTime(2026, 12, 19),
+          createdAt: DateTime(2026, 12, 12),
+        ),
+        profile: profile,
+      );
+      expect(quotePdf.length, greaterThan(500));
+      expect(String.fromCharCodes(quotePdf.take(4)), '%PDF');
+
+      final salePdf = await PdfDocumentService.buildSaleDocumentPdf(
+        doc: SaleDocumentModel(
+          id: 'pi_1',
+          docNumber: 'PI-01',
+          docType: SaleDocumentModel.typeProforma,
+          customerName: 'Sulthan Mohammed',
+          phone: '9188453042',
+          items: order.items,
+          subtotal: 150,
+          taxableSubtotal: 142.86,
+          totalTax: 7.14,
+          deliveryCharge: 250,
+          totalAmount: 400,
+          docDate: DateTime(2026, 12, 12),
+          dueDate: DateTime(2026, 12, 19),
+          createdAt: DateTime(2026, 12, 12),
+        ),
+        profile: profile,
+      );
+      expect(salePdf.length, greaterThan(500));
+      expect(String.fromCharCodes(salePdf.take(4)), '%PDF');
     });
   });
 }

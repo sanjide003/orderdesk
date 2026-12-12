@@ -276,11 +276,15 @@ class TemplateEngine {
       '{{upi_pay_link}}': ['qr', 'upi', 'pay', 'link', 'gpay'],
       '{{upi_id}}': ['qr', 'upi', 'vpa', 'pay'],
       '{{payment_bank}}': ['bank', 'account', 'ifsc', 'pay'],
+      '{{bank_details}}': ['bank', 'account', 'ifsc', 'pay'],
       '{{order_bill}}': ['bill', 'invoice', 'summary', 'items'],
       '{{invoice_number}}': ['bill', 'inv', 'number', 'no'],
+      '{{due_date}}': ['due', 'date', 'validity', 'days'],
       '{{tracking_url}}': ['track', 'courier', 'dispatch', 'link'],
       '{{tracking_id}}': ['track', 'awb', 'courier', 'dispatch'],
       '{{gstin}}': ['gst', 'tax', 'gstin'],
+      '{{pan_number}}': ['pan', 'tax', 'gst'],
+      '{{business_email}}': ['email', 'mail', 'contact'],
       '{{tax_amount}}': ['gst', 'tax'],
       '{{balance_due}}': ['due', 'pending', 'balance'],
     };
@@ -327,6 +331,7 @@ class TemplateEngine {
     required String invoiceNumber,
     required String packSummary,
     String trackingId = '',
+    DateTime? dueDate,
     String? stageOverride,
     bool isPromotional = false,
   }) {
@@ -454,6 +459,7 @@ class TemplateEngine {
       invoiceNumber: invoiceNumber,
       packSummary: packSummary,
       trackingId: trackingId,
+      dueDate: dueDate,
       includeOrderBillHeader: stage == 'payment' || stage == 'paid',
       includeCustomerNameIfMissing: true,
     );
@@ -490,6 +496,7 @@ class TemplateEngine {
     String invoiceNumber = '',
     String packSummary = '',
     String trackingId = 'RXXXXXXXXXX',
+    DateTime? dueDate,
     bool includeOrderBillHeader = false,
     bool includeCustomerNameIfMissing = false,
   }) {
@@ -538,13 +545,32 @@ class TemplateEngine {
         ? 'UPI: ${profile.upiId.trim()} · $upiPayUri'
         : '';
 
+    final resolvedDue = dueDate ?? profile.effectiveDueDateFor(DateTime.now());
+    final dueDateText =
+        '${resolvedDue.day.toString().padLeft(2, '0')}/${resolvedDue.month.toString().padLeft(2, '0')}/${resolvedDue.year}';
+    final structuredBankLines = <String>[
+      if (profile.bankAccountName.trim().isNotEmpty)
+        'Name: ${profile.bankAccountName.trim()}',
+      if (profile.bankIfscCode.trim().isNotEmpty)
+        'IFSC: ${profile.bankIfscCode.trim().toUpperCase()}',
+      if (profile.bankAccountNumber.trim().isNotEmpty)
+        'A/C No: ${profile.bankAccountNumber.trim()}',
+      if (profile.bankNameBranch.trim().isNotEmpty)
+        'Bank: ${profile.bankNameBranch.trim()}',
+    ];
+    final bankDetailsText = structuredBankLines.isNotEmpty
+        ? structuredBankLines.join('\n')
+        : profile.paymentBankLabel;
+
     final replacements = <String, String>{
       '{{brand_logo}}': '',
       '{{payment_qr}}': qrTokenReplacement,
       '{{brand_name}}': profile.brandName,
       '{{tagline}}': profile.tagline,
       '{{phone}}': profile.phone,
+      '{{business_email}}': profile.businessEmail.trim(),
       '{{gstin}}': profile.gstin,
+      '{{pan_number}}': profile.panNumber.trim().toUpperCase(),
       '{{business_address}}': profile.businessAddress,
       '{{website}}': profile.website,
       '{{instagram_handle}}': profile.instagramHandle,
@@ -553,6 +579,7 @@ class TemplateEngine {
       '{{courier_name}}': profile.courierName,
       '{{tracking_url}}': profile.trackingUrl,
       '{{payment_bank}}': profile.paymentBankLabel,
+      '{{bank_details}}': bankDetailsText,
       '{{upi_id}}': profile.upiId.trim(),
       '{{upi_pay_link}}': upiPayUri,
       '{{customer_name}}':
@@ -560,6 +587,7 @@ class TemplateEngine {
       '{{customer_phone}}': customerPhone.trim(),
       '{{customer_address}}': customerAddress.trim(),
       '{{invoice_number}}': invoiceNumber.trim(),
+      '{{due_date}}': dueDateText,
       '{{tax_amount}}': formatMoney(taxAmount),
       '{{payment_status}}': paymentStatus.trim(),
       '{{payment_mode}}': paymentMode.trim(),
@@ -622,9 +650,12 @@ class TemplateEngine {
       '{{customer_name}}',
       '{{brand_name}}',
       '{{tagline}}',
+      '{{business_email}}',
       '{{gstin}}',
+      '{{pan_number}}',
       '{{business_address}}',
       '{{invoice_number}}',
+      '{{due_date}}',
       '{{product_name}}',
       '{{product_list}}',
       '{{product_origin}}',
@@ -645,6 +676,7 @@ class TemplateEngine {
       '{{tracking_url}}',
       '{{courier_name}}',
       '{{payment_bank}}',
+      '{{bank_details}}',
       '{{upi_id}}',
       '{{upi_pay_link}}',
       '{{review_url}}',
