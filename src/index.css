@@ -1,0 +1,77 @@
+@import "tailwindcss";
+
+:root {
+  --od-primary: #0f766e;
+  --od-primary-soft: rgba(15, 118, 110, 0.1);
+  --od-primary-border: rgba(15, 118, 110, 0.25);
+  --od-bg: #f4f7f6;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  font-family: 'Noto Sans', 'Noto Sans Malayalam', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background-color: var(--od-bg);
+  color: #0f172a;
+}
+
+.od-primary-bg {
+  background-color: var(--od-primary);
+}
+
+.od-primary-text {
+  color: var(--od-primary);
+}
+
+.od-primary-border {
+  border-color: var(--od-primary);
+}
+
+.od-card {
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+}
+
+.od-input {
+  width: 100%;
+  background-color: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 0.45rem 0.65rem;
+  font-size: 0.8125rem;
+  color: #0f172a;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.od-input:focus {
+  outline: none;
+  border-color: var(--od-primary);
+  box-shadow: 0 0 0 2px var(--od-primary-soft);
+}
+
+/* Custom sleek scrollbars matching ERP desktop shell */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}
