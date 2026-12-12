@@ -129,6 +129,8 @@ export const HomeShell: React.FC<{
     activeEmail,
     assignedUnit,
     isDemoMode,
+    syncStatus,
+    syncError,
     updateAppLanguage,
     togglePinnedTab,
     signOut,
@@ -137,7 +139,10 @@ export const HomeShell: React.FC<{
   const s = new AppStrings(profile.appLanguage);
   const [sidebarExpanded, setSidebarExpanded] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [expandedCat, setExpandedCat] = useState<string>('sale');
+  const [expandedCats, setExpandedCats] = useState<string[]>(() => {
+    const entry = ALL_NAV_ENTRIES.find((x) => x.keyId === activeTab);
+    return [entry?.categoryId || 'sale'];
+  });
   const [searchQuery, setSearchQuery] = useState('');
   const [showShortcuts, setShowShortcuts] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -196,11 +201,21 @@ export const HomeShell: React.FC<{
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  const toggleCategory = (catId: string) => {
+    setExpandedCats((prev) =>
+      prev.includes(catId) ? prev.filter((id) => id !== catId) : [...prev, catId],
+    );
+  };
+
   const handleNav = (keyId: string) => {
     onSelectTab(keyId);
     setMobileMenuOpen(false);
     const entry = ALL_NAV_ENTRIES.find((x) => x.keyId === keyId);
-    if (entry) setExpandedCat(entry.categoryId);
+    if (entry) {
+      setExpandedCats((prev) =>
+        prev.includes(entry.categoryId) ? prev : [...prev, entry.categoryId],
+      );
+    }
   };
 
   const renderSidebarBody = (compact: boolean) => (
@@ -341,12 +356,13 @@ export const HomeShell: React.FC<{
             {NAV_CATEGORIES.map((cat) => {
               const items = allowedEntries.filter((e) => e.categoryId === cat.id);
               if (items.length === 0) return null;
-              const isOpen = expandedCat === cat.id || items.some((x) => x.keyId === activeTab);
+              const isOpen = expandedCats.includes(cat.id);
               return (
                 <div key={cat.id} className="rounded-lg border border-slate-100 bg-slate-50/40">
                   <button
                     type="button"
-                    onClick={() => setExpandedCat(expandedCat === cat.id ? '' : cat.id)}
+                    aria-expanded={isOpen}
+                    onClick={() => toggleCategory(cat.id)}
                     className="flex w-full items-center justify-between px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-600 hover:text-slate-900"
                   >
                     <span>{catTitleFor(cat)}</span>
@@ -483,7 +499,28 @@ export const HomeShell: React.FC<{
           </button>
         </header>
 
-        <main className="flex-1 overflow-y-auto p-3 md:p-5">{children}</main>
+        <main className="flex-1 overflow-y-auto p-3 md:p-5">
+          {isDemoMode && (
+            <div className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-900">
+              <span>
+                <strong>Local Workspace Only:</strong> Data here is stored only on this browser. Sign in with your Cloud account so Mobile and Desktop update each other immediately.
+              </span>
+              <button
+                type="button"
+                onClick={signOut}
+                className="whitespace-nowrap rounded-lg bg-amber-900 px-3 py-1 text-[11px] font-bold text-white hover:bg-amber-800"
+              >
+                Sign In for Live Sync
+              </button>
+            </div>
+          )}
+          {!isDemoMode && syncStatus === 'error' && syncError && (
+            <div className="no-print mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-800">
+              {syncError}
+            </div>
+          )}
+          {children}
+        </main>
 
         {/* Mobile Bottom Bar */}
         <nav className="no-print grid grid-cols-4 border-t border-slate-200 bg-white py-1 lg:hidden">

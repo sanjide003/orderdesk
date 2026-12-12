@@ -34,7 +34,7 @@ import {
   generateBarcodeLabelsPdf,
   generateStockTransferPdf,
 } from '../services/pdfDocumentService';
-import { CompactHeader, ConfirmDialog, KpiCard, Modal, PdfPreviewModal, StatusBadge } from '../components/CommonUi';
+import { CompactHeader, ConfirmDialog, KpiCard, Modal, PdfPreviewModal, StatusBadge, useActionLock } from '../components/CommonUi';
 
 // ============================================================================
 // 1. Products & Catalog Screen (Branch Stock Matrix + Barcode 2x6 / 3x8 PDF)
@@ -61,6 +61,9 @@ export const ProductsScreen: React.FC = () => {
   const [stockReason, setStockReason] = useState('Manual Stock Adjustment');
   const [pdfPreview, setPdfPreview] = useState<GeneratedPdfResult | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ProductModel | null>(null);
+  const [saveConfirmOpen, setSaveConfirmOpen] = useState(false);
+  const [adjConfirmOpen, setAdjConfirmOpen] = useState(false);
+  const { isBusy, runLocked } = useActionLock();
 
   const openNewProduct = () => {
     setEditProd({
@@ -408,18 +411,25 @@ export const ProductsScreen: React.FC = () => {
               </button>
               <button
                 type="button"
+                disabled={isBusy('save_prod')}
                 onClick={async () => {
                   if (!editProd.name.trim()) {
                     showToast('Enter product name', true);
                     return;
                   }
-                  await saveProduct(editProd);
-                  showToast('Product saved');
-                  setEditProd(null);
+                  if (editProd.id) {
+                    setSaveConfirmOpen(true);
+                    return;
+                  }
+                  await runLocked('save_prod', async () => {
+                    await saveProduct(editProd);
+                    showToast('Product saved');
+                    setEditProd(null);
+                  });
                 }}
-                className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white"
+                className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
               >
-                Save Product
+                {isBusy('save_prod') ? 'Saving...' : 'Save Product'}
               </button>
             </div>
           </div>
@@ -466,20 +476,9 @@ export const ProductsScreen: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={async () => {
-                  const u = activeUnits.find((x) => x.id === stockUnitId);
-                  await adjustProductUnitStock({
-                    productId: stockModal.prod.id,
-                    packLabel: stockModal.pack.label,
-                    unitId: stockUnitId,
-                    unitName: u?.name || stockUnitId,
-                    newQty: Number(stockQty) || 0,
-                    reason: stockReason,
-                  });
-                  showToast('Unit stock updated');
-                  setStockModal(null);
-                }}
-                className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white"
+                disabled={isBusy('adj_stock')}
+                onClick={() => setAdjConfirmOpen(true)}
+                className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
               >
                 Update Stock
               </button>
@@ -487,6 +486,42 @@ export const ProductsScreen: React.FC = () => {
           </div>
         )}
       </Modal>
+
+      <ConfirmDialog
+        open={saveConfirmOpen && Boolean(editProd)}
+        title="Save Product Changes?"
+        message={`Update catalog details and pricing tiers for ${editProd?.name || 'this product'}?`}
+        confirmLabel="Save Changes"
+        onConfirm={async () => {
+          if (!editProd) return;
+          await saveProduct(editProd);
+          showToast('Product updated');
+          setEditProd(null);
+        }}
+        onCancel={() => setSaveConfirmOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={adjConfirmOpen && Boolean(stockModal)}
+        title="Confirm Stock Adjustment?"
+        message={`Set closing stock for ${stockModal?.prod.name} (${stockModal?.pack.label}) to ${Number(stockQty) || 0}?`}
+        confirmLabel="Apply Stock"
+        onConfirm={async () => {
+          if (!stockModal) return;
+          const u = activeUnits.find((x) => x.id === stockUnitId);
+          await adjustProductUnitStock({
+            productId: stockModal.prod.id,
+            packLabel: stockModal.pack.label,
+            unitId: stockUnitId,
+            unitName: u?.name || stockUnitId,
+            newQty: Number(stockQty) || 0,
+            reason: stockReason,
+          });
+          showToast('Unit stock updated');
+          setStockModal(null);
+        }}
+        onCancel={() => setAdjConfirmOpen(false)}
+      />
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
@@ -518,6 +553,10 @@ export const RawMaterialsScreen: React.FC = () => {
   const [adjMat, setAdjMat] = useState<RawMaterialModel | null>(null);
   const [adjDelta, setAdjDelta] = useState('0');
   const [adjNotes, setAdjNotes] = useState('Manual stock count');
+  const [deleteTarget, setDeleteTarget] = useState<RawMaterialModel | null>(null);
+  const [saveConfirmOpen, setSaveConfirmOpen] = useState(false);
+  const [adjConfirmOpen, setAdjConfirmOpen] = useState(false);
+  const { isBusy, runLocked } = useActionLock();
 
   return (
     <div className="space-y-4">
@@ -611,7 +650,7 @@ export const RawMaterialsScreen: React.FC = () => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => softDeleteRawMaterial(m.id)}
+                        onClick={() => setDeleteTarget(m)}
                         className="text-rose-600 hover:underline"
                       >
                         Del
@@ -701,15 +740,25 @@ export const RawMaterialsScreen: React.FC = () => {
               </button>
               <button
                 type="button"
+                disabled={isBusy('save_raw')}
                 onClick={async () => {
-                  if (!editMat.name.trim()) return;
-                  await saveRawMaterial(editMat);
-                  showToast('Raw material saved');
-                  setEditMat(null);
+                  if (!editMat.name.trim()) {
+                    showToast('Enter material name', true);
+                    return;
+                  }
+                  if (editMat.id) {
+                    setSaveConfirmOpen(true);
+                    return;
+                  }
+                  await runLocked('save_raw', async () => {
+                    await saveRawMaterial(editMat);
+                    showToast('Raw material saved');
+                    setEditMat(null);
+                  });
                 }}
-                className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white"
+                className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
               >
-                Save Material
+                {isBusy('save_raw') ? 'Saving...' : 'Save Material'}
               </button>
             </div>
           </div>
@@ -730,11 +779,7 @@ export const RawMaterialsScreen: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={async () => {
-                  await adjustRawMaterialStock(adjMat.id, Number(adjDelta) || 0, adjNotes);
-                  showToast('Stock adjusted');
-                  setAdjMat(null);
-                }}
+                onClick={() => setAdjConfirmOpen(true)}
                 className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white"
               >
                 Apply
@@ -743,6 +788,48 @@ export const RawMaterialsScreen: React.FC = () => {
           </div>
         )}
       </Modal>
+
+      <ConfirmDialog
+        open={saveConfirmOpen && Boolean(editMat)}
+        title="Save Raw Material Changes?"
+        message={`Update details for ${editMat?.name || 'this material'}?`}
+        confirmLabel="Save Changes"
+        onConfirm={async () => {
+          if (!editMat) return;
+          await saveRawMaterial(editMat);
+          showToast('Raw material updated');
+          setEditMat(null);
+        }}
+        onCancel={() => setSaveConfirmOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={adjConfirmOpen && Boolean(adjMat)}
+        title="Apply Raw Stock Adjustment?"
+        message={`Adjust ${adjMat?.name} by ${Number(adjDelta) || 0} ${adjMat?.unit || ''}?`}
+        confirmLabel="Apply"
+        onConfirm={async () => {
+          if (!adjMat) return;
+          await adjustRawMaterialStock(adjMat.id, Number(adjDelta) || 0, adjNotes);
+          showToast('Stock adjusted');
+          setAdjMat(null);
+        }}
+        onCancel={() => setAdjConfirmOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete Raw Material?"
+        message={`Move ${deleteTarget?.name} to Recycle Bin?`}
+        confirmLabel="Move to Bin"
+        danger
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          await softDeleteRawMaterial(deleteTarget.id);
+          showToast('Raw material moved to Bin');
+        }}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };
@@ -776,6 +863,8 @@ export const ProductionScreen: React.FC = () => {
   const [wastageQty, setWastageQty] = useState('0');
   const [expiryDays, setExpiryDays] = useState('180');
   const [batchNotes, setBatchNotes] = useState('');
+  const [bomSaveConfirm, setBomSaveConfirm] = useState(false);
+  const { isBusy, runLocked } = useActionLock();
 
   const selectedBom = activeBoms.find((b) => b.id === selectedBomId) || activeBoms[0] || null;
   const plan = useMemo(
@@ -822,9 +911,11 @@ export const ProductionScreen: React.FC = () => {
       expiryDate: expDate,
       createdAt: now,
     };
-    await saveProductionBatch(batch);
-    showToast(`Batch ${batch.batchCode} completed — Unit COGS ₹${batch.unitCogs.toFixed(2)}`);
-    setBatchOpen(false);
+    await runLocked('run_batch', async () => {
+      await saveProductionBatch(batch);
+      showToast(`Batch ${batch.batchCode} completed — Unit COGS ₹${batch.unitCogs.toFixed(2)}`);
+      setBatchOpen(false);
+    });
   };
 
   return (
@@ -1102,19 +1193,40 @@ export const ProductionScreen: React.FC = () => {
               </button>
               <button
                 type="button"
+                disabled={isBusy('save_bom')}
                 onClick={async () => {
-                  await saveProductBom(bomModal);
-                  showToast('BOM recipe saved');
-                  setBomModal(null);
+                  if (bomModal.id) {
+                    setBomSaveConfirm(true);
+                    return;
+                  }
+                  await runLocked('save_bom', async () => {
+                    await saveProductBom(bomModal);
+                    showToast('BOM recipe saved');
+                    setBomModal(null);
+                  });
                 }}
-                className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white"
+                className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
               >
-                Save BOM
+                {isBusy('save_bom') ? 'Saving...' : 'Save BOM'}
               </button>
             </div>
           </div>
         )}
       </Modal>
+
+      <ConfirmDialog
+        open={bomSaveConfirm && Boolean(bomModal)}
+        title="Save BOM Recipe Changes?"
+        message={`Update recipe ingredients and costing for ${bomModal?.productName} (${bomModal?.packLabel})?`}
+        confirmLabel="Save BOM"
+        onConfirm={async () => {
+          if (!bomModal) return;
+          await saveProductBom(bomModal);
+          showToast('BOM recipe updated');
+          setBomModal(null);
+        }}
+        onCancel={() => setBomSaveConfirm(false)}
+      />
 
       {/* Run Production Batch Modal */}
       <Modal open={batchOpen} onClose={() => setBatchOpen(false)} title="Execute Production Batch" maxWidth="max-w-lg">
@@ -1172,8 +1284,13 @@ export const ProductionScreen: React.FC = () => {
             <button type="button" onClick={() => setBatchOpen(false)} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold">
               Cancel
             </button>
-            <button type="button" onClick={handleRunBatch} className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white">
-              Complete Batch
+            <button
+              type="button"
+              disabled={isBusy('run_batch')}
+              onClick={handleRunBatch}
+              className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
+            >
+              {isBusy('run_batch') ? 'Completing...' : 'Complete Batch'}
             </button>
           </div>
         </div>
@@ -1316,6 +1433,15 @@ export const BranchTransfersScreen: React.FC = () => {
   const [reqItems, setReqItems] = useState<ProductionRequestItem[]>([]);
 
   const [pdfPreview, setPdfPreview] = useState<GeneratedPdfResult | null>(null);
+  const [transferAction, setTransferAction] = useState<{
+    transfer: StockTransferModel;
+    action: 'dispatch' | 'receive' | 'cancel';
+  } | null>(null);
+  const [reqStatusTarget, setReqStatusTarget] = useState<{
+    req: ProductionRequestModel;
+    status: ProductionRequestModel['status'];
+  } | null>(null);
+  const { isBusy, runLocked } = useActionLock();
 
   const handleSaveTransfer = async () => {
     if (fromUnitId === toUnitId) {
@@ -1326,42 +1452,44 @@ export const BranchTransfersScreen: React.FC = () => {
       showToast('Add at least one item to transfer', true);
       return;
     }
-    const now = new Date();
-    const trNo = await allocateNextVoucherNumber('stock_transfer', now);
-    const fromU = activeUnits.find((u) => u.id === fromUnitId);
-    const toU = activeUnits.find((u) => u.id === toUnitId);
-    const totalQty = tItems.reduce((s, i) => s + i.qty, 0);
-    const totalValue = tItems.reduce((s, i) => s + i.qty * i.unitRate, 0);
+    await runLocked('save_transfer', async () => {
+      const now = new Date();
+      const trNo = await allocateNextVoucherNumber('stock_transfer', now);
+      const fromU = activeUnits.find((u) => u.id === fromUnitId);
+      const toU = activeUnits.find((u) => u.id === toUnitId);
+      const totalQty = tItems.reduce((s, i) => s + i.qty, 0);
+      const totalValue = tItems.reduce((s, i) => s + i.qty * i.unitRate, 0);
 
-    const tr: StockTransferModel = {
-      id: '',
-      transferNumber: trNo,
-      transferDate: now,
-      fromUnitId,
-      fromUnitName: fromU?.name || fromUnitId,
-      toUnitId,
-      toUnitName: toU?.name || toUnitId,
-      items: tItems,
-      totalQty,
-      totalValue,
-      status: 'draft',
-      vehicleOrCourier: vehicle,
-      linkedRequestId: '',
-      linkedRequestNumber: '',
-      notes: '',
-      sourceDeducted: false,
-      destinationCredited: false,
-      dispatchedAt: null,
-      receivedAt: null,
-      createdByEmail: activeEmail,
-      isDeleted: false,
-      deletedAt: null,
-      createdAt: now,
-    };
-    await saveStockTransfer(tr, dispatchNow);
-    showToast(`${trNo} ${dispatchNow ? 'dispatched' : 'saved as draft'}`);
-    setTransferModal(false);
-    setTItems([]);
+      const tr: StockTransferModel = {
+        id: '',
+        transferNumber: trNo,
+        transferDate: now,
+        fromUnitId,
+        fromUnitName: fromU?.name || fromUnitId,
+        toUnitId,
+        toUnitName: toU?.name || toUnitId,
+        items: tItems,
+        totalQty,
+        totalValue,
+        status: 'draft',
+        vehicleOrCourier: vehicle,
+        linkedRequestId: '',
+        linkedRequestNumber: '',
+        notes: '',
+        sourceDeducted: false,
+        destinationCredited: false,
+        dispatchedAt: null,
+        receivedAt: null,
+        createdByEmail: activeEmail,
+        isDeleted: false,
+        deletedAt: null,
+        createdAt: now,
+      };
+      await saveStockTransfer(tr, dispatchNow);
+      showToast(`${trNo} ${dispatchNow ? 'dispatched' : 'saved as draft'}`);
+      setTransferModal(false);
+      setTItems([]);
+    });
   };
 
   const handleSaveRequest = async () => {
@@ -1369,32 +1497,34 @@ export const BranchTransfersScreen: React.FC = () => {
       showToast('Add at least one requested product', true);
       return;
     }
-    const now = new Date();
-    const reqNo = await allocateNextVoucherNumber('production_request', now);
-    const u = activeUnits.find((x) => x.id === reqUnitId);
-    const req: ProductionRequestModel = {
-      id: '',
-      requestNumber: reqNo,
-      requestDate: now,
-      neededByDate: new Date(now.getTime() + 3 * 86400000),
-      unitId: reqUnitId,
-      unitName: u?.name || reqUnitId,
-      unitType: u?.unitType || 'retail',
-      items: reqItems,
-      priority: reqPriority,
-      status: 'requested',
-      linkedTransferId: '',
-      linkedBatchIds: [],
-      notes: reqNotes,
-      requestedByEmail: activeEmail,
-      isDeleted: false,
-      deletedAt: null,
-      createdAt: now,
-    };
-    await saveProductionRequest(req);
-    showToast(`Production Request ${reqNo} raised`);
-    setReqModal(false);
-    setReqItems([]);
+    await runLocked('save_request', async () => {
+      const now = new Date();
+      const reqNo = await allocateNextVoucherNumber('production_request', now);
+      const u = activeUnits.find((x) => x.id === reqUnitId);
+      const req: ProductionRequestModel = {
+        id: '',
+        requestNumber: reqNo,
+        requestDate: now,
+        neededByDate: new Date(now.getTime() + 3 * 86400000),
+        unitId: reqUnitId,
+        unitName: u?.name || reqUnitId,
+        unitType: u?.unitType || 'retail',
+        items: reqItems,
+        priority: reqPriority,
+        status: 'requested',
+        linkedTransferId: '',
+        linkedBatchIds: [],
+        notes: reqNotes,
+        requestedByEmail: activeEmail,
+        isDeleted: false,
+        deletedAt: null,
+        createdAt: now,
+      };
+      await saveProductionRequest(req);
+      showToast(`Production Request ${reqNo} raised`);
+      setReqModal(false);
+      setReqItems([]);
+    });
   };
 
   return (
@@ -1478,7 +1608,7 @@ export const BranchTransfersScreen: React.FC = () => {
                   {t.status === 'draft' && (
                     <button
                       type="button"
-                      onClick={() => dispatchStockTransfer(t.id)}
+                      onClick={() => setTransferAction({ transfer: t, action: 'dispatch' })}
                       className="od-primary-bg rounded-lg px-2.5 py-1 text-xs font-bold text-white"
                     >
                       <Send className="mr-1 inline h-3 w-3" /> Dispatch
@@ -1487,7 +1617,7 @@ export const BranchTransfersScreen: React.FC = () => {
                   {t.status === 'dispatched' && (
                     <button
                       type="button"
-                      onClick={() => receiveStockTransfer(t.id)}
+                      onClick={() => setTransferAction({ transfer: t, action: 'receive' })}
                       className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white"
                     >
                       <CheckCircle2 className="mr-1 inline h-3 w-3" /> Receive at Dest
@@ -1496,7 +1626,7 @@ export const BranchTransfersScreen: React.FC = () => {
                   {(t.status === 'draft' || t.status === 'dispatched') && (
                     <button
                       type="button"
-                      onClick={() => cancelStockTransfer(t.id)}
+                      onClick={() => setTransferAction({ transfer: t, action: 'cancel' })}
                       className="rounded-lg border border-rose-200 px-2.5 py-1 text-xs font-bold text-rose-700"
                     >
                       Cancel
@@ -1530,9 +1660,12 @@ export const BranchTransfersScreen: React.FC = () => {
                 <div className="flex gap-1.5">
                   <select
                     value={r.status}
-                    onChange={(e) =>
-                      updateProductionRequestStatus(r.id, e.target.value as ProductionRequestModel['status'])
-                    }
+                    onChange={(e) => {
+                      const next = e.target.value as ProductionRequestModel['status'];
+                      if (next !== r.status) {
+                        setReqStatusTarget({ req: r, status: next });
+                      }
+                    }}
                     className="od-input w-40"
                   >
                     <option value="requested">Requested</option>
@@ -1641,8 +1774,13 @@ export const BranchTransfersScreen: React.FC = () => {
             <button type="button" onClick={() => setTransferModal(false)} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold">
               Cancel
             </button>
-            <button type="button" onClick={handleSaveTransfer} className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white">
-              Save Transfer
+            <button
+              type="button"
+              disabled={isBusy('save_transfer')}
+              onClick={handleSaveTransfer}
+              className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
+            >
+              {isBusy('save_transfer') ? 'Saving...' : 'Save Transfer'}
             </button>
           </div>
         </div>
@@ -1726,12 +1864,71 @@ export const BranchTransfersScreen: React.FC = () => {
             <button type="button" onClick={() => setReqModal(false)} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold">
               Cancel
             </button>
-            <button type="button" onClick={handleSaveRequest} className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white">
-              Submit Request
+            <button
+              type="button"
+              disabled={isBusy('save_request')}
+              onClick={handleSaveRequest}
+              className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
+            >
+              {isBusy('save_request') ? 'Submitting...' : 'Submit Request'}
             </button>
           </div>
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(transferAction)}
+        title={
+          transferAction?.action === 'cancel'
+            ? `Cancel Transfer ${transferAction.transfer.transferNumber}?`
+            : transferAction?.action === 'dispatch'
+            ? `Dispatch ${transferAction.transfer.transferNumber}?`
+            : `Receive ${transferAction?.transfer.transferNumber} at Destination?`
+        }
+        message={
+          transferAction?.action === 'cancel'
+            ? `Reverse dispatched stock back to ${transferAction.transfer.fromUnitName} and cancel transfer?`
+            : transferAction?.action === 'dispatch'
+            ? `Deduct ${transferAction.transfer.totalQty} packs from ${transferAction.transfer.fromUnitName}?`
+            : `Credit ${transferAction?.transfer.totalQty} packs into ${transferAction?.transfer.toUnitName}?`
+        }
+        confirmLabel={
+          transferAction?.action === 'cancel'
+            ? 'Cancel Transfer'
+            : transferAction?.action === 'dispatch'
+            ? 'Dispatch Now'
+            : 'Confirm Receipt'
+        }
+        danger={transferAction?.action === 'cancel'}
+        onConfirm={async () => {
+          if (!transferAction) return;
+          if (transferAction.action === 'dispatch') {
+            await dispatchStockTransfer(transferAction.transfer.id);
+            showToast(`${transferAction.transfer.transferNumber} dispatched`);
+          } else if (transferAction.action === 'receive') {
+            await receiveStockTransfer(transferAction.transfer.id);
+            showToast(`${transferAction.transfer.transferNumber} received at destination`);
+          } else {
+            await cancelStockTransfer(transferAction.transfer.id);
+            showToast(`${transferAction.transfer.transferNumber} cancelled`);
+          }
+        }}
+        onCancel={() => setTransferAction(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(reqStatusTarget)}
+        title={`Update Request ${reqStatusTarget?.req.requestNumber}?`}
+        message={`Change status from "${reqStatusTarget?.req.status}" to "${reqStatusTarget?.status}"?`}
+        confirmLabel="Update Status"
+        danger={reqStatusTarget?.status === 'cancelled'}
+        onConfirm={async () => {
+          if (!reqStatusTarget) return;
+          await updateProductionRequestStatus(reqStatusTarget.req.id, reqStatusTarget.status);
+          showToast(`Request ${reqStatusTarget.req.requestNumber} marked ${reqStatusTarget.status}`);
+        }}
+        onCancel={() => setReqStatusTarget(null)}
+      />
 
       <PdfPreviewModal pdf={pdfPreview} onClose={() => setPdfPreview(null)} />
     </div>

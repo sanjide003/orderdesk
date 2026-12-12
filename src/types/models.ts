@@ -284,6 +284,21 @@ export function colorIntToHexCss(colorHex: number): string {
   return `#${rgb.toString(16).padStart(6, '0')}`;
 }
 
+export function normalizePhoneDigits(phone: string): string {
+  const digits = (phone || '').replace(/[^0-9]/g, '');
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
+export function phonesMatch(a: string, b: string): boolean {
+  const da = (a || '').replace(/[^0-9]/g, '');
+  const db = (b || '').replace(/[^0-9]/g, '');
+  if (!da || !db) return false;
+  if (da.length >= 10 && db.length >= 10) {
+    return da.slice(-10) === db.slice(-10);
+  }
+  return da === db;
+}
+
 export interface ProductPack {
   label: string;
   price: number;

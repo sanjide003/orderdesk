@@ -61,10 +61,17 @@ import {
   formatDocumentSeriesNumber,
   getEffectiveDueDate,
   isStockTriggerStatus,
+  normalizePhoneDigits,
   packStockForUnit,
+  phonesMatch,
   resolveLegacyOrderStatuses,
 } from '../types/models';
-import { auth, db, provisionStaffFirebaseLogin } from './firebaseClient';
+import {
+  auth,
+  db,
+  provisionStaffFirebaseLogin,
+  testFirestoreServerConnection,
+} from './firebaseClient';
 import { computeWeightedAverageCost } from './inventoryService';
 import {
   LAKFA_SEED_DELIVERY_RULES,
@@ -560,6 +567,8 @@ export interface DataStoreContextValue extends WorkspaceSnapshot {
   user: User | null;
   authReady: boolean;
   isDemoMode: boolean;
+  syncStatus: 'cloud' | 'local' | 'error';
+  syncError: string | null;
   activeEmail: string;
   myRoleDoc: StaffRoleAccess | null;
   effectiveRole: string;
@@ -597,6 +606,15 @@ export interface DataStoreContextValue extends WorkspaceSnapshot {
   permanentlyDeleteProduct: (id: string) => Promise<void>;
 
   saveCustomer: (customer: CustomerModel) => Promise<string>;
+  upsertCustomerContact: (params: {
+    name?: string;
+    phone: string;
+    address?: string;
+    pincode?: string;
+    state?: string;
+    gstin?: string;
+    notes?: string;
+  }) => Promise<{ id: string; created: boolean; customer: CustomerModel }>;
   upsertCustomerFromOrder: (params: {
     name: string;
     phone: string;
@@ -718,27 +736,41 @@ const DataStoreContext = createContext<DataStoreContextValue | null>(null);
 const uid = (prefix = 'id') =>
   `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 
+const loadLocalOrSeedWorkspace = (): WorkspaceSnapshot => {
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = window.localStorage.getItem(LOCAL_STORAGE_KEY);
+      if (saved) return hydrateWorkspaceFromJson(JSON.parse(saved));
+    } catch {
+      // Ignore parse failure
+    }
+  }
+  return createSeedWorkspace();
+};
+
 export const DataStoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [isDemoMode, setIsDemoMode] = useState<boolean>(() => {
     return typeof window !== 'undefined' && window.localStorage.getItem('orderdesk_demo_active') === '1';
   });
+  const [syncError, setSyncError] = useState<string | null>(null);
 
-  const [state, setState] = useState<WorkspaceSnapshot>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = window.localStorage.getItem(LOCAL_STORAGE_KEY);
-        if (saved) return hydrateWorkspaceFromJson(JSON.parse(saved));
-      } catch {
-        // Ignore parse failure
-      }
-    }
-    return createSeedWorkspace();
-  });
+  const [state, setState] = useState<WorkspaceSnapshot>(() => loadLocalOrSeedWorkspace());
 
   const stateRef = useRef(state);
   stateRef.current = state;
+
+  const inFlightPromisesRef = useRef<Map<string, Promise<unknown>>>(new Map());
+  const runSingleFlight = useCallback(<T,>(key: string, fn: () => Promise<T>): Promise<T> => {
+    const existing = inFlightPromisesRef.current.get(key) as Promise<T> | undefined;
+    if (existing) return existing;
+    const p = fn().finally(() => {
+      inFlightPromisesRef.current.delete(key);
+    });
+    inFlightPromisesRef.current.set(key, p);
+    return p;
+  }, []);
 
   const [toast, setToast] = useState<{ message: string; isError: boolean } | null>(null);
   const toastTimer = useRef<number | null>(null);
@@ -780,31 +812,56 @@ export const DataStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   // Live Firestore subscriptions when signed in
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      setSyncError(null);
+      return;
+    }
     const unsubs: Array<() => void> = [];
+    setSyncError(null);
+
+    void testFirestoreServerConnection().then((res) => {
+      if (!res.ok && !res.offline && res.error) {
+        setSyncError(`Cloud sync warning: ${res.error}`);
+      }
+    });
+
+    const handleSnapErr = (source: string, err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`Firestore listener error (${source}):`, msg);
+      setSyncError(`Cloud sync issue (${source}): ${msg}`);
+    };
 
     unsubs.push(
-      onSnapshot(doc(db, 'settings', 'business_profile'), (snap) => {
-        if (snap.exists()) {
-          setState((prev) => ({ ...prev, profile: normalizeProfileFromDoc(snap.data()) }));
-        }
-      }),
+      onSnapshot(
+        doc(db, 'settings', 'business_profile'),
+        (snap) => {
+          setSyncError(null);
+          if (snap.exists()) {
+            setState((prev) => ({ ...prev, profile: normalizeProfileFromDoc(snap.data()) }));
+          }
+        },
+        (err) => handleSnapErr('business_profile', err),
+      ),
     );
     unsubs.push(
-      onSnapshot(doc(db, 'settings', 'delivery_rules'), (snap) => {
-        if (snap.exists()) {
-          const d = snap.data();
-          setState((prev) => ({
-            ...prev,
-            deliveryRules: {
-              mode: (d.mode as DeliveryMode) || 'per_pack',
-              flatCharge: Number(d.flatCharge) || 50,
-              freeThresholdAmount: Number(d.freeThresholdAmount) || 1000,
-              belowThresholdCharge: Number(d.belowThresholdCharge) || 50,
-            },
-          }));
-        }
-      }),
+      onSnapshot(
+        doc(db, 'settings', 'delivery_rules'),
+        (snap) => {
+          if (snap.exists()) {
+            const d = snap.data();
+            setState((prev) => ({
+              ...prev,
+              deliveryRules: {
+                mode: (d.mode as DeliveryMode) || 'per_pack',
+                flatCharge: Number(d.flatCharge) || 50,
+                freeThresholdAmount: Number(d.freeThresholdAmount) || 1000,
+                belowThresholdCharge: Number(d.belowThresholdCharge) || 50,
+              },
+            }));
+          }
+        },
+        (err) => handleSnapErr('delivery_rules', err),
+      ),
     );
 
     const watchColl = <K extends keyof WorkspaceSnapshot>(
@@ -824,15 +881,21 @@ export const DataStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             const items = snap.docs.map((d) => mapper(d.id, d.data()));
             setState((prev) => ({ ...prev, [key]: items }));
           },
-          () => {
+          (err) => {
             // Fallback unordered if index is missing
             if (orderField) {
               unsubs.push(
-                onSnapshot(collection(db, collName), (snap) => {
-                  const items = snap.docs.map((d) => mapper(d.id, d.data()));
-                  setState((prev) => ({ ...prev, [key]: items }));
-                }),
+                onSnapshot(
+                  collection(db, collName),
+                  (snap) => {
+                    const items = snap.docs.map((d) => mapper(d.id, d.data()));
+                    setState((prev) => ({ ...prev, [key]: items }));
+                  },
+                  (fallbackErr) => handleSnapErr(collName, fallbackErr),
+                ),
               );
+            } else {
+              handleSnapErr(collName, err);
             }
           },
         ),
@@ -1086,36 +1149,48 @@ export const DataStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     ): Promise<string> => {
       const id = item.id || uid(collName.slice(0, 3));
       const payload = { ...item, id };
-      if (isCloud) {
-        await setDoc(doc(db, collName, id), serializeDatesForFirestore(payload));
-      } else {
-        setState((prev) => {
-          const list = prev[stateKey] as Array<{ id: string }>;
-          const idx = list.findIndex((x) => x.id === id);
-          const next = idx >= 0 ? list.map((x, i) => (i === idx ? payload : x)) : [payload, ...list];
-          return { ...prev, [stateKey]: next };
-        });
+      try {
+        if (isCloud) {
+          await setDoc(doc(db, collName, id), serializeDatesForFirestore(payload));
+        } else {
+          setState((prev) => {
+            const list = prev[stateKey] as Array<{ id: string }>;
+            const idx = list.findIndex((x) => x.id === id);
+            const next = idx >= 0 ? list.map((x, i) => (i === idx ? payload : x)) : [payload, ...list];
+            return { ...prev, [stateKey]: next };
+          });
+        }
+        return id;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        showToast(`Cloud save failed (${collName}): ${msg}`, true);
+        throw err;
       }
-      return id;
     },
-    [isCloud],
+    [isCloud, showToast],
   );
 
   const softDeleteRecord = useCallback(
     async <K extends keyof WorkspaceSnapshot>(collName: string, stateKey: K, id: string) => {
       const now = new Date();
-      if (isCloud) {
-        await updateDoc(doc(db, collName, id), { isDeleted: true, deletedAt: Timestamp.fromDate(now) });
-      } else {
-        setState((prev) => ({
-          ...prev,
-          [stateKey]: (prev[stateKey] as Array<{ id: string }>).map((x) =>
-            x.id === id ? { ...x, isDeleted: true, deletedAt: now } : x,
-          ),
-        }));
+      try {
+        if (isCloud) {
+          await updateDoc(doc(db, collName, id), { isDeleted: true, deletedAt: Timestamp.fromDate(now) });
+        } else {
+          setState((prev) => ({
+            ...prev,
+            [stateKey]: (prev[stateKey] as Array<{ id: string }>).map((x) =>
+              x.id === id ? { ...x, isDeleted: true, deletedAt: now } : x,
+            ),
+          }));
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        showToast(`Delete failed (${collName}): ${msg}`, true);
+        throw err;
       }
     },
-    [isCloud],
+    [isCloud, showToast],
   );
 
   const signInFirebase = useCallback(async (email: string, password: string) => {
@@ -1126,6 +1201,7 @@ export const DataStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (typeof window !== 'undefined') {
       window.localStorage.setItem('orderdesk_demo_active', '1');
     }
+    setState(loadLocalOrSeedWorkspace());
     setIsDemoMode(true);
   }, []);
 
@@ -1134,7 +1210,9 @@ export const DataStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       window.localStorage.removeItem('orderdesk_demo_active');
     }
     setIsDemoMode(false);
+    setSyncError(null);
     if (auth.currentUser) await fbSignOut(auth);
+    setState(loadLocalOrSeedWorkspace());
   }, []);
 
   const saveBusinessProfile = useCallback(
@@ -1304,6 +1382,76 @@ export const DataStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [isCloud],
   );
 
+  const upsertCustomerContact = useCallback(
+    async (params: {
+      name?: string;
+      phone: string;
+      address?: string;
+      pincode?: string;
+      state?: string;
+      gstin?: string;
+      notes?: string;
+    }): Promise<{ id: string; created: boolean; customer: CustomerModel }> => {
+      const cleanPhone = params.phone.trim();
+      const cleanName = (params.name || '').trim();
+      const normKey = normalizePhoneDigits(cleanPhone) || cleanName.toLowerCase();
+      return runSingleFlight(`cust_contact_${normKey}`, async () => {
+        const existing = stateRef.current.customers.find((c) => {
+          if (c.isDeleted) return false;
+          if (cleanPhone && phonesMatch(c.phone, cleanPhone)) return true;
+          if (!cleanPhone && cleanName && c.name.trim().toLowerCase() === cleanName.toLowerCase()) return true;
+          return false;
+        });
+        const now = new Date();
+        if (existing) {
+          const existingIsPhonePlaceholder =
+            !existing.name.trim() ||
+            phonesMatch(existing.name, existing.phone) ||
+            existing.name.trim() === existing.phone.trim();
+          const nextName =
+            cleanName && (!existingIsPhonePlaceholder ? existing.name : true)
+              ? existingIsPhonePlaceholder
+                ? cleanName
+                : existing.name
+              : existing.name || cleanPhone;
+          const updated: CustomerModel = {
+            ...existing,
+            name: nextName,
+            phone: cleanPhone || existing.phone,
+            address: params.address?.trim() || existing.address,
+            pincode: params.pincode?.trim() || existing.pincode,
+            state: params.state?.trim() || existing.state,
+            gstin: params.gstin?.trim() || existing.gstin,
+            notes: params.notes?.trim() || existing.notes,
+          };
+          const id = await upsertRecord('customers', 'customers', updated);
+          return { id, created: false, customer: { ...updated, id } };
+        }
+        const created: CustomerModel = {
+          id: uid('cust'),
+          name: cleanName || cleanPhone,
+          phone: cleanPhone,
+          address: params.address?.trim() || '',
+          pincode: params.pincode?.trim() || '',
+          state: params.state?.trim() || '',
+          gstin: params.gstin?.trim() || '',
+          creditLimit: 0,
+          paymentTermDays: 0,
+          notes: params.notes?.trim() || '',
+          isDeleted: false,
+          deletedAt: null,
+          totalOrders: 0,
+          totalSpent: 0,
+          lastOrderAt: null,
+          createdAt: now,
+        };
+        const id = await upsertRecord('customers', 'customers', created);
+        return { id, created: true, customer: { ...created, id } };
+      });
+    },
+    [runSingleFlight, upsertRecord],
+  );
+
   const upsertCustomerFromOrder = useCallback(
     async (params: {
       name: string;
@@ -1314,21 +1462,25 @@ export const DataStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       gstin?: string;
       orderAmount?: number;
     }): Promise<string> => {
-      const digits = params.phone.replace(/[^0-9]/g, '');
-      const last10 = digits.length >= 10 ? digits.slice(-10) : digits;
-      const cleanName = params.name.trim().toLowerCase();
+      const cleanName = params.name.trim();
+      const cleanPhone = params.phone.trim();
       const existing = stateRef.current.customers.find((c) => {
         if (c.isDeleted) return false;
-        const cp = c.phone.replace(/[^0-9]/g, '');
-        if (last10.length >= 10 && cp.length >= 10 && cp.endsWith(last10)) return true;
-        return c.name.trim().toLowerCase() === cleanName && cleanName.length > 0;
+        if (cleanPhone && phonesMatch(c.phone, cleanPhone)) return true;
+        return cleanName.length > 0 && c.name.trim().toLowerCase() === cleanName.toLowerCase();
       });
       const now = new Date();
       if (existing) {
+        const existingIsPhonePlaceholder =
+          !existing.name.trim() ||
+          phonesMatch(existing.name, existing.phone) ||
+          existing.name.trim() === existing.phone.trim();
+        const resolvedName =
+          cleanName || (existingIsPhonePlaceholder ? existing.name || cleanPhone : existing.name);
         const updated: CustomerModel = {
           ...existing,
-          name: params.name.trim() || existing.name,
-          phone: params.phone.trim() || existing.phone,
+          name: resolvedName,
+          phone: cleanPhone || existing.phone,
           address: params.address.trim() || existing.address,
           pincode: params.pincode.trim() || existing.pincode,
           state: params.state?.trim() || existing.state,
@@ -1341,8 +1493,8 @@ export const DataStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
       const created: CustomerModel = {
         id: uid('cust'),
-        name: params.name.trim(),
-        phone: params.phone.trim(),
+        name: cleanName || cleanPhone,
+        phone: cleanPhone,
         address: params.address.trim(),
         pincode: params.pincode.trim(),
         state: params.state?.trim() || '',
@@ -1364,6 +1516,8 @@ export const DataStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const saveOrder = useCallback(
     async (orderInput: OrderModel, allocateInvoice = true): Promise<string> => {
+      const lockKey = orderInput.id ? `order_edit_${orderInput.id}` : `order_new_${orderInput.orderNumber || 'create'}`;
+      return runSingleFlight(lockKey, async () => {
       const id = orderInput.id || uid('ord');
       const existing = stateRef.current.orders.find((o) => o.id === id) ?? null;
       let invoiceNumber = orderInput.invoiceNumber.trim();
@@ -1481,7 +1635,7 @@ export const DataStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         stockDeductedItems: shouldDeduct ? [...orderInput.items] : [],
       };
       await upsertRecord('orders', 'orders', finalOrder);
-      if (!existing && orderInput.customerName) {
+      if (!existing && (orderInput.customerName.trim() || orderInput.phone.trim())) {
         await upsertCustomerFromOrder({
           name: orderInput.customerName,
           phone: orderInput.phone,
@@ -1493,8 +1647,9 @@ export const DataStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         });
       }
       return id;
+      });
     },
-    [allocateNextVoucherNumber, applyFinishedStockDeltas, upsertCustomerFromOrder, upsertRecord],
+    [allocateNextVoucherNumber, applyFinishedStockDeltas, runSingleFlight, upsertCustomerFromOrder, upsertRecord],
   );
 
   const updateOrderStatus = useCallback(
@@ -2698,6 +2853,8 @@ export const DataStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     user,
     authReady,
     isDemoMode,
+    syncStatus: user ? (syncError ? 'error' : 'cloud') : 'local',
+    syncError,
     activeEmail,
     myRoleDoc,
     effectiveRole,
@@ -2730,7 +2887,13 @@ export const DataStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       else setState((prev) => ({ ...prev, products: prev.products.filter((x) => x.id !== id) }));
     },
 
-    saveCustomer: (c) => upsertRecord('customers', 'customers', { ...c, id: c.id || uid('cust') }),
+    saveCustomer: (c) =>
+      upsertRecord('customers', 'customers', {
+        ...c,
+        id: c.id || uid('cust'),
+        name: c.name.trim() || c.phone.trim(),
+      }),
+    upsertCustomerContact,
     upsertCustomerFromOrder,
     softDeleteCustomer: (id) => softDeleteRecord('customers', 'customers', id),
     restoreCustomer: async (id) => {

@@ -12,6 +12,7 @@ import {
   ShoppingBag,
   Sparkles,
   Trash2,
+  UserPlus,
 } from 'lucide-react';
 import { useDataStore } from '../services/dataStore';
 import { AppStrings } from '../services/appStrings';
@@ -24,9 +25,11 @@ import {
   OrderModel,
   buildOrderPackSummary,
   getEffectiveDueDate,
+  normalizePhoneDigits,
   orderItemLineSubtotal,
   packPriceForChannel,
   packStockForUnit,
+  phonesMatch,
 } from '../types/models';
 import { calculateDeliveryBreakdown } from '../services/deliveryCalculator';
 import { lookupPincode, verifyInterStateSupply } from '../services/pincodeService';
@@ -52,6 +55,7 @@ export const NewOrderScreen: React.FC<{
     activeEmail,
     allocateNextVoucherNumber,
     saveOrder,
+    upsertCustomerContact,
     logMessage,
     showToast,
   } = useDataStore();
@@ -96,7 +100,11 @@ export const NewOrderScreen: React.FC<{
   const [catalogSearch, setCatalogSearch] = useState('');
   const [scanOpen, setScanOpen] = useState(false);
   const [shortageConfirmOpen, setShortageConfirmOpen] = useState(false);
+  const [pendingShareWa, setPendingShareWa] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [savingContact, setSavingContact] = useState(false);
+  const savingRef = React.useRef(false);
+  const savingContactRef = React.useRef(false);
 
   const selectedUnit = activeUnits.find((u) => u.id === unitId) || activeUnits[0];
 
@@ -134,16 +142,27 @@ export const NewOrderScreen: React.FC<{
   const balanceDue = Math.max(0, Math.round((finalTotal - resolvedPaidAmount) * 100) / 100);
 
   const matchingCustomers = useMemo(() => {
-    const q = customerName.trim().toLowerCase() || phone.trim();
-    if (!q || q.length < 2) return [];
+    const qName = customerName.trim().toLowerCase();
+    const qPhoneRaw = phone.trim();
+    const qPhoneDigits = qPhoneRaw.replace(/[^0-9]/g, '');
+    if (qName.length < 2 && qPhoneDigits.length < 3) return [];
     return activeCustomers
-      .filter(
-        (c) =>
-          c.name.toLowerCase().includes(q) ||
-          c.phone.includes(q),
-      )
-      .slice(0, 5);
+      .filter((c) => {
+        const nameHit = qName.length >= 2 && c.name.toLowerCase().includes(qName);
+        const cDigits = c.phone.replace(/[^0-9]/g, '');
+        const phoneHit =
+          qPhoneDigits.length >= 3 &&
+          (cDigits.includes(qPhoneDigits) ||
+            (qPhoneDigits.length >= 10 && phonesMatch(c.phone, qPhoneDigits)));
+        return nameHit || phoneHit;
+      })
+      .slice(0, 6);
   }, [activeCustomers, customerName, phone]);
+
+  const exactPhoneMatch = useMemo(() => {
+    if (customerId || normalizePhoneDigits(phone).length < 7) return null;
+    return activeCustomers.find((c) => phonesMatch(c.phone, phone)) ?? null;
+  }, [activeCustomers, customerId, phone]);
 
   const applyCustomerPick = (c: (typeof activeCustomers)[0]) => {
     setCustomerId(c.id);
@@ -153,6 +172,37 @@ export const NewOrderScreen: React.FC<{
     setPincode(c.pincode);
     if (c.state) setPlaceOfSupply(c.state);
     if (c.gstin) setCustomerGstin(c.gstin);
+  };
+
+  const handleSaveContactOnly = async () => {
+    if (savingContactRef.current) return;
+    if (!phone.trim() && !customerName.trim()) {
+      showToast('Enter a phone number (or name) to save customer contact', true);
+      return;
+    }
+    savingContactRef.current = true;
+    setSavingContact(true);
+    try {
+      const res = await upsertCustomerContact({
+        name: customerName,
+        phone: phone.trim() || customerName.trim(),
+        address,
+        pincode,
+        state: placeOfSupply,
+        gstin: customerGstin,
+        notes,
+      });
+      setCustomerId(res.id);
+      if (!customerName.trim()) setCustomerName(res.customer.name);
+      showToast(
+        res.created
+          ? `Contact ${res.customer.name} saved to Customers (No order created)`
+          : `Existing customer ${res.customer.name} updated (No order created)`,
+      );
+    } finally {
+      savingContactRef.current = false;
+      setSavingContact(false);
+    }
   };
 
   const handlePincodeCheck = async (pinInput: string) => {
@@ -300,6 +350,7 @@ export const NewOrderScreen: React.FC<{
   );
 
   const executeSave = async (shareWa: boolean) => {
+    if (savingRef.current) return;
     if (!customerName.trim() && !phone.trim()) {
       showToast('Enter customer name or phone number', true);
       return;
@@ -308,6 +359,7 @@ export const NewOrderScreen: React.FC<{
       showToast('Add at least one item to the order', true);
       return;
     }
+    savingRef.current = true;
     setSaving(true);
     try {
       const now = new Date();
@@ -447,20 +499,19 @@ export const NewOrderScreen: React.FC<{
       setDiscountVal('0');
       setPaidInput('0');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
 
   const triggerSave = (shareWa: boolean) => {
-    if (shortages.length > 0 && !shareWa) {
+    if (savingRef.current || saving) return;
+    if (shortages.length > 0) {
+      setPendingShareWa(shareWa);
       setShortageConfirmOpen(true);
       return;
     }
-    if (shortages.length > 0 && shareWa) {
-      setShortageConfirmOpen(true);
-      return;
-    }
-    executeSave(shareWa);
+    void executeSave(shareWa);
   };
 
   const filteredProducts = useMemo(() => {
@@ -520,12 +571,17 @@ export const NewOrderScreen: React.FC<{
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="relative">
-                <label className="mb-1 block text-[11px] font-semibold text-slate-600">Customer Name *</label>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                  Customer Name (Optional for contact-only)
+                </label>
                 <input
                   type="text"
                   value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="Type name to search or add..."
+                  onChange={(e) => {
+                    setCustomerName(e.target.value);
+                    if (customerId) setCustomerId('');
+                  }}
+                  placeholder="Type name to search or leave blank for phone-only..."
                   className="od-input"
                 />
                 {matchingCustomers.length > 0 && !customerId && (
@@ -544,15 +600,47 @@ export const NewOrderScreen: React.FC<{
                   </div>
                 )}
               </div>
-              <div>
+              <div className="relative">
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">WhatsApp / Mobile *</label>
                 <input
                   type="tel"
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  onChange={(e) => {
+                    setPhone(e.target.value);
+                    if (customerId) setCustomerId('');
+                  }}
                   placeholder="10-digit mobile"
                   className="od-input"
                 />
+                {exactPhoneMatch && (
+                  <div className="mt-1 flex items-center justify-between gap-2 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-[11px]">
+                    <span className="truncate font-semibold text-teal-900">
+                      Saved: {exactPhoneMatch.name} ({exactPhoneMatch.phone})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => applyCustomerPick(exactPhoneMatch)}
+                      className="whitespace-nowrap rounded bg-teal-700 px-2 py-0.5 text-[10px] font-bold text-white"
+                    >
+                      Use Saved
+                    </button>
+                  </div>
+                )}
+                {!exactPhoneMatch && matchingCustomers.length > 0 && !customerId && phone.replace(/[^0-9]/g, '').length >= 3 && (
+                  <div className="absolute z-20 mt-1 w-full rounded-lg border border-slate-200 bg-white shadow-lg">
+                    {matchingCustomers.map((c) => (
+                      <button
+                        key={`ph_${c.id}`}
+                        type="button"
+                        onClick={() => applyCustomerPick(c)}
+                        className="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-slate-50"
+                      >
+                        <span className="font-semibold text-slate-800">{c.name}</span>
+                        <span className="text-[11px] text-slate-500">{c.phone}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="sm:col-span-2">
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">Full Delivery Address</label>
@@ -629,6 +717,20 @@ export const NewOrderScreen: React.FC<{
                   </select>
                 </div>
               </div>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+              <span className="text-[11px] text-slate-500">
+                Need to save a WhatsApp lead without billing an order?
+              </span>
+              <button
+                type="button"
+                disabled={savingContact || (!phone.trim() && !customerName.trim())}
+                onClick={handleSaveContactOnly}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-teal-300 bg-teal-50 px-3 py-1.5 text-xs font-bold text-teal-800 hover:bg-teal-100 disabled:opacity-45"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                {savingContact ? 'Saving Contact...' : 'Save Contact Only (No Order)'}
+              </button>
             </div>
           </div>
 
@@ -995,7 +1097,7 @@ export const NewOrderScreen: React.FC<{
         title="Stock Shortage Warning"
         message={`Some packs have insufficient stock in ${selectedUnit?.name}. Save order anyway?`}
         confirmLabel="Save Order Anyway"
-        onConfirm={() => executeSave(false)}
+        onConfirm={() => executeSave(pendingShareWa)}
         onCancel={() => setShortageConfirmOpen(false)}
       />
     </div>

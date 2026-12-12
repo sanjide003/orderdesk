@@ -16,7 +16,7 @@ import {
 } from '../types/models';
 import { calculateDeliveryBreakdown } from '../services/deliveryCalculator';
 import { GeneratedPdfResult, generateSaleDocumentPdf } from '../services/pdfDocumentService';
-import { CompactHeader, ConfirmDialog, Modal, PdfPreviewModal, StatusBadge } from '../components/CommonUi';
+import { CompactHeader, ConfirmDialog, Modal, PdfPreviewModal, StatusBadge, useActionLock } from '../components/CommonUi';
 
 const META: Record<
   SaleDocType,
@@ -80,6 +80,8 @@ export const SaleDocumentsScreen: React.FC<{
 
   const [pdfPreview, setPdfPreview] = useState<GeneratedPdfResult | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SaleDocumentModel | null>(null);
+  const [convertTarget, setConvertTarget] = useState<SaleDocumentModel | null>(null);
+  const { isBusy, runLocked } = useActionLock();
 
   const breakdown = useMemo(
     () => calculateDeliveryBreakdown({ items, rules: deliveryRules }),
@@ -121,52 +123,54 @@ export const SaleDocumentsScreen: React.FC<{
       showToast('Enter customer name and add at least one item', true);
       return;
     }
-    const now = new Date();
-    const docNo = await allocateNextVoucherNumber(meta.voucherKey, now);
-    const docItem: SaleDocumentModel = {
-      id: '',
-      docType,
-      docNumber: docNo,
-      docDate: now,
-      dueDate: getEffectiveDueDate(profile, now),
-      customerId: '',
-      customerName: custName.trim(),
-      phone: phone.trim(),
-      address: address.trim(),
-      pincode: '',
-      placeOfSupply: placeOfSupply.trim(),
-      customerGstin: custGstin.trim().toUpperCase(),
-      isInterState:
-        placeOfSupply.trim().toLowerCase() !== (profile.businessState || '').trim().toLowerCase(),
-      items: breakdown.resolvedItems,
-      subtotal: breakdown.subtotal,
-      discountPercent: 0,
-      discountAmount: 0,
-      taxableSubtotal: breakdown.taxableTotal,
-      totalTax: breakdown.taxTotal,
-      exclusiveTaxAdded: breakdown.exclusiveTaxAdded,
-      deliveryCharge: breakdown.deliveryCharge,
-      totalAmount: breakdown.total,
-      status: 'Open',
-      vehicleNumber: vehicleNo.trim(),
-      transporterName: transporter.trim(),
-      hidePriceOnPdf: hidePrice,
-      linkedOrderId: '',
-      linkedOrderNumber: '',
-      stockDeducted: false,
-      stockDeductedItems: [],
-      notes: notes.trim(),
-      isDeleted: false,
-      deletedAt: null,
-      createdAt: now,
-    };
-    await saveSaleDocument(docItem);
-    showToast(`${docNo} saved`);
-    setCreateOpen(false);
-    setItems([]);
-    setCustName('');
-    setPhone('');
-    setAddress('');
+    await runLocked('save_sdoc', async () => {
+      const now = new Date();
+      const docNo = await allocateNextVoucherNumber(meta.voucherKey, now);
+      const docItem: SaleDocumentModel = {
+        id: '',
+        docType,
+        docNumber: docNo,
+        docDate: now,
+        dueDate: getEffectiveDueDate(profile, now),
+        customerId: '',
+        customerName: custName.trim(),
+        phone: phone.trim(),
+        address: address.trim(),
+        pincode: '',
+        placeOfSupply: placeOfSupply.trim(),
+        customerGstin: custGstin.trim().toUpperCase(),
+        isInterState:
+          placeOfSupply.trim().toLowerCase() !== (profile.businessState || '').trim().toLowerCase(),
+        items: breakdown.resolvedItems,
+        subtotal: breakdown.subtotal,
+        discountPercent: 0,
+        discountAmount: 0,
+        taxableSubtotal: breakdown.taxableTotal,
+        totalTax: breakdown.taxTotal,
+        exclusiveTaxAdded: breakdown.exclusiveTaxAdded,
+        deliveryCharge: breakdown.deliveryCharge,
+        totalAmount: breakdown.total,
+        status: 'Open',
+        vehicleNumber: vehicleNo.trim(),
+        transporterName: transporter.trim(),
+        hidePriceOnPdf: hidePrice,
+        linkedOrderId: '',
+        linkedOrderNumber: '',
+        stockDeducted: false,
+        stockDeductedItems: [],
+        notes: notes.trim(),
+        isDeleted: false,
+        deletedAt: null,
+        createdAt: now,
+      };
+      await saveSaleDocument(docItem);
+      showToast(`${docNo} saved`);
+      setCreateOpen(false);
+      setItems([]);
+      setCustName('');
+      setPhone('');
+      setAddress('');
+    });
   };
 
   return (
@@ -227,11 +231,9 @@ export const SaleDocumentsScreen: React.FC<{
                 {d.status !== 'Converted' && (
                   <button
                     type="button"
-                    onClick={async () => {
-                      await convertSaleDocumentToOrder(d);
-                      showToast(`Converted ${d.docNumber} to Invoice`);
-                    }}
-                    className="od-primary-bg inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold text-white"
+                    disabled={isBusy(`conv_${d.id}`)}
+                    onClick={() => setConvertTarget(d)}
+                    className="od-primary-bg inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold text-white disabled:opacity-50"
                   >
                     <ArrowRightCircle className="h-3.5 w-3.5" /> Convert to Invoice
                   </button>
@@ -367,10 +369,11 @@ export const SaleDocumentsScreen: React.FC<{
             </button>
             <button
               type="button"
+              disabled={isBusy('save_sdoc')}
               onClick={handleSave}
-              className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white"
+              className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
             >
-              Save Document
+              {isBusy('save_sdoc') ? 'Saving...' : 'Save Document'}
             </button>
           </div>
         </div>
@@ -388,6 +391,21 @@ export const SaleDocumentsScreen: React.FC<{
           }
         }}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(convertTarget)}
+        title="Convert to Tax Invoice?"
+        message={`Convert ${convertTarget?.docNumber} for ${convertTarget?.customerName} into a Tax Invoice order?`}
+        confirmLabel="Convert to Invoice"
+        onConfirm={async () => {
+          if (!convertTarget) return;
+          await runLocked(`conv_${convertTarget.id}`, async () => {
+            await convertSaleDocumentToOrder(convertTarget);
+            showToast(`Converted ${convertTarget.docNumber} to Invoice`);
+          });
+        }}
+        onCancel={() => setConvertTarget(null)}
       />
 
       <PdfPreviewModal pdf={pdfPreview} onClose={() => setPdfPreview(null)} />

@@ -85,40 +85,87 @@ export const Modal: React.FC<{
   );
 };
 
+export function useActionLock() {
+  const lockRef = useRef<Set<string>>(new Set());
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+
+  const runLocked = async <T,>(key: string, fn: () => Promise<T> | T): Promise<T | undefined> => {
+    if (lockRef.current.has(key)) return undefined;
+    lockRef.current.add(key);
+    setBusyKey(key);
+    try {
+      return await fn();
+    } finally {
+      lockRef.current.delete(key);
+      setBusyKey((cur) => (cur === key ? null : cur));
+    }
+  };
+
+  return {
+    busyKey,
+    isBusy: (key?: string) => (key ? busyKey === key : lockRef.current.size > 0),
+    runLocked,
+  };
+}
+
 export const ConfirmDialog: React.FC<{
   open: boolean;
   title: string;
   message: string;
   confirmLabel?: string;
   danger?: boolean;
-  onConfirm: () => void;
+  onConfirm: () => void | Promise<void>;
   onCancel: () => void;
-}> = ({ open, title, message, confirmLabel = 'Confirm', danger = false, onConfirm, onCancel }) => (
-  <Modal open={open} onClose={onCancel} title={title} maxWidth="max-w-md">
-    <p className="text-xs leading-relaxed text-slate-600">{message}</p>
-    <div className="mt-4 flex justify-end gap-2">
-      <button
-        type="button"
-        onClick={onCancel}
-        className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-      >
-        Cancel
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          onConfirm();
-          onCancel();
-        }}
-        className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white ${
-          danger ? 'bg-red-600 hover:bg-red-700' : 'od-primary-bg hover:opacity-90'
-        }`}
-      >
-        {confirmLabel}
-      </button>
-    </div>
-  </Modal>
-);
+}> = ({ open, title, message, confirmLabel = 'Confirm', danger = false, onConfirm, onCancel }) => {
+  const [busy, setBusy] = useState(false);
+  const runningRef = useRef(false);
+
+  useEffect(() => {
+    if (!open) {
+      runningRef.current = false;
+      setBusy(false);
+    }
+  }, [open]);
+
+  const handleConfirm = async () => {
+    if (runningRef.current) return;
+    runningRef.current = true;
+    setBusy(true);
+    try {
+      await onConfirm();
+      onCancel();
+    } finally {
+      runningRef.current = false;
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal open={open} onClose={busy ? () => undefined : onCancel} title={title} maxWidth="max-w-md">
+      <p className="text-xs leading-relaxed text-slate-600">{message}</p>
+      <div className="mt-4 flex justify-end gap-2">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onCancel}
+          className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={handleConfirm}
+          className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white disabled:opacity-60 ${
+            danger ? 'bg-red-600 hover:bg-red-700' : 'od-primary-bg hover:opacity-90'
+          }`}
+        >
+          {busy ? 'Processing...' : confirmLabel}
+        </button>
+      </div>
+    </Modal>
+  );
+};
 
 export const PdfPreviewModal: React.FC<{
   pdf: GeneratedPdfResult | null;

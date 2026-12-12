@@ -47,7 +47,7 @@ import {
   generatePayslipPdf,
 } from '../services/pdfDocumentService';
 import { triggerBlobDownload } from '../services/whatsappService';
-import { CompactHeader, ConfirmDialog, KpiCard, Modal, PdfPreviewModal, StatusBadge } from '../components/CommonUi';
+import { CompactHeader, ConfirmDialog, KpiCard, Modal, PdfPreviewModal, StatusBadge, useActionLock } from '../components/CommonUi';
 
 // ============================================================================
 // 1. Income, Expense & Recurring Vouchers Screen
@@ -92,6 +92,10 @@ export const IncomeExpenseScreen: React.FC = () => {
   const [recTitle, setRecTitle] = useState('');
   const [recAmt, setRecAmt] = useState('');
   const [recDay, setRecDay] = useState('1');
+  const [deleteEntryTarget, setDeleteEntryTarget] = useState<LedgerEntry | null>(null);
+  const [deleteRuleTarget, setDeleteRuleTarget] = useState<RecurringExpense | null>(null);
+  const [postRuleTarget, setPostRuleTarget] = useState<RecurringExpense | null>(null);
+  const { isBusy, runLocked } = useActionLock();
 
   const handleSaveEntry = async () => {
     const amt = Number(amount) || 0;
@@ -99,33 +103,35 @@ export const IncomeExpenseScreen: React.FC = () => {
       showToast('Enter description and positive amount', true);
       return;
     }
-    const now = new Date();
-    const entry: LedgerEntry = {
-      id: '',
-      type: vType,
-      category,
-      title: title.trim(),
-      amount: amt,
-      accountId,
-      toAccountId: '',
-      paymentMode: payMode,
-      partyName: '',
-      partyGstin: '',
-      hasGstInput: hasGst,
-      gstAmount: hasGst ? Number(gstAmt) || 0 : 0,
-      referenceNo: refNo.trim(),
-      notes: '',
-      date: now,
-      recurringId: '',
-      isDeleted: false,
-      deletedAt: null,
-      createdAt: now,
-    };
-    await saveLedgerEntry(entry);
-    showToast(`${vType === 'income' ? 'Income' : 'Expense'} voucher saved`);
-    setModalOpen(false);
-    setTitle('');
-    setAmount('');
+    await runLocked('save_entry', async () => {
+      const now = new Date();
+      const entry: LedgerEntry = {
+        id: '',
+        type: vType,
+        category,
+        title: title.trim(),
+        amount: amt,
+        accountId,
+        toAccountId: '',
+        paymentMode: payMode,
+        partyName: '',
+        partyGstin: '',
+        hasGstInput: hasGst,
+        gstAmount: hasGst ? Number(gstAmt) || 0 : 0,
+        referenceNo: refNo.trim(),
+        notes: '',
+        date: now,
+        recurringId: '',
+        isDeleted: false,
+        deletedAt: null,
+        createdAt: now,
+      };
+      await saveLedgerEntry(entry);
+      showToast(`${vType === 'income' ? 'Income' : 'Expense'} voucher saved`);
+      setModalOpen(false);
+      setTitle('');
+      setAmount('');
+    });
   };
 
   return (
@@ -199,7 +205,7 @@ export const IncomeExpenseScreen: React.FC = () => {
                   </span>
                   <button
                     type="button"
-                    onClick={() => softDeleteLedgerEntry(e.id)}
+                    onClick={() => setDeleteEntryTarget(e)}
                     className="rounded p-1 text-slate-400 hover:text-rose-600"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -222,17 +228,14 @@ export const IncomeExpenseScreen: React.FC = () => {
               <div className="flex gap-1.5">
                 <button
                   type="button"
-                  onClick={async () => {
-                    await postRecurringExpense(r);
-                    showToast(`Posted "${r.title}" to Expenses`);
-                  }}
+                  onClick={() => setPostRuleTarget(r)}
                   className="od-primary-bg rounded-lg px-3 py-1 text-xs font-bold text-white"
                 >
                   Post Now
                 </button>
                 <button
                   type="button"
-                  onClick={() => softDeleteRecurringExpense(r.id)}
+                  onClick={() => setDeleteRuleTarget(r)}
                   className="rounded-lg border border-rose-200 px-2.5 py-1 text-xs font-bold text-rose-700"
                 >
                   Delete
@@ -299,8 +302,13 @@ export const IncomeExpenseScreen: React.FC = () => {
             <button type="button" onClick={() => setModalOpen(false)} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold">
               Cancel
             </button>
-            <button type="button" onClick={handleSaveEntry} className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white">
-              Save Voucher
+            <button
+              type="button"
+              disabled={isBusy('save_entry')}
+              onClick={handleSaveEntry}
+              className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
+            >
+              {isBusy('save_entry') ? 'Saving...' : 'Save Voucher'}
             </button>
           </div>
         </div>
@@ -319,35 +327,83 @@ export const IncomeExpenseScreen: React.FC = () => {
             </button>
             <button
               type="button"
+              disabled={isBusy('save_rule')}
               onClick={async () => {
-                const rule: RecurringExpense = {
-                  id: '',
-                  title: recTitle.trim(),
-                  category: EXPENSE_CATEGORIES[4],
-                  amount: Number(recAmt) || 0,
-                  accountId: activeAccounts[1]?.id || 'acc_bank',
-                  paymentMode: 'Bank Transfer',
-                  dayOfMonth: Number(recDay) || 1,
-                  hasGstInput: false,
-                  gstAmount: 0,
-                  notes: '',
-                  active: true,
-                  lastPostedAt: null,
-                  isDeleted: false,
-                  deletedAt: null,
-                  createdAt: new Date(),
-                };
-                await saveRecurringExpense(rule);
-                showToast('Recurring rule created');
-                setRecOpen(false);
+                if (!recTitle.trim() || (Number(recAmt) || 0) <= 0) {
+                  showToast('Enter rule title and monthly amount', true);
+                  return;
+                }
+                await runLocked('save_rule', async () => {
+                  const rule: RecurringExpense = {
+                    id: '',
+                    title: recTitle.trim(),
+                    category: EXPENSE_CATEGORIES[4],
+                    amount: Number(recAmt) || 0,
+                    accountId: activeAccounts[1]?.id || 'acc_bank',
+                    paymentMode: 'Bank Transfer',
+                    dayOfMonth: Number(recDay) || 1,
+                    hasGstInput: false,
+                    gstAmount: 0,
+                    notes: '',
+                    active: true,
+                    lastPostedAt: null,
+                    isDeleted: false,
+                    deletedAt: null,
+                    createdAt: new Date(),
+                  };
+                  await saveRecurringExpense(rule);
+                  showToast('Recurring rule created');
+                  setRecOpen(false);
+                });
               }}
-              className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white"
+              className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
             >
-              Save Rule
+              {isBusy('save_rule') ? 'Saving...' : 'Save Rule'}
             </button>
           </div>
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(postRuleTarget)}
+        title="Post Recurring Expense Now?"
+        message={`Record "${postRuleTarget?.title}" for ₹${postRuleTarget?.amount.toFixed(2)} into Expenses today?`}
+        confirmLabel="Post Expense"
+        onConfirm={async () => {
+          if (!postRuleTarget) return;
+          await postRecurringExpense(postRuleTarget);
+          showToast(`Posted "${postRuleTarget.title}" to Expenses`);
+        }}
+        onCancel={() => setPostRuleTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteEntryTarget)}
+        title="Delete Ledger Voucher?"
+        message={`Move "${deleteEntryTarget?.title}" (₹${deleteEntryTarget?.amount.toFixed(2)}) to Recycle Bin?`}
+        confirmLabel="Move to Bin"
+        danger
+        onConfirm={async () => {
+          if (!deleteEntryTarget) return;
+          await softDeleteLedgerEntry(deleteEntryTarget.id);
+          showToast('Voucher moved to Bin');
+        }}
+        onCancel={() => setDeleteEntryTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteRuleTarget)}
+        title="Delete Recurring Rule?"
+        message={`Move recurring rule "${deleteRuleTarget?.title}" to Recycle Bin?`}
+        confirmLabel="Move to Bin"
+        danger
+        onConfirm={async () => {
+          if (!deleteRuleTarget) return;
+          await softDeleteRecurringExpense(deleteRuleTarget.id);
+          showToast('Recurring rule moved to Bin');
+        }}
+        onCancel={() => setDeleteRuleTarget(null)}
+      />
     </div>
   );
 };
@@ -377,6 +433,7 @@ export const CashBankScreen: React.FC = () => {
   const [toAcc, setToAcc] = useState(activeAccounts[1]?.id || 'acc_bank');
   const [contraAmt, setContraAmt] = useState('');
   const [pdfPreview, setPdfPreview] = useState<GeneratedPdfResult | null>(null);
+  const { isBusy, runLocked } = useActionLock();
 
   const summaries = useMemo(
     () =>
@@ -417,31 +474,33 @@ export const CashBankScreen: React.FC = () => {
       showToast('Select two different accounts and enter amount > 0', true);
       return;
     }
-    const now = new Date();
-    await saveLedgerEntry({
-      id: '',
-      type: 'contra',
-      category: 'Contra Transfer',
-      title: `Transfer ${fromAcc} → ${toAcc}`,
-      amount: amt,
-      accountId: fromAcc,
-      toAccountId: toAcc,
-      paymentMode: 'Bank Transfer',
-      partyName: '',
-      partyGstin: '',
-      hasGstInput: false,
-      gstAmount: 0,
-      referenceNo: '',
-      notes: 'Internal account transfer',
-      date: now,
-      recurringId: '',
-      isDeleted: false,
-      deletedAt: null,
-      createdAt: now,
+    await runLocked('save_contra', async () => {
+      const now = new Date();
+      await saveLedgerEntry({
+        id: '',
+        type: 'contra',
+        category: 'Contra Transfer',
+        title: `Transfer ${fromAcc} → ${toAcc}`,
+        amount: amt,
+        accountId: fromAcc,
+        toAccountId: toAcc,
+        paymentMode: 'Bank Transfer',
+        partyName: '',
+        partyGstin: '',
+        hasGstInput: false,
+        gstAmount: 0,
+        referenceNo: '',
+        notes: 'Internal account transfer',
+        date: now,
+        recurringId: '',
+        isDeleted: false,
+        deletedAt: null,
+        createdAt: now,
+      });
+      showToast(`Transferred ₹${amt.toFixed(2)}`);
+      setContraOpen(false);
+      setContraAmt('');
     });
-    showToast(`Transferred ₹${amt.toFixed(2)}`);
-    setContraOpen(false);
-    setContraAmt('');
   };
 
   return (
@@ -569,8 +628,13 @@ export const CashBankScreen: React.FC = () => {
             <button type="button" onClick={() => setContraOpen(false)} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold">
               Cancel
             </button>
-            <button type="button" onClick={handleContra} className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white">
-              Transfer
+            <button
+              type="button"
+              disabled={isBusy('save_contra')}
+              onClick={handleContra}
+              className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
+            >
+              {isBusy('save_contra') ? 'Transferring...' : 'Transfer'}
             </button>
           </div>
         </div>
@@ -608,6 +672,9 @@ export const StaffPayrollScreen: React.FC = () => {
   const [advType, setAdvType] = useState<'given' | 'recovered'>('given');
   const [advAmt, setAdvAmt] = useState('');
   const [pdfPreview, setPdfPreview] = useState<GeneratedPdfResult | null>(null);
+  const [saveConfirmStaff, setSaveConfirmStaff] = useState(false);
+  const [markPaidTarget, setMarkPaidTarget] = useState<PayrollRunModel | null>(null);
+  const { isBusy, runLocked } = useActionLock();
 
   const staffSums = useMemo(
     () => buildStaffSummaries({ staff, advances: staffAdvances, payrollRuns }),
@@ -657,8 +724,10 @@ export const StaffPayrollScreen: React.FC = () => {
       deletedAt: null,
       createdAt: new Date(),
     };
-    await savePayrollRun(run);
-    showToast(`Generated payroll for ${st.name} (${monthKey})`);
+    await runLocked(`run_${st.id}`, async () => {
+      await savePayrollRun(run);
+      showToast(`Generated payroll for ${st.name} (${monthKey})`);
+    });
   };
 
   return (
@@ -756,10 +825,11 @@ export const StaffPayrollScreen: React.FC = () => {
                 </button>
                 <button
                   type="button"
+                  disabled={isBusy(`run_${sRow.staff.id}`)}
                   onClick={() => handleGeneratePayroll(sRow.staff)}
-                  className="od-primary-bg rounded-lg px-2.5 py-1 text-xs font-bold text-white"
+                  className="od-primary-bg rounded-lg px-2.5 py-1 text-xs font-bold text-white disabled:opacity-50"
                 >
-                  Run {monthKey}
+                  {isBusy(`run_${sRow.staff.id}`) ? 'Running...' : `Run ${monthKey}`}
                 </button>
               </div>
             </div>
@@ -793,10 +863,7 @@ export const StaffPayrollScreen: React.FC = () => {
                 {run.status === 'Pending' && (
                   <button
                     type="button"
-                    onClick={async () => {
-                      await markPayrollPaid(run.id, run.accountId || 'acc_bank', 'Bank Transfer');
-                      showToast(`Marked ${run.staffName} salary paid`);
-                    }}
+                    onClick={() => setMarkPaidTarget(run)}
                     className="od-primary-bg rounded-lg px-2.5 py-1 text-xs font-bold text-white"
                   >
                     Mark Paid
@@ -843,15 +910,25 @@ export const StaffPayrollScreen: React.FC = () => {
               </button>
               <button
                 type="button"
+                disabled={isBusy('save_staff')}
                 onClick={async () => {
-                  if (!staffModal.name.trim()) return;
-                  await saveStaff(staffModal);
-                  showToast('Staff member saved');
-                  setStaffModal(null);
+                  if (!staffModal.name.trim()) {
+                    showToast('Enter staff name', true);
+                    return;
+                  }
+                  if (staffModal.id) {
+                    setSaveConfirmStaff(true);
+                    return;
+                  }
+                  await runLocked('save_staff', async () => {
+                    await saveStaff(staffModal);
+                    showToast('Staff member saved');
+                    setStaffModal(null);
+                  });
                 }}
-                className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white"
+                className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
               >
-                Save Staff
+                {isBusy('save_staff') ? 'Saving...' : 'Save Staff'}
               </button>
             </div>
           </div>
@@ -878,35 +955,69 @@ export const StaffPayrollScreen: React.FC = () => {
             </button>
             <button
               type="button"
+              disabled={isBusy('save_adv')}
               onClick={async () => {
                 const st = activeStaff.find((x) => x.id === advStaffId);
-                if (!st) return;
-                const adv: StaffAdvanceModel = {
-                  id: '',
-                  staffId: st.id,
-                  staffName: st.name,
-                  type: advType,
-                  amount: Number(advAmt) || 0,
-                  accountId: 'acc_cash',
-                  paymentMode: 'Cash',
-                  linkToAccounts: true,
-                  notes: '',
-                  date: new Date(),
-                  isDeleted: false,
-                  deletedAt: null,
-                  createdAt: new Date(),
-                };
-                await saveStaffAdvance(adv);
-                showToast('Advance saved');
-                setAdvModal(false);
+                if (!st || (Number(advAmt) || 0) <= 0) {
+                  showToast('Select staff and enter positive amount', true);
+                  return;
+                }
+                await runLocked('save_adv', async () => {
+                  const adv: StaffAdvanceModel = {
+                    id: '',
+                    staffId: st.id,
+                    staffName: st.name,
+                    type: advType,
+                    amount: Number(advAmt) || 0,
+                    accountId: 'acc_cash',
+                    paymentMode: 'Cash',
+                    linkToAccounts: true,
+                    notes: '',
+                    date: new Date(),
+                    isDeleted: false,
+                    deletedAt: null,
+                    createdAt: new Date(),
+                  };
+                  await saveStaffAdvance(adv);
+                  showToast('Advance saved');
+                  setAdvModal(false);
+                });
               }}
-              className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white"
+              className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
             >
-              Save
+              {isBusy('save_adv') ? 'Saving...' : 'Save'}
             </button>
           </div>
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={saveConfirmStaff && Boolean(staffModal)}
+        title="Save Staff Profile Changes?"
+        message={`Update salary & profile details for ${staffModal?.name || 'this employee'}?`}
+        confirmLabel="Save Changes"
+        onConfirm={async () => {
+          if (!staffModal) return;
+          await saveStaff(staffModal);
+          showToast('Staff profile updated');
+          setStaffModal(null);
+        }}
+        onCancel={() => setSaveConfirmStaff(false)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(markPaidTarget)}
+        title="Confirm Salary Payment?"
+        message={`Mark ${markPaidTarget?.staffName}'s ${markPaidTarget?.monthKey} payroll (₹${markPaidTarget?.netPayable.toFixed(2)}) as Paid?`}
+        confirmLabel="Mark Paid"
+        onConfirm={async () => {
+          if (!markPaidTarget) return;
+          await markPayrollPaid(markPaidTarget.id, markPaidTarget.accountId || 'acc_bank', 'Bank Transfer');
+          showToast(`Marked ${markPaidTarget.staffName} salary paid`);
+        }}
+        onCancel={() => setMarkPaidTarget(null)}
+      />
+
       <PdfPreviewModal pdf={pdfPreview} onClose={() => setPdfPreview(null)} />
     </div>
   );
@@ -1192,6 +1303,7 @@ export const AnalyticsBackupScreen: React.FC = () => {
   } = useDataStore();
 
   const [resetConfirm, setResetConfirm] = useState(false);
+  const [restoreJsonText, setRestoreJsonText] = useState<string | null>(null);
 
   const skuProfit = useMemo(() => buildSkuProfitability({ orders, products }), [orders, products]);
   const alerts = useMemo(
@@ -1235,8 +1347,8 @@ export const AnalyticsBackupScreen: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     const text = await file.text();
-    await importFullBackupJson(text);
-    showToast('Backup JSON restored cleanly');
+    e.target.value = '';
+    setRestoreJsonText(text);
   };
 
   return (
@@ -1326,6 +1438,20 @@ export const AnalyticsBackupScreen: React.FC = () => {
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(restoreJsonText)}
+        title="Restore Full JSON Backup?"
+        message="This will import and overwrite ERP records from the selected JSON snapshot. Export a current backup first if needed."
+        confirmLabel="Restore Backup"
+        danger
+        onConfirm={async () => {
+          if (!restoreJsonText) return;
+          await importFullBackupJson(restoreJsonText);
+          showToast('Backup JSON restored cleanly');
+        }}
+        onCancel={() => setRestoreJsonText(null)}
+      />
 
       <ConfirmDialog
         open={resetConfirm}

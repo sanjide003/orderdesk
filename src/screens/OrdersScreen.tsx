@@ -31,6 +31,7 @@ import {
   PdfPreviewModal,
   StatusBadge,
   UpiVerificationModal,
+  useActionLock,
 } from '../components/CommonUi';
 
 export const OrdersScreen: React.FC = () => {
@@ -63,7 +64,11 @@ export const OrdersScreen: React.FC = () => {
   const [rtoOrder, setRtoOrder] = useState<OrderModel | null>(null);
   const [rtoLoss, setRtoLoss] = useState('120');
   const [deleteTarget, setDeleteTarget] = useState<OrderModel | null>(null);
+  const [confirmSaveEdit, setConfirmSaveEdit] = useState(false);
+  const [confirmRto, setConfirmRto] = useState(false);
+  const [confirmApproval, setConfirmApproval] = useState<{ order: OrderModel; approve: boolean } | null>(null);
   const [pdfPreview, setPdfPreview] = useState<GeneratedPdfResult | null>(null);
+  const { isBusy, runLocked } = useActionLock();
 
   const activeOrders = useMemo(() => orders.filter((o) => !o.isDeleted), [orders]);
   const pendingApprovalCount = useMemo(
@@ -102,16 +107,18 @@ export const OrdersScreen: React.FC = () => {
 
   const handleSaveStatus = async () => {
     if (!editOrder) return;
-    await updateOrderStatus({
-      orderId: editOrder.id,
-      status: editStatus,
-      paymentStatus: editPayStatus,
-      paidAmount: Number(editPaidAmt) || 0,
-      paymentMode: editPayMode,
-      trackingId: editTracking.trim(),
+    await runLocked(`edit_${editOrder.id}`, async () => {
+      await updateOrderStatus({
+        orderId: editOrder.id,
+        status: editStatus,
+        paymentStatus: editPayStatus,
+        paidAmount: Number(editPaidAmt) || 0,
+        paymentMode: editPayMode,
+        trackingId: editTracking.trim(),
+      });
+      showToast(`Updated ${getOrderDisplayInvoiceNumber(editOrder)}`);
+      setEditOrder(null);
     });
-    showToast(`Updated ${getOrderDisplayInvoiceNumber(editOrder)}`);
-    setEditOrder(null);
   };
 
   const handleShareWhatsApp = async (o: OrderModel) => {
@@ -272,15 +279,17 @@ export const OrdersScreen: React.FC = () => {
                       <>
                         <button
                           type="button"
-                          onClick={() => approveOutletOrder(o.id, true)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white"
+                          disabled={isBusy(`app_${o.id}`)}
+                          onClick={() => setConfirmApproval({ order: o, approve: true })}
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white disabled:opacity-50"
                         >
                           <CheckCircle2 className="h-3 w-3" /> Approve
                         </button>
                         <button
                           type="button"
-                          onClick={() => approveOutletOrder(o.id, false)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white"
+                          disabled={isBusy(`app_${o.id}`)}
+                          onClick={() => setConfirmApproval({ order: o, approve: false })}
+                          className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white disabled:opacity-50"
                         >
                           <XCircle className="h-3 w-3" /> Reject
                         </button>
@@ -403,10 +412,11 @@ export const OrdersScreen: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={handleSaveStatus}
-                className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white"
+                disabled={isBusy(`edit_${editOrder.id}`)}
+                onClick={() => setConfirmSaveEdit(true)}
+                className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
               >
-                Save Update
+                {isBusy(`edit_${editOrder.id}`) ? 'Saving...' : 'Save Update'}
               </button>
             </div>
           </div>
@@ -429,13 +439,9 @@ export const OrdersScreen: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={async () => {
-                if (!rtoOrder) return;
-                await markOrderRto(rtoOrder.id, Number(rtoLoss) || 0);
-                showToast('Order marked as RTO & stock restored');
-                setRtoOrder(null);
-              }}
-              className="rounded-lg bg-rose-600 px-3.5 py-1.5 font-bold text-white"
+              disabled={isBusy('rto_save')}
+              onClick={() => setConfirmRto(true)}
+              className="rounded-lg bg-rose-600 px-3.5 py-1.5 font-bold text-white disabled:opacity-50"
             >
               Confirm RTO
             </button>
@@ -480,6 +486,52 @@ export const OrdersScreen: React.FC = () => {
           }
         }}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={confirmSaveEdit}
+        title="Save Order Changes?"
+        message={`Save updated stage (${editStatus}), payment (${editPayStatus}), and tracking for ${editOrder ? getOrderDisplayInvoiceNumber(editOrder) : ''}?`}
+        confirmLabel="Save Update"
+        onConfirm={handleSaveStatus}
+        onCancel={() => setConfirmSaveEdit(false)}
+      />
+
+      <ConfirmDialog
+        open={confirmRto}
+        title="Confirm Return To Origin (RTO)?"
+        message={`Mark ${rtoOrder ? getOrderDisplayInvoiceNumber(rtoOrder) : ''} as RTO with ₹${Number(rtoLoss) || 0} loss and restore deducted stock?`}
+        confirmLabel="Mark as RTO"
+        danger
+        onConfirm={async () => {
+          if (!rtoOrder) return;
+          await runLocked('rto_save', async () => {
+            await markOrderRto(rtoOrder.id, Number(rtoLoss) || 0);
+            showToast('Order marked as RTO & stock restored');
+            setRtoOrder(null);
+          });
+        }}
+        onCancel={() => setConfirmRto(false)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirmApproval)}
+        title={confirmApproval?.approve ? 'Approve Outlet Order?' : 'Reject Outlet Order?'}
+        message={
+          confirmApproval
+            ? `${confirmApproval.approve ? 'Approve' : 'Reject'} order ${getOrderDisplayInvoiceNumber(confirmApproval.order)} from ${confirmApproval.order.unitName}?`
+            : ''
+        }
+        confirmLabel={confirmApproval?.approve ? 'Approve' : 'Reject'}
+        danger={!confirmApproval?.approve}
+        onConfirm={async () => {
+          if (!confirmApproval) return;
+          await runLocked(`app_${confirmApproval.order.id}`, async () => {
+            await approveOutletOrder(confirmApproval.order.id, confirmApproval.approve);
+            showToast(confirmApproval.approve ? 'Outlet order approved' : 'Outlet order rejected');
+          });
+        }}
+        onCancel={() => setConfirmApproval(null)}
       />
 
       <PdfPreviewModal pdf={pdfPreview} onClose={() => setPdfPreview(null)} />

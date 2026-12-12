@@ -16,7 +16,7 @@ import {
 import { GeneratedPdfResult, generatePaymentVoucherPdf } from '../services/pdfDocumentService';
 import { buildEscPosPaymentReceipt } from '../services/escPosBuilder';
 import { sendEscPosViaBluetooth } from '../services/thermalPrintService';
-import { CompactHeader, ConfirmDialog, Modal, PdfPreviewModal, StatusBadge } from '../components/CommonUi';
+import { CompactHeader, ConfirmDialog, Modal, PdfPreviewModal, StatusBadge, useActionLock } from '../components/CommonUi';
 
 export const PaymentVouchersScreen: React.FC<{
   voucherType: 'payment_in' | 'payment_out';
@@ -54,6 +54,7 @@ export const PaymentVouchersScreen: React.FC<{
 
   const [pdfPreview, setPdfPreview] = useState<GeneratedPdfResult | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<PaymentVoucherModel | null>(null);
+  const { isBusy, runLocked } = useActionLock();
 
   const unpaidDocs = useMemo(() => {
     if (!partyName.trim()) return [];
@@ -80,50 +81,52 @@ export const PaymentVouchersScreen: React.FC<{
       showToast('Select party and enter positive amount', true);
       return;
     }
-    const now = new Date();
-    const vNo = await allocateNextVoucherNumber(voucherType, now);
+    await runLocked('save_pv', async () => {
+      const now = new Date();
+      const vNo = await allocateNextVoucherNumber(voucherType, now);
 
-    // FIFO auto-allocate to unpaid bills
-    let rem = amt;
-    const allocations: PaymentAllocation[] = [];
-    for (const d of unpaidDocs) {
-      if (rem <= 0.01) break;
-      const alloc = Math.min(rem, d.due);
-      allocations.push({
-        targetId: d.id,
-        targetNumber: d.number,
-        allocatedAmount: Math.round(alloc * 100) / 100,
-      });
-      rem = Math.round((rem - alloc) * 100) / 100;
-    }
+      // FIFO auto-allocate to unpaid bills
+      let rem = amt;
+      const allocations: PaymentAllocation[] = [];
+      for (const d of unpaidDocs) {
+        if (rem <= 0.01) break;
+        const alloc = Math.min(rem, d.due);
+        allocations.push({
+          targetId: d.id,
+          targetNumber: d.number,
+          allocatedAmount: Math.round(alloc * 100) / 100,
+        });
+        rem = Math.round((rem - alloc) * 100) / 100;
+      }
 
-    const pv: PaymentVoucherModel = {
-      id: '',
-      voucherType,
-      voucherNumber: vNo,
-      date: now,
-      partyId,
-      partyName: partyName.trim(),
-      partyPhone: partyPhone.trim(),
-      partyGstin: '',
-      accountId,
-      paymentMode: payMode,
-      referenceNo: refNo.trim(),
-      totalAmount: amt,
-      allocations,
-      notes: notes.trim(),
-      isDeleted: false,
-      deletedAt: null,
-      createdAt: now,
-    };
+      const pv: PaymentVoucherModel = {
+        id: '',
+        voucherType,
+        voucherNumber: vNo,
+        date: now,
+        partyId,
+        partyName: partyName.trim(),
+        partyPhone: partyPhone.trim(),
+        partyGstin: '',
+        accountId,
+        paymentMode: payMode,
+        referenceNo: refNo.trim(),
+        totalAmount: amt,
+        allocations,
+        notes: notes.trim(),
+        isDeleted: false,
+        deletedAt: null,
+        createdAt: now,
+      };
 
-    await savePaymentVoucher(pv);
-    showToast(`${vNo} saved & allocated across ${allocations.length} bill(s)`);
-    setCreateOpen(false);
-    setPartyName('');
-    setAmount('');
-    setRefNo('');
-    setNotes('');
+      await savePaymentVoucher(pv);
+      showToast(`${vNo} saved & allocated across ${allocations.length} bill(s)`);
+      setCreateOpen(false);
+      setPartyName('');
+      setAmount('');
+      setRefNo('');
+      setNotes('');
+    });
   };
 
   return (
@@ -291,8 +294,13 @@ export const PaymentVouchersScreen: React.FC<{
             <button type="button" onClick={() => setCreateOpen(false)} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold">
               Cancel
             </button>
-            <button type="button" onClick={handleSave} className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white">
-              Save Voucher
+            <button
+              type="button"
+              disabled={isBusy('save_pv')}
+              onClick={handleSave}
+              className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
+            >
+              {isBusy('save_pv') ? 'Saving...' : 'Save Voucher'}
             </button>
           </div>
         </div>

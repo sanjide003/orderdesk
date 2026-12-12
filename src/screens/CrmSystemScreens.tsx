@@ -24,6 +24,8 @@ import {
   VOUCHER_TYPE_LABELS,
   VoucherTypeKey,
   getParsedInvoiceTerms,
+  normalizePhoneDigits,
+  phonesMatch,
   toImageDataUrl,
 } from '../types/models';
 import { exportCustomersExcel, parseExcelFile } from '../services/excelService';
@@ -31,60 +33,120 @@ import { allAvailableTemplateVariables, filterTemplateVariables, renderTemplate 
 import { shareOrderWithMediaOnWeb } from '../services/whatsappService';
 import { connectBluetoothThermalPrinter, isWebBluetoothAvailable, sendEscPosViaBluetooth } from '../services/thermalPrintService';
 import { buildEscPosTestPage } from '../services/escPosBuilder';
-import { CompactHeader, ConfirmDialog, Modal, StatusBadge } from '../components/CommonUi';
+import { CompactHeader, ConfirmDialog, Modal, StatusBadge, useActionLock } from '../components/CommonUi';
 
 // ============================================================================
-// 1. Customers Screen (CRUD + Excel Import/Export)
+// 1. Customers Screen (CRUD + Phone-Only Quick Add + Auto-Match + Excel)
 // ============================================================================
 export const CustomersScreen: React.FC = () => {
   const { customers, saveCustomer, softDeleteCustomer, showToast } = useDataStore();
   const active = useMemo(() => customers.filter((c) => !c.isDeleted), [customers]);
   const [search, setSearch] = useState('');
   const [editCust, setEditCust] = useState<CustomerModel | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<CustomerModel | null>(null);
+  const [saveEditConfirm, setSaveEditConfirm] = useState(false);
+  const { isBusy, runLocked } = useActionLock();
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const qDigits = q.replace(/[^0-9]/g, '');
     if (!q) return active;
-    return active.filter((c) => c.name.toLowerCase().includes(q) || c.phone.includes(q) || c.pincode.includes(q));
+    return active.filter((c) => {
+      const cDigits = c.phone.replace(/[^0-9]/g, '');
+      return (
+        c.name.toLowerCase().includes(q) ||
+        c.phone.toLowerCase().includes(q) ||
+        (qDigits.length >= 3 && cDigits.includes(qDigits)) ||
+        c.pincode.includes(q)
+      );
+    });
   }, [active, search]);
+
+  const phoneMatchesInModal = useMemo(() => {
+    if (!editCust) return [];
+    const digits = editCust.phone.replace(/[^0-9]/g, '');
+    if (digits.length < 4) return [];
+    return active
+      .filter((c) => {
+        if (c.id === editCust.id) return false;
+        const cDigits = c.phone.replace(/[^0-9]/g, '');
+        return phonesMatch(c.phone, editCust.phone) || cDigits.includes(digits);
+      })
+      .slice(0, 4);
+  }, [active, editCust]);
 
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
+    e.target.value = '';
     if (!f) return;
-    const res = await parseExcelFile(f);
-    for (const c of res.customers) {
-      await saveCustomer({
-        id: '',
-        name: c.name,
-        phone: c.phone,
-        address: c.address,
-        pincode: c.pincode,
-        state: '',
-        gstin: '',
-        creditLimit: 0,
-        paymentTermDays: 0,
-        notes: c.notes,
-        isDeleted: false,
-        deletedAt: null,
-        totalOrders: 0,
-        totalSpent: 0,
-        lastOrderAt: null,
-        createdAt: new Date(),
-      });
+    await runLocked('import_cust', async () => {
+      const res = await parseExcelFile(f);
+      for (const c of res.customers) {
+        const phone = (c.phone || '').trim();
+        const name = (c.name || '').trim() || phone;
+        if (!name && !phone) continue;
+        await saveCustomer({
+          id: '',
+          name,
+          phone,
+          address: c.address,
+          pincode: c.pincode,
+          state: '',
+          gstin: '',
+          creditLimit: 0,
+          paymentTermDays: 0,
+          notes: c.notes,
+          isDeleted: false,
+          deletedAt: null,
+          totalOrders: 0,
+          totalSpent: 0,
+          lastOrderAt: null,
+          createdAt: new Date(),
+        });
+      }
+      showToast(`Imported ${res.customers.length} customer(s) from Excel`);
+    });
+  };
+
+  const commitSaveCustomer = async () => {
+    if (!editCust) return;
+    const cleanPhone = editCust.phone.trim();
+    const cleanName = editCust.name.trim() || cleanPhone;
+    if (!cleanName && !cleanPhone) {
+      showToast('Enter at least a phone number or customer name', true);
+      return;
     }
-    showToast(`Imported ${res.customers.length} customer(s) from Excel`);
+    await runLocked('save_cust', async () => {
+      await saveCustomer({
+        ...editCust,
+        name: cleanName,
+        phone: cleanPhone,
+      });
+      showToast(editCust.id ? 'Customer updated' : 'Customer saved');
+      setEditCust(null);
+    });
   };
 
   return (
     <div className="space-y-4">
       <CompactHeader
         title="Customers Directory"
-        subtitle={`${active.length} active customers · Credit limits, GSTINs, Excel Import & Export`}
+        subtitle={`${active.length} active customers · Phone-only quick add, live match, Excel Import & Export`}
         actions={
           <>
-            <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700">
-              <Upload className="h-3.5 w-3.5" /> Import Excel
-              <input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={handleImport} />
+            <label
+              className={`inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 ${
+                isBusy('import_cust') ? 'pointer-events-none opacity-50' : 'cursor-pointer'
+              }`}
+            >
+              <Upload className="h-3.5 w-3.5" /> {isBusy('import_cust') ? 'Importing...' : 'Import Excel'}
+              <input
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                disabled={isBusy('import_cust')}
+                className="hidden"
+                onChange={handleImport}
+              />
             </label>
             <button
               type="button"
@@ -137,7 +199,7 @@ export const CustomersScreen: React.FC = () => {
           <div key={c.id} className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-3.5">
             <div>
               <div className="text-xs font-bold text-slate-900">
-                {c.name} <span className="font-normal text-slate-500">· {c.phone}</span>
+                {c.name || c.phone} <span className="font-normal text-slate-500">· {c.phone}</span>
               </div>
               <div className="text-[11px] text-slate-500">
                 {c.address || 'No address'} {c.pincode && `· PIN ${c.pincode}`} {c.gstin && `· GSTIN ${c.gstin}`}
@@ -156,7 +218,7 @@ export const CustomersScreen: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => softDeleteCustomer(c.id)}
+                onClick={() => setDeleteTarget(c)}
                 className="rounded p-1 text-slate-400 hover:text-rose-600"
               >
                 <Trash2 className="h-3.5 w-3.5" />
@@ -169,8 +231,46 @@ export const CustomersScreen: React.FC = () => {
       <Modal open={Boolean(editCust)} onClose={() => setEditCust(null)} title="Customer Details" maxWidth="max-w-md">
         {editCust && (
           <div className="space-y-3 text-xs">
-            <input placeholder="Customer Name *" value={editCust.name} onChange={(e) => setEditCust({ ...editCust, name: e.target.value })} className="od-input" />
-            <input placeholder="Phone" value={editCust.phone} onChange={(e) => setEditCust({ ...editCust, phone: e.target.value })} className="od-input" />
+            <div>
+              <label className="mb-1 block font-semibold text-slate-700">Phone / WhatsApp Number *</label>
+              <input
+                type="tel"
+                placeholder="10-digit mobile (required if no name)"
+                value={editCust.phone}
+                onChange={(e) => setEditCust({ ...editCust, phone: e.target.value })}
+                className="od-input"
+              />
+              {phoneMatchesInModal.length > 0 && (
+                <div className="mt-1.5 space-y-1 rounded-lg border border-amber-200 bg-amber-50 p-2 text-[11px] text-amber-900">
+                  <div className="font-bold">Already saved customer match:</div>
+                  {phoneMatchesInModal.map((m) => (
+                    <div key={m.id} className="flex items-center justify-between gap-2">
+                      <span className="truncate">
+                        {m.name} ({m.phone})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setEditCust(m)}
+                        className="whitespace-nowrap rounded bg-amber-800 px-2 py-0.5 text-[10px] font-bold text-white"
+                      >
+                        {normalizePhoneDigits(m.phone) === normalizePhoneDigits(editCust.phone)
+                          ? 'Open Existing'
+                          : 'Select'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div>
+              <label className="mb-1 block font-semibold text-slate-700">Customer Name (Optional)</label>
+              <input
+                placeholder="Leave blank to use phone number as display name"
+                value={editCust.name}
+                onChange={(e) => setEditCust({ ...editCust, name: e.target.value })}
+                className="od-input"
+              />
+            </div>
             <textarea rows={2} placeholder="Address" value={editCust.address} onChange={(e) => setEditCust({ ...editCust, address: e.target.value })} className="od-input" />
             <div className="grid grid-cols-2 gap-2">
               <input placeholder="Pincode" value={editCust.pincode} onChange={(e) => setEditCust({ ...editCust, pincode: e.target.value })} className="od-input" />
@@ -184,20 +284,45 @@ export const CustomersScreen: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={async () => {
-                  if (!editCust.name.trim()) return;
-                  await saveCustomer(editCust);
-                  showToast('Customer saved');
-                  setEditCust(null);
+                disabled={isBusy('save_cust') || (!editCust.name.trim() && !editCust.phone.trim())}
+                onClick={() => {
+                  if (editCust.id) {
+                    setSaveEditConfirm(true);
+                  } else {
+                    void commitSaveCustomer();
+                  }
                 }}
-                className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white"
+                className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
               >
-                Save
+                {isBusy('save_cust') ? 'Saving...' : editCust.id ? 'Save Changes' : 'Save Customer'}
               </button>
             </div>
           </div>
         )}
       </Modal>
+
+      <ConfirmDialog
+        open={saveEditConfirm}
+        title="Save Customer Changes?"
+        message={`Update saved details for ${editCust?.name || editCust?.phone}?`}
+        confirmLabel="Save Changes"
+        onConfirm={commitSaveCustomer}
+        onCancel={() => setSaveEditConfirm(false)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete Customer?"
+        message={`Move ${deleteTarget?.name || deleteTarget?.phone} to Recycle Bin?`}
+        confirmLabel="Move to Bin"
+        danger
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          await softDeleteCustomer(deleteTarget.id);
+          showToast('Customer moved to Recycle Bin');
+        }}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };
@@ -208,10 +333,23 @@ export const CustomersScreen: React.FC = () => {
 export const TemplatesScreen: React.FC = () => {
   const { profile, templates, saveTemplate, deleteTemplate, showToast } = useDataStore();
   const [editTpl, setEditTpl] = useState<TemplateModel | null>(null);
+  const [isExistingTpl, setIsExistingTpl] = useState(false);
+  const [confirmSaveTpl, setConfirmSaveTpl] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<TemplateModel | null>(null);
   const [varSearch, setVarSearch] = useState('');
+  const { isBusy, runLocked } = useActionLock();
 
   const allVars = useMemo(() => allAvailableTemplateVariables(profile), [profile]);
   const filteredVars = useMemo(() => filterTemplateVariables(allVars, varSearch), [allVars, varSearch]);
+
+  const commitSaveTpl = async () => {
+    if (!editTpl || !editTpl.title.trim()) return;
+    await runLocked('save_tpl', async () => {
+      await saveTemplate(editTpl);
+      showToast('Template saved');
+      setEditTpl(null);
+    });
+  };
 
   return (
     <div className="space-y-4">
@@ -221,7 +359,8 @@ export const TemplatesScreen: React.FC = () => {
         actions={
           <button
             type="button"
-            onClick={() =>
+            onClick={() => {
+              setIsExistingTpl(false);
               setEditTpl({
                 id: `tpl_${Date.now()}`,
                 order: templates.length + 1,
@@ -231,8 +370,8 @@ export const TemplatesScreen: React.FC = () => {
                 bodyMl: '',
                 bodyEn: '',
                 bodyManglish: '',
-              })
-            }
+              });
+            }}
             className="od-primary-bg rounded-lg px-3.5 py-1.5 text-xs font-bold text-white"
           >
             + New Template
@@ -252,14 +391,17 @@ export const TemplatesScreen: React.FC = () => {
               <div className="flex gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setEditTpl(t)}
+                  onClick={() => {
+                    setIsExistingTpl(true);
+                    setEditTpl(t);
+                  }}
                   className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-bold"
                 >
                   Edit
                 </button>
                 <button
                   type="button"
-                  onClick={() => deleteTemplate(t.id)}
+                  onClick={() => setDeleteTarget(t)}
                   className="rounded p-1 text-slate-400 hover:text-rose-600"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -273,7 +415,7 @@ export const TemplatesScreen: React.FC = () => {
         ))}
       </div>
 
-      <Modal open={Boolean(editTpl)} onClose={() => setEditTpl(null)} title="Edit WhatsApp Template" maxWidth="max-w-2xl">
+      <Modal open={Boolean(editTpl)} onClose={() => setEditTpl(null)} title={isExistingTpl ? 'Edit WhatsApp Template' : 'New WhatsApp Template'} maxWidth="max-w-2xl">
         {editTpl && (
           <div className="space-y-3 text-xs">
             <div className="grid grid-cols-2 gap-2">
@@ -309,20 +451,42 @@ export const TemplatesScreen: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={async () => {
-                  if (!editTpl.title.trim()) return;
-                  await saveTemplate(editTpl);
-                  showToast('Template saved');
-                  setEditTpl(null);
+                disabled={isBusy('save_tpl') || !editTpl.title.trim()}
+                onClick={() => {
+                  if (isExistingTpl) setConfirmSaveTpl(true);
+                  else void commitSaveTpl();
                 }}
-                className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white"
+                className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
               >
-                Save Template
+                {isBusy('save_tpl') ? 'Saving...' : 'Save Template'}
               </button>
             </div>
           </div>
         )}
       </Modal>
+
+      <ConfirmDialog
+        open={confirmSaveTpl}
+        title="Save Template Changes?"
+        message={`Update WhatsApp template "${editTpl?.title}"?`}
+        confirmLabel="Save Changes"
+        onConfirm={commitSaveTpl}
+        onCancel={() => setConfirmSaveTpl(false)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete Template?"
+        message={`Delete WhatsApp template "${deleteTarget?.title}"?`}
+        confirmLabel="Delete"
+        danger
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          await deleteTemplate(deleteTarget.id);
+          showToast('Template deleted');
+        }}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };
@@ -336,36 +500,39 @@ export const BulkWhatsAppScreen: React.FC = () => {
   const [tplId, setTplId] = useState(templates[0]?.id || '');
   const [customText, setCustomText] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const { isBusy, runLocked } = useActionLock();
 
   const selectedTpl = templates.find((t) => t.id === tplId) || templates[0];
 
   const handleSendOne = async (c: CustomerModel) => {
-    const rawBody = customText.trim() || selectedTpl?.bodyEn || selectedTpl?.bodyMl || 'Hello {{customer_name}}';
-    const msg = renderTemplate({
-      templateBody: rawBody,
-      profile,
-      products,
-      customerName: c.name,
-      customerPhone: c.phone,
-      customerAddress: c.address,
+    await runLocked(`wa_${c.id}`, async () => {
+      const rawBody = customText.trim() || selectedTpl?.bodyEn || selectedTpl?.bodyMl || 'Hello {{customer_name}}';
+      const msg = renderTemplate({
+        templateBody: rawBody,
+        profile,
+        products,
+        customerName: c.name,
+        customerPhone: c.phone,
+        customerAddress: c.address,
+      });
+      await shareOrderWithMediaOnWeb({
+        phone: c.phone,
+        message: msg,
+        profile,
+        includeBrandLogo: true,
+        includePaymentQr: false,
+      });
+      await logMessage({
+        customerName: c.name,
+        phone: c.phone,
+        templateTitle: selectedTpl?.title || 'Bulk Broadcast',
+        language: profile.appLanguage,
+        messagePreview: msg.slice(0, 120),
+        fullMessage: msg,
+        orderId: '',
+      });
+      showToast(`Opened WhatsApp for ${c.name}`);
     });
-    await shareOrderWithMediaOnWeb({
-      phone: c.phone,
-      message: msg,
-      profile,
-      includeBrandLogo: true,
-      includePaymentQr: false,
-    });
-    await logMessage({
-      customerName: c.name,
-      phone: c.phone,
-      templateTitle: selectedTpl?.title || 'Bulk Broadcast',
-      language: profile.appLanguage,
-      messagePreview: msg.slice(0, 120),
-      fullMessage: msg,
-      orderId: '',
-    });
-    showToast(`Opened WhatsApp for ${c.name}`);
   };
 
   return (
@@ -427,10 +594,11 @@ export const BulkWhatsAppScreen: React.FC = () => {
             </label>
             <button
               type="button"
+              disabled={isBusy(`wa_${c.id}`)}
               onClick={() => handleSendOne(c)}
-              className="od-primary-bg inline-flex items-center gap-1 rounded-lg px-3 py-1 font-bold text-white"
+              className="od-primary-bg inline-flex items-center gap-1 rounded-lg px-3 py-1 font-bold text-white disabled:opacity-50"
             >
-              <Send className="h-3 w-3" /> Send WA
+              <Send className="h-3 w-3" /> {isBusy(`wa_${c.id}`) ? 'Opening...' : 'Send WA'}
             </button>
           </div>
         ))}
@@ -492,6 +660,10 @@ export const GovernanceSecurityScreen: React.FC = () => {
   const [tab, setTab] = useState<'roles' | 'units' | 'audit'>('roles');
   const [unitModal, setUnitModal] = useState<BusinessUnitModel | null>(null);
   const [roleModal, setRoleModal] = useState(false);
+  const [removeRoleTarget, setRemoveRoleTarget] = useState<StaffRoleAccess | null>(null);
+  const [confirmSaveUnit, setConfirmSaveUnit] = useState(false);
+  const [confirmApplyLock, setConfirmApplyLock] = useState(false);
+  const { isBusy, runLocked } = useActionLock();
 
   const [rEmail, setREmail] = useState('');
   const [rPassword, setRPassword] = useState('');
@@ -502,6 +674,15 @@ export const GovernanceSecurityScreen: React.FC = () => {
   const [lockDate, setLockDate] = useState(
     profile.lockedUntilDate ? profile.lockedUntilDate.toISOString().slice(0, 10) : '',
   );
+
+  const commitSaveUnit = async () => {
+    if (!unitModal || !unitModal.name.trim()) return;
+    await runLocked('save_unit', async () => {
+      await saveBusinessUnit(unitModal);
+      showToast('Business Unit saved');
+      setUnitModal(null);
+    });
+  };
 
   return (
     <div className="space-y-4">
@@ -574,14 +755,9 @@ export const GovernanceSecurityScreen: React.FC = () => {
           />
           <button
             type="button"
-            onClick={async () => {
-              await saveBusinessProfile({
-                ...profile,
-                lockedUntilDate: lockDate ? new Date(lockDate) : null,
-              });
-              showToast(lockDate ? `Period locked through ${lockDate}` : 'Period lock cleared');
-            }}
-            className="rounded-lg border border-teal-700 px-2.5 py-1 font-bold text-teal-800"
+            disabled={isBusy('apply_lock')}
+            onClick={() => setConfirmApplyLock(true)}
+            className="rounded-lg border border-teal-700 px-2.5 py-1 font-bold text-teal-800 disabled:opacity-50"
           >
             Apply Lock
           </button>
@@ -604,8 +780,8 @@ export const GovernanceSecurityScreen: React.FC = () => {
               </div>
               <button
                 type="button"
-                onClick={() => deleteStaffRoleAccess(sr.id)}
-                className="rounded-lg border border-rose-200 px-2.5 py-1 font-bold text-rose-700"
+                onClick={() => setRemoveRoleTarget(sr)}
+                className="rounded-lg border border-rose-200 px-2.5 py-1 font-bold text-rose-700 hover:bg-rose-50"
               >
                 Remove
               </button>
@@ -674,22 +850,25 @@ export const GovernanceSecurityScreen: React.FC = () => {
             </button>
             <button
               type="button"
+              disabled={isBusy('create_login') || !rEmail.trim() || rPassword.length < 6}
               onClick={async () => {
-                const u = businessUnits.find((x) => x.id === rUnitId);
-                await createStaffAuthLogin({
-                  email: rEmail,
-                  password: rPassword,
-                  displayName: rName || rEmail,
-                  role: rRole,
-                  unitId: rUnitId,
-                  unitName: u?.name || 'Main Unit',
+                await runLocked('create_login', async () => {
+                  const u = businessUnits.find((x) => x.id === rUnitId);
+                  await createStaffAuthLogin({
+                    email: rEmail,
+                    password: rPassword,
+                    displayName: rName || rEmail,
+                    role: rRole,
+                    unitId: rUnitId,
+                    unitName: u?.name || 'Main Unit',
+                  });
+                  showToast(`Created login for ${rEmail}`);
+                  setRoleModal(false);
                 });
-                showToast(`Created login for ${rEmail}`);
-                setRoleModal(false);
               }}
-              className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white"
+              className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
             >
-              Create Login
+              {isBusy('create_login') ? 'Creating...' : 'Create Login'}
             </button>
           </div>
         </div>
@@ -716,20 +895,63 @@ export const GovernanceSecurityScreen: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={async () => {
-                  if (!unitModal.name.trim()) return;
-                  await saveBusinessUnit(unitModal);
-                  showToast('Business Unit saved');
-                  setUnitModal(null);
+                disabled={isBusy('save_unit') || !unitModal.name.trim()}
+                onClick={() => {
+                  if (unitModal.id) setConfirmSaveUnit(true);
+                  else void commitSaveUnit();
                 }}
-                className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white"
+                className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
               >
-                Save Unit
+                {isBusy('save_unit') ? 'Saving...' : 'Save Unit'}
               </button>
             </div>
           </div>
         )}
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(removeRoleTarget)}
+        title="Remove Staff Role Access?"
+        message={`Remove ERP role access for ${removeRoleTarget?.displayName || removeRoleTarget?.email}? They will no longer be able to sign into this role.`}
+        confirmLabel="Remove Access"
+        danger
+        onConfirm={async () => {
+          if (!removeRoleTarget) return;
+          await deleteStaffRoleAccess(removeRoleTarget.id);
+          showToast(`Removed role access for ${removeRoleTarget.email}`);
+        }}
+        onCancel={() => setRemoveRoleTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={confirmSaveUnit}
+        title="Save Business Unit Changes?"
+        message={`Update branch/unit details for "${unitModal?.name}"?`}
+        confirmLabel="Save Changes"
+        onConfirm={commitSaveUnit}
+        onCancel={() => setConfirmSaveUnit(false)}
+      />
+
+      <ConfirmDialog
+        open={confirmApplyLock}
+        title={lockDate ? 'Lock Accounting Period?' : 'Clear Accounting Period Lock?'}
+        message={
+          lockDate
+            ? `Entries dated on or before ${lockDate} will be locked from modification.`
+            : 'Allow modifying historical accounting entries again?'
+        }
+        confirmLabel={lockDate ? 'Apply Lock' : 'Clear Lock'}
+        onConfirm={async () => {
+          await runLocked('apply_lock', async () => {
+            await saveBusinessProfile({
+              ...profile,
+              lockedUntilDate: lockDate ? new Date(lockDate) : null,
+            });
+            showToast(lockDate ? `Period locked through ${lockDate}` : 'Period lock cleared');
+          });
+        }}
+        onCancel={() => setConfirmApplyLock(false)}
+      />
     </div>
   );
 };
@@ -751,6 +973,8 @@ export const SettingsScreen: React.FC = () => {
     invoiceTerms: profile.invoiceTerms || getParsedInvoiceTerms(profile).join('\n'),
   }));
   const [rules, setRules] = useState(deliveryRules);
+  const [confirmSaveSettings, setConfirmSaveSettings] = useState(false);
+  const { isBusy, runLocked } = useActionLock();
 
   const handleImageUpload = (field: 'logoBase64' | 'signatureBase64' | 'paymentQrBase64') =>
     async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -791,16 +1015,28 @@ export const SettingsScreen: React.FC = () => {
         actions={
           <button
             type="button"
-            onClick={async () => {
-              await saveBusinessProfile(draft);
-              await saveDeliveryRules(rules);
-              showToast('All Business Settings saved');
-            }}
-            className="od-primary-bg rounded-lg px-4 py-1.5 text-xs font-bold text-white"
+            disabled={isBusy('save_settings')}
+            onClick={() => setConfirmSaveSettings(true)}
+            className="od-primary-bg rounded-lg px-4 py-1.5 text-xs font-bold text-white disabled:opacity-50"
           >
-            Save All Settings
+            {isBusy('save_settings') ? 'Saving...' : 'Save All Settings'}
           </button>
         }
+      />
+
+      <ConfirmDialog
+        open={confirmSaveSettings}
+        title="Save Business & Invoice Settings?"
+        message="Apply your updated Business Profile, Bank, GST, Printer, and Shipping settings across all devices?"
+        confirmLabel="Save Settings"
+        onConfirm={async () => {
+          await runLocked('save_settings', async () => {
+            await saveBusinessProfile(draft);
+            await saveDeliveryRules(rules);
+            showToast('All Business Settings saved');
+          });
+        }}
+        onCancel={() => setConfirmSaveSettings(false)}
       />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

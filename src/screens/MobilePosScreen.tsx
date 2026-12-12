@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Minus,
@@ -70,6 +70,7 @@ export const MobilePosScreen: React.FC = () => {
   const [lastSavedOrder, setLastSavedOrder] = useState<OrderModel | null>(null);
   const [pdfPreview, setPdfPreview] = useState<GeneratedPdfResult | null>(null);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   const breakdown = useMemo(
     () =>
@@ -129,6 +130,7 @@ export const MobilePosScreen: React.FC = () => {
   };
 
   const handleCheckout = async (printNow: boolean) => {
+    if (savingRef.current) return;
     if (cart.length === 0) {
       showToast('Add items to POS cart first', true);
       return;
@@ -145,6 +147,7 @@ export const MobilePosScreen: React.FC = () => {
       paymentBreakdown = { Cash: c, UPI: u, 'Bank Transfer': b };
     }
 
+    savingRef.current = true;
     setSaving(true);
     try {
       const now = new Date();
@@ -234,6 +237,7 @@ export const MobilePosScreen: React.FC = () => {
         }
       }
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -505,19 +509,19 @@ export const MobilePosScreen: React.FC = () => {
                   type="button"
                   disabled={saving}
                   onClick={() => handleCheckout(false)}
-                  className="flex items-center justify-center gap-1.5 rounded-lg border border-teal-700 bg-white py-2.5 text-xs font-bold text-teal-800 hover:bg-teal-50"
+                  className="flex items-center justify-center gap-1.5 rounded-lg border border-teal-700 bg-white py-2.5 text-xs font-bold text-teal-800 hover:bg-teal-50 disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-4 w-4" />
-                  Complete Bill
+                  {saving ? 'Saving...' : 'Complete Bill'}
                 </button>
                 <button
                   type="button"
                   disabled={saving}
                   onClick={() => handleCheckout(true)}
-                  className="od-primary-bg flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-xs font-bold text-white hover:opacity-90"
+                  className="od-primary-bg flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-xs font-bold text-white hover:opacity-90 disabled:opacity-50"
                 >
                   <Printer className="h-4 w-4" />
-                  Complete &amp; Print
+                  {saving ? 'Processing...' : 'Complete & Print'}
                 </button>
               </div>
             </div>

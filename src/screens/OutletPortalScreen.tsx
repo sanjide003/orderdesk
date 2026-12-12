@@ -19,7 +19,7 @@ import {
   packStockForUnit,
 } from '../types/models';
 import { calculateDeliveryBreakdown } from '../services/deliveryCalculator';
-import { KpiCard, StatusBadge } from '../components/CommonUi';
+import { ConfirmDialog, KpiCard, StatusBadge, useActionLock } from '../components/CommonUi';
 
 export const OutletPortalScreen: React.FC = () => {
   const {
@@ -53,6 +53,8 @@ export const OutletPortalScreen: React.FC = () => {
   const [cart, setCart] = useState<Record<string, number>>({});
   const [reqCart, setReqCart] = useState<Record<string, number>>({});
   const [reqNotes, setReqNotes] = useState('');
+  const [confirmReceiveId, setConfirmReceiveId] = useState<string | null>(null);
+  const { isBusy, runLocked } = useActionLock();
 
   const activeProducts = useMemo(() => products.filter((p) => !p.isDeleted && p.active), [products]);
   const incomingTransfers = useMemo(
@@ -93,6 +95,7 @@ export const OutletPortalScreen: React.FC = () => {
       showToast('Select at least one pack quantity', true);
       return;
     }
+    await runLocked('out_order', async () => {
     const calc = calculateDeliveryBreakdown({ items, rules: deliveryRules });
     await saveOrder(
       {
@@ -163,6 +166,7 @@ export const OutletPortalScreen: React.FC = () => {
     );
     setCart({});
     showToast('Outlet order submitted for Head Office approval!');
+    });
   };
 
   const handleSubmitProductionRequest = async () => {
@@ -185,6 +189,7 @@ export const OutletPortalScreen: React.FC = () => {
       showToast('Enter quantities to request from Production', true);
       return;
     }
+    await runLocked('out_req', async () => {
     await saveProductionRequest({
       id: '',
       requestNumber: '',
@@ -207,6 +212,7 @@ export const OutletPortalScreen: React.FC = () => {
     setReqCart({});
     setReqNotes('');
     showToast('Replenishment request sent to Production!');
+    });
   };
 
   return (
@@ -370,10 +376,11 @@ export const OutletPortalScreen: React.FC = () => {
             </div>
             <button
               type="button"
+              disabled={isBusy('out_order')}
               onClick={handleSubmitOutletOrder}
-              className="od-primary-bg rounded-lg px-4 py-2 text-xs font-bold text-white"
+              className="od-primary-bg rounded-lg px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
             >
-              Submit Order for Approval
+              {isBusy('out_order') ? 'Submitting...' : 'Submit Order for Approval'}
             </button>
           </div>
         )}
@@ -411,10 +418,11 @@ export const OutletPortalScreen: React.FC = () => {
               />
               <button
                 type="button"
+                disabled={isBusy('out_req')}
                 onClick={handleSubmitProductionRequest}
-                className="od-primary-bg rounded-lg px-4 py-2 text-xs font-bold text-white"
+                className="od-primary-bg rounded-lg px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
               >
-                Send Request to Production
+                {isBusy('out_req') ? 'Sending...' : 'Send Request to Production'}
               </button>
             </div>
             <div className="od-card divide-y divide-slate-100">
@@ -453,11 +461,9 @@ export const OutletPortalScreen: React.FC = () => {
                   {tr.status === 'dispatched' && (
                     <button
                       type="button"
-                      onClick={async () => {
-                        await receiveStockTransfer(tr.id);
-                        showToast('Stock received into branch inventory!');
-                      }}
-                      className="od-primary-bg rounded-lg px-3 py-1.5 text-xs font-bold text-white"
+                      disabled={isBusy(`recv_${tr.id}`)}
+                      onClick={() => setConfirmReceiveId(tr.id)}
+                      className="od-primary-bg rounded-lg px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50"
                     >
                       Confirm Receipt
                     </button>
@@ -468,6 +474,21 @@ export const OutletPortalScreen: React.FC = () => {
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(confirmReceiveId)}
+        title="Confirm Transfer Receipt?"
+        message="Mark this incoming stock transfer as received and add its packs to branch stock?"
+        confirmLabel="Confirm Receipt"
+        onConfirm={async () => {
+          if (!confirmReceiveId) return;
+          await runLocked(`recv_${confirmReceiveId}`, async () => {
+            await receiveStockTransfer(confirmReceiveId);
+            showToast('Stock received into branch inventory!');
+          });
+        }}
+        onCancel={() => setConfirmReceiveId(null)}
+      />
     </div>
   );
 };

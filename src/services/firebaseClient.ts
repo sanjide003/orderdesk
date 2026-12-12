@@ -1,6 +1,14 @@
 import { initializeApp, deleteApp, getApps, FirebaseApp } from 'firebase/app';
 import { getAuth, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
+import {
+  Firestore,
+  doc,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+} from 'firebase/firestore';
 
 export const FIREBASE_CONFIG = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyB1kRoi4e2zgFnJ8GSdoHYDCg6plsiSX1Q',
@@ -14,7 +22,32 @@ export const FIREBASE_CONFIG = {
 
 const app: FirebaseApp = getApps().length ? getApps()[0] : initializeApp(FIREBASE_CONFIG);
 export const auth = getAuth(app);
-export const db = getFirestore(app);
+
+let firestoreInstance: Firestore;
+try {
+  firestoreInstance = initializeFirestore(app, {
+    localCache: persistentLocalCache({
+      tabManager: persistentMultipleTabManager(),
+    }),
+  });
+} catch {
+  firestoreInstance = getFirestore(app);
+}
+export const db: Firestore = firestoreInstance;
+
+export async function testFirestoreServerConnection(): Promise<{ ok: boolean; offline: boolean; error?: string }> {
+  try {
+    await getDocFromServer(doc(db, 'settings', 'business_profile'));
+    return { ok: true, offline: false };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const offline = msg.toLowerCase().includes('offline') || msg.toLowerCase().includes('unavailable');
+    if (offline) {
+      console.warn('Firestore offline — operating with persistent local cache sync until reconnected.');
+    }
+    return { ok: false, offline, error: msg };
+  }
+}
 
 export async function provisionStaffFirebaseLogin(email: string, password: string): Promise<void> {
   const tempName = `StaffProvisioner_${Date.now()}`;

@@ -39,7 +39,7 @@ import {
   generatePurchaseOrderPdf,
   generateQuotationPdf,
 } from '../services/pdfDocumentService';
-import { CompactHeader, Modal, PdfPreviewModal, StatusBadge } from '../components/CommonUi';
+import { CompactHeader, ConfirmDialog, Modal, PdfPreviewModal, StatusBadge, useActionLock } from '../components/CommonUi';
 
 // ============================================================================
 // 1. Purchases & Suppliers Screen
@@ -77,6 +77,10 @@ export const PurchasesScreen: React.FC = () => {
   const [billItems, setBillItems] = useState<PurchaseItem[]>([]);
   const [paidNow, setPaidNow] = useState('0');
   const [pdfPreview, setPdfPreview] = useState<GeneratedPdfResult | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<PurchaseModel | null>(null);
+  const [saveConfirmSup, setSaveConfirmSup] = useState(false);
+  const [payConfirmOpen, setPayConfirmOpen] = useState(false);
+  const { isBusy, runLocked } = useActionLock();
 
   const supSummaries = useMemo(
     () => buildSupplierSummaries({ suppliers, purchases }),
@@ -89,42 +93,44 @@ export const PurchasesScreen: React.FC = () => {
       showToast('Select supplier, enter bill number and add items', true);
       return;
     }
-    const now = new Date();
-    const paid = Number(paidNow) || 0;
-    const model = buildPurchaseModel({
-      supplierId: sup.id,
-      supplierName: sup.name,
-      supplierGstin: sup.gstin,
-      supplierState: sup.state || profile.businessState,
-      billNumber: billNo.trim(),
-      billDate: now,
-      isInterState: sup.state.trim().toLowerCase() !== (profile.businessState || '').trim().toLowerCase(),
-      isEligibleItc: isItc,
-      items: billItems,
-      paidAmount: paid,
-      accountId: payAcc,
-      paymentMode: payMode,
-      payments:
-        paid > 0
-          ? [
-              {
-                id: `pp_${Date.now()}`,
-                amount: paid,
-                date: now,
-                accountId: payAcc,
-                paymentMode: payMode,
-                referenceNo: billNo.trim(),
-                notes: 'Initial bill payment',
-                voucherId: '',
-              },
-            ]
-          : [],
+    await runLocked('save_bill', async () => {
+      const now = new Date();
+      const paid = Number(paidNow) || 0;
+      const model = buildPurchaseModel({
+        supplierId: sup.id,
+        supplierName: sup.name,
+        supplierGstin: sup.gstin,
+        supplierState: sup.state || profile.businessState,
+        billNumber: billNo.trim(),
+        billDate: now,
+        isInterState: sup.state.trim().toLowerCase() !== (profile.businessState || '').trim().toLowerCase(),
+        isEligibleItc: isItc,
+        items: billItems,
+        paidAmount: paid,
+        accountId: payAcc,
+        paymentMode: payMode,
+        payments:
+          paid > 0
+            ? [
+                {
+                  id: `pp_${Date.now()}`,
+                  amount: paid,
+                  date: now,
+                  accountId: payAcc,
+                  paymentMode: payMode,
+                  referenceNo: billNo.trim(),
+                  notes: 'Initial bill payment',
+                  voucherId: '',
+                },
+              ]
+            : [],
+      });
+      await savePurchase(model);
+      showToast(`Purchase Bill ${billNo} saved & raw stock updated`);
+      setBillModal(false);
+      setBillNo('');
+      setBillItems([]);
     });
-    await savePurchase(model);
-    showToast(`Purchase Bill ${billNo} saved & raw stock updated`);
-    setBillModal(false);
-    setBillNo('');
-    setBillItems([]);
   };
 
   return (
@@ -235,7 +241,7 @@ export const PurchasesScreen: React.FC = () => {
                     )}
                     <button
                       type="button"
-                      onClick={() => softDeletePurchase(p.id)}
+                      onClick={() => setDeleteTarget(p)}
                       className="rounded-lg p-1 text-slate-400 hover:text-rose-600"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -314,16 +320,26 @@ export const PurchasesScreen: React.FC = () => {
               </button>
               <button
                 type="button"
+                disabled={isBusy('save_sup')}
                 onClick={async () => {
-                  if (!supModal.name.trim()) return;
-                  const id = await saveSupplier(supModal);
-                  setSupId(id);
-                  showToast('Supplier saved');
-                  setSupModal(null);
+                  if (!supModal.name.trim()) {
+                    showToast('Enter supplier name', true);
+                    return;
+                  }
+                  if (supModal.id) {
+                    setSaveConfirmSup(true);
+                    return;
+                  }
+                  await runLocked('save_sup', async () => {
+                    const id = await saveSupplier(supModal);
+                    setSupId(id);
+                    showToast('Supplier saved');
+                    setSupModal(null);
+                  });
                 }}
-                className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white"
+                className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
               >
-                Save Supplier
+                {isBusy('save_sup') ? 'Saving...' : 'Save Supplier'}
               </button>
             </div>
           </div>
@@ -477,8 +493,13 @@ export const PurchasesScreen: React.FC = () => {
             <button type="button" onClick={() => setBillModal(false)} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold">
               Cancel
             </button>
-            <button type="button" onClick={handleSaveBill} className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white">
-              Save Purchase Bill
+            <button
+              type="button"
+              disabled={isBusy('save_bill')}
+              onClick={handleSaveBill}
+              className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
+            >
+              {isBusy('save_bill') ? 'Saving...' : 'Save Purchase Bill'}
             </button>
           </div>
         </div>
@@ -502,19 +523,12 @@ export const PurchasesScreen: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={async () => {
-                  await recordPurchasePayment(payModal.id, {
-                    id: `pp_${Date.now()}`,
-                    amount: Number(payAmt) || 0,
-                    date: new Date(),
-                    accountId: payAcc,
-                    paymentMode: payMode,
-                    referenceNo: payModal.billNumber,
-                    notes: 'Partial/Final settlement',
-                    voucherId: '',
-                  });
-                  showToast('Purchase payment recorded');
-                  setPayModal(null);
+                onClick={() => {
+                  if ((Number(payAmt) || 0) <= 0) {
+                    showToast('Enter positive payment amount', true);
+                    return;
+                  }
+                  setPayConfirmOpen(true);
                 }}
                 className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white"
               >
@@ -524,6 +538,58 @@ export const PurchasesScreen: React.FC = () => {
           </div>
         )}
       </Modal>
+
+      <ConfirmDialog
+        open={saveConfirmSup && Boolean(supModal)}
+        title="Save Supplier Changes?"
+        message={`Update vendor profile for ${supModal?.name || 'this supplier'}?`}
+        confirmLabel="Save Changes"
+        onConfirm={async () => {
+          if (!supModal) return;
+          const id = await saveSupplier(supModal);
+          setSupId(id);
+          showToast('Supplier updated');
+          setSupModal(null);
+        }}
+        onCancel={() => setSaveConfirmSup(false)}
+      />
+
+      <ConfirmDialog
+        open={payConfirmOpen && Boolean(payModal)}
+        title="Confirm Supplier Payment?"
+        message={`Record ₹${(Number(payAmt) || 0).toFixed(2)} payment against Bill ${payModal?.billNumber}?`}
+        confirmLabel="Record Payment"
+        onConfirm={async () => {
+          if (!payModal) return;
+          await recordPurchasePayment(payModal.id, {
+            id: `pp_${Date.now()}`,
+            amount: Number(payAmt) || 0,
+            date: new Date(),
+            accountId: payAcc,
+            paymentMode: payMode,
+            referenceNo: payModal.billNumber,
+            notes: 'Partial/Final settlement',
+            voucherId: '',
+          });
+          showToast('Purchase payment recorded');
+          setPayModal(null);
+        }}
+        onCancel={() => setPayConfirmOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete Purchase Bill?"
+        message={`Move Purchase Bill ${deleteTarget?.billNumber} (${deleteTarget?.supplierName}) to Recycle Bin?`}
+        confirmLabel="Move to Bin"
+        danger
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          await softDeletePurchase(deleteTarget.id);
+          showToast('Purchase bill moved to Bin');
+        }}
+        onCancel={() => setDeleteTarget(null)}
+      />
 
       <PdfPreviewModal pdf={pdfPreview} onClose={() => setPdfPreview(null)} />
     </div>
@@ -554,6 +620,9 @@ export const PurchaseOrdersScreen: React.FC = () => {
   const [supId, setSupId] = useState(activeSups[0]?.id || '');
   const [items, setItems] = useState<PurchaseOrderItem[]>([]);
   const [pdfPreview, setPdfPreview] = useState<GeneratedPdfResult | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<PurchaseOrderModel | null>(null);
+  const [convertTarget, setConvertTarget] = useState<PurchaseOrderModel | null>(null);
+  const { isBusy, runLocked } = useActionLock();
 
   const handleSave = async () => {
     const sup = activeSups.find((s) => s.id === supId);
@@ -561,47 +630,49 @@ export const PurchaseOrdersScreen: React.FC = () => {
       showToast('Select supplier and add at least one item', true);
       return;
     }
-    const now = new Date();
-    const poNo = await allocateNextVoucherNumber('purchase_order', now);
-    const resolved = items.map((it) => {
-      const taxab = Math.round(it.qty * it.unitRate * 100) / 100;
-      const tx = Math.round(taxab * (it.gstPercent / 100) * 100) / 100;
-      return { ...it, taxableAmount: taxab, taxAmount: tx, lineTotal: taxab + tx };
-    });
-    const subtotalTaxable = resolved.reduce((s, i) => s + i.taxableAmount, 0);
-    const taxTotal = resolved.reduce((s, i) => s + i.taxAmount, 0);
-    const isInter = sup.state.trim().toLowerCase() !== (profile.businessState || '').trim().toLowerCase();
+    await runLocked('save_po', async () => {
+      const now = new Date();
+      const poNo = await allocateNextVoucherNumber('purchase_order', now);
+      const resolved = items.map((it) => {
+        const taxab = Math.round(it.qty * it.unitRate * 100) / 100;
+        const tx = Math.round(taxab * (it.gstPercent / 100) * 100) / 100;
+        return { ...it, taxableAmount: taxab, taxAmount: tx, lineTotal: taxab + tx };
+      });
+      const subtotalTaxable = resolved.reduce((s, i) => s + i.taxableAmount, 0);
+      const taxTotal = resolved.reduce((s, i) => s + i.taxAmount, 0);
+      const isInter = sup.state.trim().toLowerCase() !== (profile.businessState || '').trim().toLowerCase();
 
-    const po: PurchaseOrderModel = {
-      id: '',
-      poNumber: poNo,
-      poDate: now,
-      expectedDate: new Date(now.getTime() + 5 * 86400000),
-      supplierId: sup.id,
-      supplierName: sup.name,
-      supplierPhone: sup.phone,
-      supplierGstin: sup.gstin,
-      supplierState: sup.state,
-      isInterState: isInter,
-      items: resolved,
-      subtotalTaxable,
-      cgstTotal: isInter ? 0 : taxTotal / 2,
-      sgstTotal: isInter ? 0 : taxTotal / 2,
-      igstTotal: isInter ? taxTotal : 0,
-      otherCharges: 0,
-      grandTotal: subtotalTaxable + taxTotal,
-      status: 'Draft',
-      convertedPurchaseId: '',
-      convertedBillNumber: '',
-      notes: '',
-      isDeleted: false,
-      deletedAt: null,
-      createdAt: now,
-    };
-    await savePurchaseOrder(po);
-    showToast(`Purchase Order ${poNo} created`);
-    setOpen(false);
-    setItems([]);
+      const po: PurchaseOrderModel = {
+        id: '',
+        poNumber: poNo,
+        poDate: now,
+        expectedDate: new Date(now.getTime() + 5 * 86400000),
+        supplierId: sup.id,
+        supplierName: sup.name,
+        supplierPhone: sup.phone,
+        supplierGstin: sup.gstin,
+        supplierState: sup.state,
+        isInterState: isInter,
+        items: resolved,
+        subtotalTaxable,
+        cgstTotal: isInter ? 0 : taxTotal / 2,
+        sgstTotal: isInter ? 0 : taxTotal / 2,
+        igstTotal: isInter ? taxTotal : 0,
+        otherCharges: 0,
+        grandTotal: subtotalTaxable + taxTotal,
+        status: 'Draft',
+        convertedPurchaseId: '',
+        convertedBillNumber: '',
+        notes: '',
+        isDeleted: false,
+        deletedAt: null,
+        createdAt: now,
+      };
+      await savePurchaseOrder(po);
+      showToast(`Purchase Order ${poNo} created`);
+      setOpen(false);
+      setItems([]);
+    });
   };
 
   return (
@@ -649,10 +720,7 @@ export const PurchaseOrdersScreen: React.FC = () => {
                 {po.status !== 'Converted' && (
                   <button
                     type="button"
-                    onClick={async () => {
-                      await convertPurchaseOrderToBill(po);
-                      showToast(`${po.poNumber} converted to Purchase Bill & raw stock added`);
-                    }}
+                    onClick={() => setConvertTarget(po)}
                     className="od-primary-bg rounded-lg px-2.5 py-1 text-xs font-bold text-white"
                   >
                     <ArrowRightCircle className="mr-1 inline h-3.5 w-3.5" /> Convert to Bill
@@ -660,7 +728,7 @@ export const PurchaseOrdersScreen: React.FC = () => {
                 )}
                 <button
                   type="button"
-                  onClick={() => softDeletePurchaseOrder(po.id)}
+                  onClick={() => setDeleteTarget(po)}
                   className="rounded-lg p-1 text-slate-400 hover:text-rose-600"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -736,12 +804,45 @@ export const PurchaseOrdersScreen: React.FC = () => {
             <button type="button" onClick={() => setOpen(false)} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold">
               Cancel
             </button>
-            <button type="button" onClick={handleSave} className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white">
-              Create PO
+            <button
+              type="button"
+              disabled={isBusy('save_po')}
+              onClick={handleSave}
+              className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
+            >
+              {isBusy('save_po') ? 'Creating...' : 'Create PO'}
             </button>
           </div>
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(convertTarget)}
+        title={`Convert ${convertTarget?.poNumber} to Purchase Bill?`}
+        message={`Create a Purchase Bill for ${convertTarget?.supplierName} (₹${convertTarget?.grandTotal.toFixed(2)}) and receive raw material stock?`}
+        confirmLabel="Convert to Bill"
+        onConfirm={async () => {
+          if (!convertTarget) return;
+          await convertPurchaseOrderToBill(convertTarget);
+          showToast(`${convertTarget.poNumber} converted to Purchase Bill & raw stock added`);
+        }}
+        onCancel={() => setConvertTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete Purchase Order?"
+        message={`Move ${deleteTarget?.poNumber} (${deleteTarget?.supplierName}) to Recycle Bin?`}
+        confirmLabel="Move to Bin"
+        danger
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          await softDeletePurchaseOrder(deleteTarget.id);
+          showToast('Purchase Order moved to Bin');
+        }}
+        onCancel={() => setDeleteTarget(null)}
+      />
+
       <PdfPreviewModal pdf={pdfPreview} onClose={() => setPdfPreview(null)} />
     </div>
   );
@@ -905,6 +1006,9 @@ export const QuotationsReturnsScreen: React.FC<{
   const [nReason, setNReason] = useState('Damaged / Quality Return');
   const [nRestock, setNRestock] = useState(true);
   const [nItems, setNItems] = useState<CreditDebitNoteItem[]>([]);
+  const [convertQuoteTarget, setConvertQuoteTarget] = useState<QuotationModel | null>(null);
+  const [codSettleTarget, setCodSettleTarget] = useState<typeof orders[0] | null>(null);
+  const { isBusy, runLocked } = useActionLock();
 
   const activeProducts = useMemo(() => products.filter((p) => !p.isDeleted && p.active), [products]);
   const activeQuotes = useMemo(() => quotations.filter((q) => !q.isDeleted), [quotations]);
@@ -919,6 +1023,7 @@ export const QuotationsReturnsScreen: React.FC<{
       showToast('Enter customer name and add items', true);
       return;
     }
+    await runLocked('save_quote', async () => {
     const now = new Date();
     const qNo = await allocateNextVoucherNumber('quotation', now);
     const bd = calculateDeliveryBreakdown({ items: qItems, rules: deliveryRules });
@@ -954,6 +1059,7 @@ export const QuotationsReturnsScreen: React.FC<{
     showToast(`Quotation ${qNo} saved`);
     setQuoteOpen(false);
     setQItems([]);
+    });
   };
 
   const handleSaveNote = async () => {
@@ -961,6 +1067,7 @@ export const QuotationsReturnsScreen: React.FC<{
       showToast('Enter party and add return items', true);
       return;
     }
+    await runLocked('save_note', async () => {
     const now = new Date();
     const vNo = await allocateNextVoucherNumber(noteOpen, now);
     const resolved = nItems.map((it) => {
@@ -1003,6 +1110,7 @@ export const QuotationsReturnsScreen: React.FC<{
     showToast(`${vNo} saved`);
     setNoteOpen(null);
     setNItems([]);
+    });
   };
 
   return (
@@ -1084,10 +1192,7 @@ export const QuotationsReturnsScreen: React.FC<{
                 {q.status !== 'Converted' && (
                   <button
                     type="button"
-                    onClick={async () => {
-                      await convertQuotationToOrder(q);
-                      showToast(`Converted ${q.quoteNumber} to Order`);
-                    }}
+                    onClick={() => setConvertQuoteTarget(q)}
                     className="od-primary-bg rounded-lg px-2.5 py-1 text-xs font-bold text-white"
                   >
                     Convert to Order
@@ -1146,17 +1251,7 @@ export const QuotationsReturnsScreen: React.FC<{
               {!o.codRemitted && (
                 <button
                   type="button"
-                  onClick={async () => {
-                    await saveOrder({
-                      ...o,
-                      codRemitted: true,
-                      codRemittedAt: new Date(),
-                      paymentStatus: 'Paid',
-                      paidAmount: o.totalAmount,
-                      paidAt: o.paidAt ?? new Date(),
-                    });
-                    showToast('Marked COD remitted & settled');
-                  }}
+                  onClick={() => setCodSettleTarget(o)}
                   className="od-primary-bg rounded-lg px-3 py-1 text-xs font-bold text-white"
                 >
                   <CheckCircle2 className="mr-1 inline h-3.5 w-3.5" /> Mark COD Settled
@@ -1223,8 +1318,13 @@ export const QuotationsReturnsScreen: React.FC<{
             <button type="button" onClick={() => setQuoteOpen(false)} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold">
               Cancel
             </button>
-            <button type="button" onClick={handleSaveQuote} className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white">
-              Save Quote
+            <button
+              type="button"
+              disabled={isBusy('save_quote')}
+              onClick={handleSaveQuote}
+              className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
+            >
+              {isBusy('save_quote') ? 'Saving...' : 'Save Quote'}
             </button>
           </div>
         </div>
@@ -1317,12 +1417,51 @@ export const QuotationsReturnsScreen: React.FC<{
             <button type="button" onClick={() => setNoteOpen(null)} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold">
               Cancel
             </button>
-            <button type="button" onClick={handleSaveNote} className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white">
-              Save Note
+            <button
+              type="button"
+              disabled={isBusy('save_note')}
+              onClick={handleSaveNote}
+              className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
+            >
+              {isBusy('save_note') ? 'Saving...' : 'Save Note'}
             </button>
           </div>
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(convertQuoteTarget)}
+        title={`Convert ${convertQuoteTarget?.quoteNumber} to Sales Order?`}
+        message={`Create a live Sales Order for ${convertQuoteTarget?.customerName} (₹${convertQuoteTarget?.totalAmount.toFixed(2)})?`}
+        confirmLabel="Convert to Order"
+        onConfirm={async () => {
+          if (!convertQuoteTarget) return;
+          await convertQuotationToOrder(convertQuoteTarget);
+          showToast(`Converted ${convertQuoteTarget.quoteNumber} to Order`);
+        }}
+        onCancel={() => setConvertQuoteTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(codSettleTarget)}
+        title="Mark COD Remitted & Settled?"
+        message={`Confirm ₹${codSettleTarget?.totalAmount.toFixed(2)} received from courier for order ${codSettleTarget ? getOrderDisplayInvoiceNumber(codSettleTarget) : ''}?`}
+        confirmLabel="Mark Settled"
+        onConfirm={async () => {
+          if (!codSettleTarget) return;
+          await saveOrder({
+            ...codSettleTarget,
+            codRemitted: true,
+            codRemittedAt: new Date(),
+            paymentStatus: 'Paid',
+            paidAmount: codSettleTarget.totalAmount,
+            paidAt: codSettleTarget.paidAt ?? new Date(),
+          });
+          showToast('Marked COD remitted & settled');
+        }}
+        onCancel={() => setCodSettleTarget(null)}
+      />
+
       <PdfPreviewModal pdf={pdfPreview} onClose={() => setPdfPreview(null)} />
     </div>
   );
@@ -1361,6 +1500,9 @@ export const RoutesCommissionsScreen: React.FC = () => {
   const [colAmt, setColAmt] = useState('');
   const [colMode, setColMode] = useState('Cash');
   const [colAcc, setColAcc] = useState(activeAccounts[0]?.id || 'acc_cash');
+  const [saveConfirmRoute, setSaveConfirmRoute] = useState(false);
+  const [settleTarget, setSettleTarget] = useState<RouteCollectionModel | null>(null);
+  const { isBusy, runLocked } = useActionLock();
 
   const commissions = useMemo(
     () => buildSalesmanCommissions({ staff, orders, routeCollections, monthKey }),
@@ -1476,10 +1618,7 @@ export const RoutesCommissionsScreen: React.FC = () => {
                 {!c.settledToAccount && (
                   <button
                     type="button"
-                    onClick={async () => {
-                      await settleRouteCollection(c.id);
-                      showToast('Collection settled to Cash/Bank ledger');
-                    }}
+                    onClick={() => setSettleTarget(c)}
                     className="od-primary-bg rounded-lg px-3 py-1 text-xs font-bold text-white"
                   >
                     Settle Handover
@@ -1572,15 +1711,25 @@ export const RoutesCommissionsScreen: React.FC = () => {
               </button>
               <button
                 type="button"
+                disabled={isBusy('save_route')}
                 onClick={async () => {
-                  if (!routeModal.name.trim()) return;
-                  await saveDeliveryRoute(routeModal);
-                  showToast('Delivery route saved');
-                  setRouteModal(null);
+                  if (!routeModal.name.trim()) {
+                    showToast('Enter route name', true);
+                    return;
+                  }
+                  if (routeModal.id) {
+                    setSaveConfirmRoute(true);
+                    return;
+                  }
+                  await runLocked('save_route', async () => {
+                    await saveDeliveryRoute(routeModal);
+                    showToast('Delivery route saved');
+                    setRouteModal(null);
+                  });
                 }}
-                className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white"
+                className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
               >
-                Save Route
+                {isBusy('save_route') ? 'Saving...' : 'Save Route'}
               </button>
             </div>
           </div>
@@ -1618,41 +1767,75 @@ export const RoutesCommissionsScreen: React.FC = () => {
             </button>
             <button
               type="button"
+              disabled={isBusy('save_col')}
               onClick={async () => {
-                const rt = activeRoutes.find((r) => r.id === colRouteId);
-                const col: RouteCollectionModel = {
-                  id: '',
-                  collectionNumber: `RC-${Date.now().toString().slice(-6)}`,
-                  date: new Date(),
-                  routeId: rt?.id || '',
-                  routeName: rt?.name || 'Field Beat',
-                  salesmanId: rt?.salesmanId || '',
-                  salesmanName: rt?.salesmanName || '',
-                  orderId: '',
-                  invoiceNumber: '',
-                  customerName: colCust.trim(),
-                  amount: Number(colAmt) || 0,
-                  paymentMode: colMode,
-                  accountId: colAcc,
-                  referenceNo: '',
-                  settledToAccount: false,
-                  settledAt: null,
-                  notes: '',
-                  isDeleted: false,
-                  deletedAt: null,
-                  createdAt: new Date(),
-                };
-                await saveRouteCollection(col, false);
-                showToast('Route collection logged (Pending settlement)');
-                setColModal(false);
+                if (!colCust.trim() || (Number(colAmt) || 0) <= 0) {
+                  showToast('Enter customer name and positive amount', true);
+                  return;
+                }
+                await runLocked('save_col', async () => {
+                  const rt = activeRoutes.find((r) => r.id === colRouteId);
+                  const col: RouteCollectionModel = {
+                    id: '',
+                    collectionNumber: `RC-${Date.now().toString().slice(-6)}`,
+                    date: new Date(),
+                    routeId: rt?.id || '',
+                    routeName: rt?.name || 'Field Beat',
+                    salesmanId: rt?.salesmanId || '',
+                    salesmanName: rt?.salesmanName || '',
+                    orderId: '',
+                    invoiceNumber: '',
+                    customerName: colCust.trim(),
+                    amount: Number(colAmt) || 0,
+                    paymentMode: colMode,
+                    accountId: colAcc,
+                    referenceNo: '',
+                    settledToAccount: false,
+                    settledAt: null,
+                    notes: '',
+                    isDeleted: false,
+                    deletedAt: null,
+                    createdAt: new Date(),
+                  };
+                  await saveRouteCollection(col, false);
+                  showToast('Route collection logged (Pending settlement)');
+                  setColModal(false);
+                });
               }}
-              className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white"
+              className="od-primary-bg rounded-lg px-4 py-1.5 font-bold text-white disabled:opacity-50"
             >
-              Save Collection
+              {isBusy('save_col') ? 'Saving...' : 'Save Collection'}
             </button>
           </div>
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={saveConfirmRoute && Boolean(routeModal)}
+        title="Save Route Changes?"
+        message={`Update delivery route "${routeModal?.name || ''}"?`}
+        confirmLabel="Save Changes"
+        onConfirm={async () => {
+          if (!routeModal) return;
+          await saveDeliveryRoute(routeModal);
+          showToast('Delivery route updated');
+          setRouteModal(null);
+        }}
+        onCancel={() => setSaveConfirmRoute(false)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(settleTarget)}
+        title="Settle Route Collection?"
+        message={`Post ${settleTarget?.collectionNumber} (₹${settleTarget?.amount.toFixed(2)} from ${settleTarget?.customerName}) into Cash/Bank ledger?`}
+        confirmLabel="Settle Handover"
+        onConfirm={async () => {
+          if (!settleTarget) return;
+          await settleRouteCollection(settleTarget.id);
+          showToast('Collection settled to Cash/Bank ledger');
+        }}
+        onCancel={() => setSettleTarget(null)}
+      />
     </div>
   );
 };
