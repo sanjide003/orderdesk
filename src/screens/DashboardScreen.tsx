@@ -18,12 +18,12 @@ import {
   getOrderEffectivePaidAmount,
 } from '../types/models';
 import { buildExpiryAndReorderAlerts } from '../services/accountingService';
-import { CompactHeader, KpiCard, StatusBadge } from '../components/CommonUi';
+import { AppVersionUpdateCard, CompactHeader, KpiCard, StatusBadge } from '../components/CommonUi';
 
 export const DashboardScreen: React.FC<{
   onNavigateTab: (tabKeyId: string) => void;
 }> = ({ onNavigateTab }) => {
-  const { profile, orders, products, rawMaterials, productionBatches, stockMovements } = useDataStore();
+  const { profile, orders, products, rawMaterials, productionBatches, stockMovements, showToast } = useDataStore();
   const s = new AppStrings(profile.appLanguage);
 
   const activeOrders = useMemo(() => orders.filter((o) => !o.isDeleted), [orders]);
@@ -234,6 +234,8 @@ export const DashboardScreen: React.FC<{
           </div>
         </div>
       </div>
+
+      <AppVersionUpdateCard profile={profile} onNotify={showToast} />
     </div>
   );
 };

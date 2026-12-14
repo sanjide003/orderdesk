@@ -35,6 +35,14 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Compute app version metadata
+        run: |
+          APP_VER="4.1.${{ github.run_number }}"
+          APP_BUILD=$((1050 + ${{ github.run_number }}))
+          echo "APP_VERSION_NAME=${APP_VER}" >> "$GITHUB_ENV"
+          echo "APP_BUILD_NUMBER=${APP_BUILD}" >> "$GITHUB_ENV"
+          echo "Computed Version: v${APP_VER} (Build ${APP_BUILD})"
+
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
@@ -45,6 +53,8 @@ jobs:
         env:
           VITE_BASE_PATH: './'
           VITE_GITHUB_REPO: ${{ github.repository }}
+          VITE_APP_VERSION: ${{ env.APP_VERSION_NAME }}
+          VITE_APP_BUILD_NUMBER: ${{ env.APP_BUILD_NUMBER }}
         run: npm run build
 
       - name: Sync Capacitor Android project
@@ -70,8 +80,8 @@ jobs:
 
       - name: Build Android Release APK
         env:
-          ANDROID_VERSION_CODE: ${{ github.run_number }}
-          ANDROID_VERSION_NAME: 1.0.${{ github.run_number }}
+          ANDROID_VERSION_CODE: ${{ env.APP_BUILD_NUMBER }}
+          ANDROID_VERSION_NAME: ${{ env.APP_VERSION_NAME }}
         run: |
           cd android
           chmod +x gradlew
@@ -96,7 +106,7 @@ jobs:
             exit 1
           fi
 
-      - name: Stage APK outputs
+      - name: Stage APK outputs & version manifest
         run: |
           mkdir -p release-apks
           APK_SOURCE=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
@@ -105,14 +115,24 @@ jobs:
             exit 1
           fi
           cp "$APK_SOURCE" "release-apks/OrderDesk-latest.apk"
-          cp "$APK_SOURCE" "release-apks/OrderDesk-v1.0.${{ github.run_number }}.apk"
+          cp "$APK_SOURCE" "release-apks/OrderDesk-v${APP_VERSION_NAME}.apk"
+          UPDATED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          cat > release-apks/version.json <<EOF
+          {
+            "version": "${APP_VERSION_NAME}",
+            "buildNumber": ${APP_BUILD_NUMBER},
+            "apkUrl": "https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/OrderDesk-latest.apk",
+            "updatedAt": "${UPDATED_AT}"
+          }
+          EOF
           ls -lh release-apks
+          cat release-apks/version.json
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: orderdesk-android-release-apk
-          path: release-apks/OrderDesk-v1.0.${{ github.run_number }}.apk
+          path: release-apks/OrderDesk-v${{ env.APP_VERSION_NAME }}.apk
           retention-days: 30
 
       - name: Publish versioned tag and overwrite latest GitHub Release
@@ -121,17 +141,17 @@ jobs:
           RUN_NUM: ${{ github.run_number }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
-          VERSION_TAG="v1.0.${RUN_NUM}"
+          VERSION_TAG="v${APP_VERSION_NAME}"
           VERSION_APK="release-apks/OrderDesk-${VERSION_TAG}.apk"
           LATEST_APK="release-apks/OrderDesk-latest.apk"
-          NOTES="Automated Android Release APK from commit ${COMMIT_SHA} (Build #${RUN_NUM})."
+          VERSION_JSON="release-apks/version.json"
+          NOTES="Automated Android Release APK: v${APP_VERSION_NAME} (Build ${APP_BUILD_NUMBER}) from commit ${COMMIT_SHA}."
 
           publish_release() {
             TAG="$1"
-            ASSET_PATH="$2"
-            TITLE="$3"
-            MARK_LATEST="$4"
-            ASSET_NAME="$(basename "${ASSET_PATH}")"
+            TITLE="$2"
+            MARK_LATEST="$3"
+            shift 3
 
             RELEASE_ID=""
             if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" >/dev/null 2>&1; then
@@ -139,32 +159,35 @@ jobs:
             fi
 
             if [ -n "${RELEASE_ID}" ] && [ "${RELEASE_ID}" != "null" ]; then
-              for i in 1 2 3; do
-                EXISTING_ASSET_IDS=$(gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?per_page=100" 2>/dev/null | node -e "
-                  const raw = require('fs').readFileSync(0, 'utf8').trim();
-                  if (!raw) process.exit(0);
-                  const assets = JSON.parse(raw);
-                  if (!Array.isArray(assets)) process.exit(0);
-                  const target = process.argv[1].toLowerCase();
-                  for (const a of assets) {
-                    if ((a.name || '').toLowerCase() === target) console.log(a.id);
-                  }
-                " "${ASSET_NAME}" || true)
-                if [ -n "${EXISTING_ASSET_IDS}" ]; then
-                  for ASSET_ID in ${EXISTING_ASSET_IDS}; do
-                    echo "Deleting existing asset ${ASSET_NAME} (id: ${ASSET_ID}) on ${TAG}..."
-                    gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${ASSET_ID}" || true
-                  done
-                  sleep 3
-                fi
-                if gh release upload "${TAG}" "${ASSET_PATH}" --clobber; then
-                  break
-                fi
-                if [ "$i" -eq 3 ]; then
-                  echo "Failed to upload ${ASSET_NAME} to ${TAG} after 3 attempts."
-                  return 1
-                fi
-                sleep 5
+              for ASSET_PATH in "$@"; do
+                ASSET_NAME="$(basename "${ASSET_PATH}")"
+                for i in 1 2 3; do
+                  EXISTING_ASSET_IDS=$(gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?per_page=100" 2>/dev/null | node -e "
+                    const raw = require('fs').readFileSync(0, 'utf8').trim();
+                    if (!raw) process.exit(0);
+                    const assets = JSON.parse(raw);
+                    if (!Array.isArray(assets)) process.exit(0);
+                    const target = process.argv[1].toLowerCase();
+                    for (const a of assets) {
+                      if ((a.name || '').toLowerCase() === target) console.log(a.id);
+                    }
+                  " "${ASSET_NAME}" || true)
+                  if [ -n "${EXISTING_ASSET_IDS}" ]; then
+                    for ASSET_ID in ${EXISTING_ASSET_IDS}; do
+                      echo "Deleting existing asset ${ASSET_NAME} (id: ${ASSET_ID}) on ${TAG}..."
+                      gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${ASSET_ID}" || true
+                    done
+                    sleep 3
+                  fi
+                  if gh release upload "${TAG}" "${ASSET_PATH}" --clobber; then
+                    break
+                  fi
+                  if [ "$i" -eq 3 ]; then
+                    echo "Failed to upload ${ASSET_NAME} to ${TAG} after 3 attempts."
+                    return 1
+                  fi
+                  sleep 5
+                done
               done
               if [ "${MARK_LATEST}" = "true" ]; then
                 gh release edit "${TAG}" --title "${TITLE}" --notes "${NOTES}" --latest
@@ -173,13 +196,13 @@ jobs:
               fi
             else
               if [ "${MARK_LATEST}" = "true" ]; then
-                gh release create "${TAG}" "${ASSET_PATH}" \
+                gh release create "${TAG}" "$@" \
                   --title "${TITLE}" \
                   --notes "${NOTES}" \
                   --target "${COMMIT_SHA}" \
                   --latest
               else
-                gh release create "${TAG}" "${ASSET_PATH}" \
+                gh release create "${TAG}" "$@" \
                   --title "${TITLE}" \
                   --notes "${NOTES}" \
                   --target "${COMMIT_SHA}" \
@@ -188,5 +211,5 @@ jobs:
             fi
           }
 
-          publish_release "${VERSION_TAG}" "${VERSION_APK}" "OrderDesk ${VERSION_TAG}" "false"
-          publish_release "latest" "${LATEST_APK}" "OrderDesk Latest Release (${VERSION_TAG})" "true"
+          publish_release "${VERSION_TAG}" "OrderDesk ${VERSION_TAG} (Build ${APP_BUILD_NUMBER})" "false" "${VERSION_APK}" "${VERSION_JSON}"
+          publish_release "latest" "OrderDesk Latest Release (${VERSION_TAG} · Build ${APP_BUILD_NUMBER})" "true" "${LATEST_APK}" "${VERSION_JSON}"

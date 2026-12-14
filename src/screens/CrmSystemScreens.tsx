@@ -34,7 +34,7 @@ import { allAvailableTemplateVariables, filterTemplateVariables, renderTemplate 
 import { shareOrderWithMediaOnWeb } from '../services/whatsappService';
 import { connectBluetoothThermalPrinter, isWebBluetoothAvailable, sendEscPosViaBluetooth } from '../services/thermalPrintService';
 import { buildEscPosTestPage } from '../services/escPosBuilder';
-import { CompactHeader, ConfirmDialog, Modal, StatusBadge, useActionLock } from '../components/CommonUi';
+import { AppVersionUpdateCard, CompactHeader, ConfirmDialog, Modal, StatusBadge, useActionLock } from '../components/CommonUi';
 
 // ============================================================================
 // 1. Customers Screen (CRUD + Phone-Only Quick Add + Auto-Match + Excel)
@@ -1247,6 +1247,8 @@ export const SettingsScreen: React.FC = () => {
           })}
         </div>
       </div>
+
+      <AppVersionUpdateCard profile={draft} onNotify={showToast} />
     </div>
   );
 };

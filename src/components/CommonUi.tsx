@@ -10,8 +10,13 @@ import {
   X,
 } from 'lucide-react';
 import {
+  APP_BUILD_NUMBER,
+  APP_VERSION,
+  AppUpdateCheckResult,
   BusinessProfile,
   buildProfileUpiUri,
+  checkLatestAppRelease,
+  resolveApkDownloadUrl,
 } from '../types/models';
 import { generateQrDataUrl } from '../services/brandMediaService';
 import { GeneratedPdfResult } from '../services/pdfDocumentService';
@@ -498,3 +503,87 @@ export const StatusBadge: React.FC<{
     </span>
   );
 };
+
+export const AppVersionUpdateCard: React.FC<{
+  profile: BusinessProfile;
+  onNotify?: (message: string, isError?: boolean) => void;
+}> = ({ profile, onNotify }) => {
+  const [checking, setChecking] = useState(false);
+  const [result, setResult] = useState<AppUpdateCheckResult | null>(null);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  const handleCheck = async () => {
+    setChecking(true);
+    setErrorMsg('');
+    try {
+      const res = await checkLatestAppRelease(profile);
+      setResult(res);
+      if (res.hasUpdate) {
+        onNotify?.(`Update Available: v${res.latestVersion} (Build ${res.latestBuild})`);
+      } else {
+        onNotify?.(`Latest Version Verified (v${res.latestVersion})`);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not check for updates';
+      setErrorMsg(msg);
+      onNotify?.('Could not check for updates', true);
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const downloadUrl = result?.apkUrl || resolveApkDownloadUrl(profile);
+
+  return (
+    <div className="od-card flex flex-wrap items-center justify-between gap-3 p-4">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+            App Version &amp; Updates
+          </h2>
+          {result && (
+            <StatusBadge
+              label={
+                result.hasUpdate
+                  ? `Update Available: v${result.latestVersion}`
+                  : `Latest Version Verified (v${result.latestVersion})`
+              }
+              tone={result.hasUpdate ? 'amber' : 'green'}
+            />
+          )}
+        </div>
+        <p className="mt-1 text-xs text-slate-500">
+          Current Version: <span className="font-semibold text-slate-700">v{APP_VERSION} (Build {APP_BUILD_NUMBER})</span>
+          {result && (
+            <>
+              {' · '}
+              Latest Release: <span className="font-semibold text-slate-700">v{result.latestVersion} (Build {result.latestBuild})</span>
+            </>
+          )}
+        </p>
+        {errorMsg && <p className="mt-1 text-[11px] font-medium text-rose-600">{errorMsg}</p>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          disabled={checking}
+          onClick={handleCheck}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${checking ? 'animate-spin' : ''}`} />
+          {checking ? 'Checking...' : 'Verify Latest Version'}
+        </button>
+        <a
+          href={downloadUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="od-primary-bg inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold text-white hover:opacity-90"
+        >
+          <Download className="h-3.5 w-3.5" />
+          {result?.hasUpdate ? 'Update & Install Now' : 'Download APK'}
+        </a>
+      </div>
+    </div>
+  );
+};
+

@@ -258,6 +258,83 @@ export function resolveApkDownloadUrl(
   return 'https://github.com/sanjide003/orderdesk/releases/download/latest/OrderDesk-latest.apk';
 }
 
+export const APP_VERSION = (import.meta.env.VITE_APP_VERSION || '').trim() || '4.1.0';
+export const APP_BUILD_NUMBER = Number(import.meta.env.VITE_APP_BUILD_NUMBER) || 1100;
+
+export function resolveGithubRepoSlug(
+  profile?: Pick<BusinessProfile, 'apkDownloadUrl'> | null,
+): string {
+  const custom = profile?.apkDownloadUrl?.trim() || '';
+  const customMatch = custom.match(/github\.com\/([^/]+\/[^/]+)/i);
+  if (customMatch?.[1]) return customMatch[1];
+  const envRepo = import.meta.env.VITE_GITHUB_REPO?.trim();
+  if (envRepo && envRepo.includes('/')) return envRepo;
+  return 'sanjide003/orderdesk';
+}
+
+function compareSemver(a: string, b: string): number {
+  const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = b.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+export interface AppUpdateCheckResult {
+  currentVersion: string;
+  currentBuild: number;
+  latestVersion: string;
+  latestBuild: number;
+  apkUrl: string;
+  hasUpdate: boolean;
+  publishedAt?: string;
+}
+
+export async function checkLatestAppRelease(
+  profile?: Pick<BusinessProfile, 'apkDownloadUrl'> | null,
+): Promise<AppUpdateCheckResult> {
+  const repoSlug = resolveGithubRepoSlug(profile);
+  const apiUrl = `https://api.github.com/repos/${repoSlug}/releases/tags/latest`;
+  const res = await fetch(apiUrl, { cache: 'no-store' });
+  if (!res.ok) {
+    throw new Error(`Release check failed (${res.status})`);
+  }
+  const data = (await res.json()) as {
+    name?: string;
+    body?: string;
+    published_at?: string;
+    assets?: Array<{ name?: string; browser_download_url?: string }>;
+  };
+
+  const haystack = `${data.name || ''}\n${data.body || ''}`;
+  const verMatch = haystack.match(/(?:v|version[:\s]+)(\d+\.\d+\.\d+)/i);
+  const buildMatch = haystack.match(/(?:Build\s*|buildNumber[:\s]+)(\d+)/i);
+
+  const apkAsset =
+    data.assets?.find((a) => (a.name || '').toLowerCase() === 'orderdesk-latest.apk') ||
+    data.assets?.find((a) => (a.name || '').toLowerCase().endsWith('.apk'));
+
+  const latestVersion = verMatch?.[1] || APP_VERSION;
+  const latestBuild = buildMatch?.[1] ? parseInt(buildMatch[1], 10) : APP_BUILD_NUMBER;
+  const apkUrl = apkAsset?.browser_download_url || resolveApkDownloadUrl(profile);
+
+  const hasUpdate =
+    latestBuild > APP_BUILD_NUMBER || compareSemver(latestVersion, APP_VERSION) > 0;
+
+  return {
+    currentVersion: APP_VERSION,
+    currentBuild: APP_BUILD_NUMBER,
+    latestVersion,
+    latestBuild,
+    apkUrl,
+    hasUpdate,
+    publishedAt: data.published_at,
+  };
+}
+
 export function buildProfileUpiUri(
   profile: BusinessProfile,
   opts?: { amount?: number | null; note?: string; trRef?: string },
