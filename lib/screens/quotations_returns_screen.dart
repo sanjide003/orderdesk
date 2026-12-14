@@ -1128,16 +1128,6 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                   isError: true);
                               return;
                             }
-                            if (existing != null) {
-                              final ok = await UiHelpers.confirmDialog(
-                                ctx,
-                                title: s.t('confirm_save'),
-                                message: s.t('save_changes_q'),
-                                confirmLabel: s.t('save'),
-                                cancelLabel: s.t('cancel'),
-                              );
-                              if (!ok) return;
-                            }
                             setModal(() => saving = true);
                             try {
                               final halfTax = ((tax / 2) * 100).roundToDouble() / 100.0;

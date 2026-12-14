@@ -1329,16 +1329,6 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                                       isError: true);
                                   return;
                                 }
-                                if (existing != null) {
-                                  final ok = await UiHelpers.confirmDialog(
-                                    ctx,
-                                    title: s.t('confirm_save'),
-                                    message: s.t('save_changes_q'),
-                                    confirmLabel: s.t('save'),
-                                    cancelLabel: s.t('cancel'),
-                                  );
-                                  if (!ok) return;
-                                }
                                 setModal(() => saving = true);
                                 try {
                                   final paidVal = amt.clamp(0.0, due);

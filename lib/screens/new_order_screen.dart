@@ -75,8 +75,6 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   DateTime? _customDueDate;
   bool _savingOrder = false;
   bool _savingCustomerOnly = false;
-  bool _savingOrder = false;
-  bool _savingCustomerOnly = false;
 
   TextEditingController _qtyControllerFor(String key) {
     return _qtyCtrls.putIfAbsent(key, () {
