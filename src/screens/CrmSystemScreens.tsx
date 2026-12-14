@@ -1087,7 +1087,7 @@ export const SettingsScreen: React.FC = () => {
             <label className="mb-1 block font-semibold">Android APK Download URL (GitHub Releases override)</label>
             <div className="flex gap-2">
               <input
-                placeholder="https://github.com/owner/repo/releases/download/latest/OrderDesk-latest.apk"
+                placeholder="https://github.com/sanjide003/orderdesk/releases/download/latest/OrderDesk-latest.apk"
                 value={draft.apkDownloadUrl}
                 onChange={(e) => setDraft({ ...draft, apkDownloadUrl: e.target.value })}
                 className="od-input flex-1"

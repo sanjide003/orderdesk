@@ -255,7 +255,7 @@ export function resolveApkDownloadUrl(
       return `https://github.com/${owner}/${owner}.github.io/releases/download/latest/OrderDesk-latest.apk`;
     }
   }
-  return '';
+  return 'https://github.com/sanjide003/orderdesk/releases/download/latest/OrderDesk-latest.apk';
 }
 
 export function buildProfileUpiUri(
