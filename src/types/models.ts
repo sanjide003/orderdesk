@@ -106,6 +106,7 @@ export interface BusinessProfile {
   instagramHandle: string;
   instagramUrl: string;
   reviewUrl: string;
+  apkDownloadUrl: string;
   courierName: string;
   trackingUrl: string;
   paymentBankLabel: string;
@@ -178,6 +179,7 @@ export function createDefaultBusinessProfile(
     instagramHandle: '@lakfaofficial',
     instagramUrl: 'https://instagram.com/lakfaofficial',
     reviewUrl: 'https://share.google/DgU5VLlj9bS9n8DCb',
+    apkDownloadUrl: '',
     courierName: 'DTDC Courier',
     trackingUrl: 'https://www.dtdc.com/track-your-shipment/',
     paymentBankLabel: 'HDFC Bank QR Code',
@@ -224,6 +226,36 @@ export function createDefaultBusinessProfile(
     ],
     ...overrides,
   };
+}
+
+export function isNativeCapacitorApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  return Boolean(cap?.isNativePlatform?.());
+}
+
+export function resolveApkDownloadUrl(
+  profile?: Pick<BusinessProfile, 'apkDownloadUrl'> | null,
+): string {
+  const custom = profile?.apkDownloadUrl?.trim();
+  if (custom) return custom;
+  const envUrl = import.meta.env.VITE_APK_DOWNLOAD_URL?.trim();
+  if (envUrl) return envUrl;
+  const repo = import.meta.env.VITE_GITHUB_REPO?.trim();
+  if (repo) {
+    return `https://github.com/${repo}/releases/download/latest/OrderDesk-latest.apk`;
+  }
+  if (typeof window !== 'undefined' && window.location.hostname.endsWith('.github.io')) {
+    const owner = window.location.hostname.split('.')[0];
+    const repoSeg = window.location.pathname.split('/').filter(Boolean)[0];
+    if (owner && repoSeg) {
+      return `https://github.com/${owner}/${repoSeg}/releases/download/latest/OrderDesk-latest.apk`;
+    }
+    if (owner) {
+      return `https://github.com/${owner}/${owner}.github.io/releases/download/latest/OrderDesk-latest.apk`;
+    }
+  }
+  return '';
 }
 
 export function buildProfileUpiUri(

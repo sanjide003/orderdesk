@@ -39,6 +39,7 @@ import {
   Settings,
   ShieldCheck,
   ShoppingBag,
+  Smartphone,
   Sparkles,
   Truck,
   Users,
@@ -47,7 +48,7 @@ import {
 } from 'lucide-react';
 import { useDataStore } from '../services/dataStore';
 import { AppStrings } from '../services/appStrings';
-import { ROLE_PERMISSION_MATRIX } from '../types/models';
+import { ROLE_PERMISSION_MATRIX, isNativeCapacitorApp, resolveApkDownloadUrl } from '../types/models';
 import { sidebarSearchMatches } from '../services/sidebarSearchService';
 import { Modal } from './CommonUi';
 
@@ -146,6 +147,8 @@ export const HomeShell: React.FC<{
   const [searchQuery, setSearchQuery] = useState('');
   const [showShortcuts, setShowShortcuts] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const apkUrl = resolveApkDownloadUrl(profile);
+  const showApkLink = !isNativeCapacitorApp() && Boolean(apkUrl);
 
   const labelFor = (e: NavEntry) => {
     const t = s.t(e.labelKey);
@@ -225,7 +228,7 @@ export const HomeShell: React.FC<{
         {!compact && (
           <div className="flex min-w-0 items-center gap-2.5">
             <img
-              src="/favicon.png"
+              src={`${import.meta.env.BASE_URL}favicon.png`}
               alt="OrderDesk"
               className="h-8 w-8 shrink-0 rounded-lg border border-slate-200 object-contain p-0.5"
             />
@@ -413,6 +416,17 @@ export const HomeShell: React.FC<{
 
       {/* Footer actions */}
       <div className="border-t border-slate-200 p-2">
+        {!compact && showApkLink && (
+          <a
+            href={apkUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mb-2 flex items-center justify-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50/70 px-2.5 py-1.5 text-[11px] font-bold text-teal-800 hover:bg-teal-100/70"
+          >
+            <Smartphone className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Download Android APK</span>
+          </a>
+        )}
         {!compact && (
           <div className="mb-2 truncate px-2 text-[10px] text-slate-500">
             {activeEmail}

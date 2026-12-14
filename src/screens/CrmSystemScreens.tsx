@@ -26,6 +26,7 @@ import {
   getParsedInvoiceTerms,
   normalizePhoneDigits,
   phonesMatch,
+  resolveApkDownloadUrl,
   toImageDataUrl,
 } from '../types/models';
 import { exportCustomersExcel, parseExcelFile } from '../services/excelService';
@@ -1082,6 +1083,27 @@ export const SettingsScreen: React.FC = () => {
             <input type="checkbox" checked={draft.showPaymentQrOnBills} onChange={(e) => setDraft({ ...draft, showPaymentQrOnBills: e.target.checked })} />
             Print Dynamic Payment QR &amp; Color UPI Badges on Invoices
           </label>
+          <div className="pt-1">
+            <label className="mb-1 block font-semibold">Android APK Download URL (GitHub Releases override)</label>
+            <div className="flex gap-2">
+              <input
+                placeholder="https://github.com/owner/repo/releases/download/latest/OrderDesk-latest.apk"
+                value={draft.apkDownloadUrl}
+                onChange={(e) => setDraft({ ...draft, apkDownloadUrl: e.target.value })}
+                className="od-input flex-1"
+              />
+              {resolveApkDownloadUrl(draft) && (
+                <a
+                  href={resolveApkDownloadUrl(draft)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="whitespace-nowrap rounded-lg border border-teal-300 bg-teal-50 px-3 py-1.5 font-bold text-teal-800 hover:bg-teal-100"
+                >
+                  Open APK
+                </a>
+              )}
+            </div>
+          </div>
         </div>
 
         {/* Color Brand Images (Logo, Signature, Static QR) */}

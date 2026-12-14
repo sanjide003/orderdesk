@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Lock, LogIn, Mail, PlayCircle } from 'lucide-react';
+import { Download, Lock, LogIn, Mail, PlayCircle, Smartphone } from 'lucide-react';
 import { useDataStore } from '../services/dataStore';
 import { AppStrings } from '../services/appStrings';
+import { isNativeCapacitorApp, resolveApkDownloadUrl } from '../types/models';
 
 export const LoginScreen: React.FC = () => {
   const { signInFirebase, enterDemoWorkspace, profile, showToast } = useDataStore();
@@ -9,6 +10,8 @@ export const LoginScreen: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const apkUrl = resolveApkDownloadUrl(profile);
+  const showApkDownload = !isNativeCapacitorApp() && Boolean(apkUrl);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -31,7 +34,7 @@ export const LoginScreen: React.FC = () => {
       <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
         <div className="mb-6 flex flex-col items-center text-center">
           <img
-            src="/favicon.png"
+            src={`${import.meta.env.BASE_URL}favicon.png`}
             alt="OrderDesk"
             className="mb-3 h-14 w-14 rounded-xl border border-slate-200 object-contain p-1"
           />
@@ -90,6 +93,20 @@ export const LoginScreen: React.FC = () => {
           <PlayCircle className="h-4 w-4" />
           Open Local Workspace (Instant Preview / Offline Mode)
         </button>
+
+        {showApkDownload && (
+          <a
+            href={apkUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-50 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+          >
+            <Smartphone className="h-3.5 w-3.5 text-teal-700" />
+            <span>Download Android App (.apk)</span>
+            <Download className="h-3.5 w-3.5 text-slate-500" />
+          </a>
+        )}
+
         <p className="mt-3 text-center text-[11px] text-slate-400">
           Cloud mode syncs live with Firebase Auth &amp; Firestore; Local mode saves directly in your browser.
         </p>

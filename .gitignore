@@ -1,0 +1,14 @@
+# Logs & Dependencies
+node_modules/
+dist/
+*.log
+
+# Local environment secrets
+.env
+.env.local
+.env.*.local
+
+# Keystores & local Firebase caches
+*.jks
+*.keystore
+.firebase/
