@@ -140,7 +140,16 @@ jobs:
 
             if [ -n "${RELEASE_ID}" ] && [ "${RELEASE_ID}" != "null" ]; then
               for i in 1 2 3; do
-                EXISTING_ASSET_IDS=$(gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?per_page=100" --jq ".[] | select(.name == \"${ASSET_NAME}\") | .id" 2>/dev/null || true)
+                EXISTING_ASSET_IDS=$(gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?per_page=100" 2>/dev/null | node -e "
+                  const raw = require('fs').readFileSync(0, 'utf8').trim();
+                  if (!raw) process.exit(0);
+                  const assets = JSON.parse(raw);
+                  if (!Array.isArray(assets)) process.exit(0);
+                  const target = process.argv[1].toLowerCase();
+                  for (const a of assets) {
+                    if ((a.name || '').toLowerCase() === target) console.log(a.id);
+                  }
+                " "${ASSET_NAME}" || true)
                 if [ -n "${EXISTING_ASSET_IDS}" ]; then
                   for ASSET_ID in ${EXISTING_ASSET_IDS}; do
                     echo "Deleting existing asset ${ASSET_NAME} (id: ${ASSET_ID}) on ${TAG}..."
