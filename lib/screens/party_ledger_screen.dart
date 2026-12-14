@@ -222,15 +222,66 @@ class _PartyLedgerScreenState extends State<PartyLedgerScreen> {
                                           style: CompactButtonStyles.outlined(
                                               fg: const Color(0xFF15803D)),
                                           onPressed: () {
-                                            final msg =
+                                            final fallbackMsg =
                                                 '*LEDGER SUMMARY (${selected.name})*\n'
                                                 'Total Billed: ${TemplateEngine.formatMoney(totalDr)}\n'
                                                 'Total Settled: ${TemplateEngine.formatMoney(totalCr)}\n'
                                                 '*Closing Balance: ${TemplateEngine.formatMoney(selected.closingBalance)}*\n'
                                                 '— ${widget.profile.brandName}';
-                                            WhatsAppService.openDirectChat(
+                                            final built = TemplateEngine
+                                                .buildModuleMessage(
+                                              templates: widget
+                                                  .service.currentTemplates,
+                                              stage: 'ledger_summary',
+                                              fallbackBody: fallbackMsg,
+                                              profile: widget.profile,
+                                              totalAmount:
+                                                  selected.closingBalance,
+                                              balanceDue:
+                                                  selected.closingBalance,
+                                              customerName: selected.name,
+                                              customerPhone: selected.phone,
+                                              extraTokens: {
+                                                '{{party_name}}': selected.name,
+                                                '{{total_billed}}':
+                                                    TemplateEngine.formatMoney(
+                                                        totalDr),
+                                                '{{total_settled}}':
+                                                    TemplateEngine.formatMoney(
+                                                        totalCr),
+                                                '{{closing_balance}}':
+                                                    TemplateEngine.formatMoney(
+                                                        selected
+                                                            .closingBalance),
+                                              },
+                                            );
+                                            WhatsAppService.sendOrderMessage(
                                               phone: selected.phone,
-                                              message: msg,
+                                              message: built.message,
+                                              profile: widget.profile,
+                                              attachPaymentQr:
+                                                  built.includePaymentQr,
+                                              attachBrandLogo:
+                                                  built.includeBrandLogo,
+                                              qrAmount:
+                                                  selected.closingBalance > 0
+                                                      ? selected.closingBalance
+                                                      : null,
+                                              qrNote:
+                                                  'Ledger ${selected.name}',
+                                              qrTrRef: selected.name,
+                                              logMeta: WhatsAppLogMeta(
+                                                recipientName: selected.name,
+                                                templateId:
+                                                    built.template?.id ?? '',
+                                                templateTitle:
+                                                    built.template?.title ??
+                                                        'Ledger Summary',
+                                                stage: 'ledger_summary',
+                                                lang: widget
+                                                    .profile.appLanguage,
+                                                mode: 'ledger_summary',
+                                              ),
                                             );
                                           },
                                           icon: const Icon(Icons.chat_outlined,

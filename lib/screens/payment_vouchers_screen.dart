@@ -1116,19 +1116,96 @@ class _PaymentVouchersScreenState extends State<PaymentVouchersScreen> {
                                                                 0xFF15803D),
                                                           ),
                                                           onPressed: () {
-                                                            final msg =
-                                                                '*${isIn ? "PAYMENT RECEIPT" : "PAYMENT ADVICE"} (${v.displayVoucherNumber})*\n'
+                                                            final vType = isIn
+                                                                ? 'PAYMENT RECEIPT'
+                                                                : 'PAYMENT ADVICE';
+                                                            final billsLine = v
+                                                                    .allocations
+                                                                    .isNotEmpty
+                                                                ? 'Bills: ${v.allocations.map((a) => a.billNumber).join(", ")}'
+                                                                : '';
+                                                            final fallbackMsg =
+                                                                '*$vType (${v.displayVoucherNumber})*\n'
                                                                 'Party: ${v.partyName}\n'
                                                                 'Date: ${df.format(v.date)}\n'
                                                                 'Mode: ${v.paymentMode}${v.referenceNo.isNotEmpty ? " (${v.referenceNo})" : ""}\n'
                                                                 '*Amount: ${TemplateEngine.formatMoney(v.totalAmount)}*\n'
-                                                                '${v.allocations.isNotEmpty ? "Bills: ${v.allocations.map((a) => a.billNumber).join(", ")}\n" : ""}'
+                                                                '${billsLine.isNotEmpty ? "$billsLine\n" : ""}'
                                                                 '— ${widget.profile.brandName}';
+                                                            final built = TemplateEngine
+                                                                .buildModuleMessage(
+                                                              templates: widget
+                                                                  .service
+                                                                  .currentTemplates,
+                                                              stage:
+                                                                  'payment_voucher',
+                                                              fallbackBody:
+                                                                  fallbackMsg,
+                                                              profile: widget
+                                                                  .profile,
+                                                              totalAmount:
+                                                                  v.totalAmount,
+                                                              paidAmount:
+                                                                  v.totalAmount,
+                                                              paymentMode:
+                                                                  v.paymentMode,
+                                                              customerName:
+                                                                  v.partyName,
+                                                              customerPhone:
+                                                                  v.partyPhone,
+                                                              invoiceNumber: v
+                                                                  .displayVoucherNumber,
+                                                              extraTokens: {
+                                                                '{{voucher_type}}':
+                                                                    vType,
+                                                                '{{doc_number}}':
+                                                                    v.displayVoucherNumber,
+                                                                '{{party_name}}':
+                                                                    v.partyName,
+                                                                '{{doc_date}}':
+                                                                    df.format(v
+                                                                        .date),
+                                                                '{{reference_no}}': v
+                                                                        .referenceNo
+                                                                        .isNotEmpty
+                                                                    ? '(${v.referenceNo})'
+                                                                    : '',
+                                                                '{{voucher_bills}}':
+                                                                    billsLine,
+                                                              },
+                                                            );
                                                             WhatsAppService
-                                                                .openDirectChat(
+                                                                .sendOrderMessage(
                                                               phone:
                                                                   v.partyPhone,
-                                                              message: msg,
+                                                              message:
+                                                                  built.message,
+                                                              profile: widget
+                                                                  .profile,
+                                                              attachPaymentQr: built
+                                                                  .includePaymentQr,
+                                                              attachBrandLogo: built
+                                                                  .includeBrandLogo,
+                                                              logMeta:
+                                                                  WhatsAppLogMeta(
+                                                                recipientName:
+                                                                    v.partyName,
+                                                                templateId: built
+                                                                        .template
+                                                                        ?.id ??
+                                                                    '',
+                                                                templateTitle: built
+                                                                        .template
+                                                                        ?.title ??
+                                                                    vType,
+                                                                stage:
+                                                                    'payment_voucher',
+                                                                lang: widget
+                                                                    .profile
+                                                                    .appLanguage,
+                                                                mode:
+                                                                    'payment_voucher',
+                                                              ),
                                                             );
                                                           },
                                                           icon: const Icon(

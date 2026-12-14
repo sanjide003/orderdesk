@@ -1466,6 +1466,395 @@ class _OrdersScreenState extends State<OrdersScreen> {
     );
   }
 
+  Future<void> _openOrderSendComposer(OrderModel order) async {
+    final s = widget.s;
+    if (order.phone.trim().isEmpty) {
+      UiHelpers.showFeedback(context, s.t('enter_phone_first'), isError: true);
+      return;
+    }
+
+    final defaultStage = TemplateEngine.resolveOrderStage(
+      orderStatus: order.status,
+      paymentStatus: order.paymentStatus,
+      paymentMode: order.paymentMode,
+      hasItems: order.items.isNotEmpty,
+      isPromotional: order.isPromotional,
+    );
+
+    const statusStages = <({String stage, String label})>[
+      (stage: 'inquiry', label: 'Status: New Inquiry'),
+      (stage: 'address', label: 'Status: Address Received'),
+      (stage: 'confirmed', label: 'Status: Confirmed'),
+      (stage: 'dispatched', label: 'Status: Dispatched'),
+      (stage: 'delivered', label: 'Status: Delivered'),
+      (stage: 'review', label: 'Status: Review Sent'),
+      (stage: 'rto', label: 'Status: RTO'),
+      (stage: 'payment', label: 'Payment Request & QR'),
+      (stage: 'paid', label: 'Payment Received'),
+      (stage: 'cod', label: 'COD Confirmation'),
+      (stage: 'promotion', label: 'Promotion / Free Sample'),
+    ];
+
+    final primaryProdId = order.items.isNotEmpty ? order.items.first.productId : '';
+    final choiceItems = <({String key, String label, String stage, TemplateModel? template})>[];
+    final representedTplIds = <String>{};
+
+    for (final st in statusStages) {
+      final matched = TemplateEngine.findTemplateForStage(
+        widget.templates,
+        st.stage,
+        productId: primaryProdId,
+        allowFallbackToFirst: false,
+      );
+      if (matched != null && matched.productId.isEmpty) {
+        representedTplIds.add(matched.id);
+      }
+      final label = matched != null ? '${st.label} (${matched.title})' : st.label;
+      choiceItems.add((
+        key: 'stage:${st.stage}',
+        label: label,
+        stage: st.stage,
+        template: matched,
+      ));
+    }
+
+    for (final tpl in widget.templates) {
+      if (representedTplIds.contains(tpl.id)) continue;
+      if (tpl.productId.isNotEmpty &&
+          primaryProdId.isNotEmpty &&
+          tpl.productId != primaryProdId) {
+        continue;
+      }
+      choiceItems.add((
+        key: 'tpl:${tpl.id}',
+        label: 'Template: ${tpl.title}',
+        stage: tpl.stage,
+        template: tpl,
+      ));
+    }
+
+    String selectedKey = 'stage:$defaultStage';
+    if (!choiceItems.any((c) => c.key == selectedKey) && choiceItems.isNotEmpty) {
+      selectedKey = choiceItems.first.key;
+    }
+    String selectedLang = widget.profile.appLanguage;
+    if (selectedLang != 'ml' &&
+        selectedLang != 'en' &&
+        selectedLang != 'manglish') {
+      selectedLang = 'en';
+    }
+
+    ({
+      String stage,
+      TemplateModel? template,
+      String message,
+      bool includePaymentQr,
+      bool includeBrandLogo,
+    }) buildForSelection(String key, String lang) {
+      final item = choiceItems.firstWhere(
+        (c) => c.key == key,
+        orElse: () => choiceItems.first,
+      );
+      if (key.startsWith('tpl:') && item.template != null) {
+        return TemplateEngine.renderTemplateMessageForOrder(
+          rawBody: item.template!.bodyForLang(lang),
+          stage: item.template!.stage,
+          template: item.template,
+          profile: widget.profile,
+          products: widget.products,
+          lang: lang,
+          paymentStatus: order.paymentStatus,
+          paymentMode: order.paymentMode,
+          orderItems: order.items,
+          subtotal: order.subtotal,
+          discountAmount: order.discountAmount,
+          discountPercent: order.discountPercent,
+          taxAmount: order.totalTax,
+          deliveryCharge: order.deliveryCharge,
+          totalAmount: order.totalAmount,
+          paidAmount: order.effectivePaidAmount,
+          balanceDue: order.balanceDue,
+          customerName: order.customerName,
+          customerPhone: order.phone,
+          customerAddress: order.address,
+          invoiceNumber: order.displayInvoiceNumber,
+          packSummary: order.itemsSummary,
+          trackingId: order.trackingId,
+        );
+      }
+      return TemplateEngine.buildOrderStatusMessage(
+        profile: widget.profile,
+        products: widget.products,
+        templates: widget.templates,
+        lang: lang,
+        orderStatus: order.status,
+        paymentStatus: order.paymentStatus,
+        paymentMode: order.paymentMode,
+        orderItems: order.items,
+        subtotal: order.subtotal,
+        discountAmount: order.discountAmount,
+        discountPercent: order.discountPercent,
+        taxAmount: order.totalTax,
+        deliveryCharge: order.deliveryCharge,
+        totalAmount: order.totalAmount,
+        paidAmount: order.effectivePaidAmount,
+        balanceDue: order.balanceDue,
+        customerName: order.customerName,
+        customerPhone: order.phone,
+        customerAddress: order.address,
+        invoiceNumber: order.displayInvoiceNumber,
+        packSummary: order.itemsSummary,
+        trackingId: order.trackingId,
+        stageOverride: item.stage,
+        isPromotional: order.isPromotional,
+      );
+    }
+
+    var currentBuilt = buildForSelection(selectedKey, selectedLang);
+    final msgCtrl = TextEditingController(text: currentBuilt.message);
+    bool attachQr = currentBuilt.includePaymentQr && widget.profile.hasAnyPaymentQr;
+    bool attachLogo = currentBuilt.includeBrandLogo && widget.profile.hasCustomLogo;
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          void refreshRendered() {
+            currentBuilt = buildForSelection(selectedKey, selectedLang);
+            msgCtrl.text = currentBuilt.message;
+            attachQr =
+                currentBuilt.includePaymentQr && widget.profile.hasAnyPaymentQr;
+            attachLogo =
+                currentBuilt.includeBrandLogo && widget.profile.hasCustomLogo;
+          }
+
+          return Padding(
+            padding: EdgeInsets.only(
+              left: 16,
+              right: 16,
+              top: 14,
+              bottom: MediaQuery.of(ctx).viewInsets.bottom + 16,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              s.t('choose_message_template'),
+                              style: const TextStyle(
+                                  fontSize: 15.5, fontWeight: FontWeight.w800),
+                            ),
+                            Text(
+                              '${order.customerName} · ${order.phone}',
+                              style: TextStyle(
+                                  fontSize: 11.5, color: Colors.grey.shade700),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: s.t('close'),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: const Icon(Icons.close_rounded, size: 20),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedKey,
+                    isDense: true,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: s.t('select_template_or_stage'),
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                    ),
+                    items: choiceItems
+                        .map(
+                          (c) => DropdownMenuItem(
+                            value: c.key,
+                            child: Text(
+                              c.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 12.5),
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) {
+                      if (v == null) return;
+                      setModalState(() {
+                        selectedKey = v;
+                        refreshRendered();
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  SegmentedButton<String>(
+                    showSelectedIcon: false,
+                    style: ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                      textStyle: WidgetStateProperty.all(
+                        const TextStyle(
+                            fontSize: 11.5, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    segments: [
+                      ButtonSegment(value: 'ml', label: Text(s.t('lang_ml'))),
+                      ButtonSegment(value: 'en', label: Text(s.t('lang_en'))),
+                      ButtonSegment(
+                          value: 'manglish', label: Text(s.t('lang_manglish'))),
+                    ],
+                    selected: {selectedLang},
+                    onSelectionChanged: (sel) {
+                      setModalState(() {
+                        selectedLang = sel.first;
+                        refreshRendered();
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: msgCtrl,
+                    minLines: 6,
+                    maxLines: 11,
+                    style: const TextStyle(fontSize: 12.5, height: 1.38),
+                    decoration: InputDecoration(
+                      labelText: s.t('edit_message_before_send'),
+                      filled: true,
+                      fillColor: const Color(0xFFE7FFDB),
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                  if (widget.profile.hasAnyPaymentQr ||
+                      widget.profile.hasCustomLogo) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        if (widget.profile.hasAnyPaymentQr)
+                          FilterChip(
+                            label: Text(s.t('attach_qr_opt'),
+                                style: const TextStyle(fontSize: 11.5)),
+                            selected: attachQr,
+                            onSelected: (v) =>
+                                setModalState(() => attachQr = v),
+                          ),
+                        if (widget.profile.hasCustomLogo)
+                          FilterChip(
+                            label: Text(s.t('attach_logo_opt'),
+                                style: const TextStyle(fontSize: 11.5)),
+                            selected: attachLogo,
+                            onSelected: (v) =>
+                                setModalState(() => attachLogo = v),
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 40),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
+                        onPressed: () async {
+                          await WhatsAppService.copyMessage(msgCtrl.text);
+                          if (ctx.mounted) {
+                            UiHelpers.showFeedback(ctx, s.t('copied'));
+                          }
+                        },
+                        icon: const Icon(Icons.copy_rounded, size: 15),
+                        label: Text(s.t('btn_copy'),
+                            style: const TextStyle(fontSize: 12)),
+                      ),
+                      const SizedBox(width: 6),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 40),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
+                        onPressed: () =>
+                            WhatsAppService.shareMessage(msgCtrl.text),
+                        icon: const Icon(Icons.share_rounded, size: 15),
+                        label: Text(s.t('btn_share'),
+                            style: const TextStyle(fontSize: 12)),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF16A34A),
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size(0, 40),
+                          ),
+                          onPressed: () async {
+                            final bodyText = msgCtrl.text.trim();
+                            if (bodyText.isEmpty) return;
+                            final fallbackMeta =
+                                TemplateEngine.defaultStageMetadata(
+                                    currentBuilt.stage);
+                            final dueAmt = order.balanceDue > 0.01
+                                ? order.balanceDue
+                                : order.totalAmount;
+                            await WhatsAppService.sendOrderMessage(
+                              phone: order.phone,
+                              message: bodyText,
+                              profile: widget.profile,
+                              attachPaymentQr:
+                                  attachQr && widget.profile.hasAnyPaymentQr,
+                              attachBrandLogo: attachLogo,
+                              qrAmount: dueAmt,
+                              qrNote: 'Invoice ${order.displayInvoiceNumber}',
+                              qrTrRef: order.upiRefId.isNotEmpty
+                                  ? order.upiRefId
+                                  : order.displayInvoiceNumber,
+                              logMeta: WhatsAppLogMeta(
+                                recipientName: order.customerName,
+                                orderId: order.id,
+                                templateId: currentBuilt.template?.id ??
+                                    fallbackMeta.id,
+                                templateTitle: currentBuilt.template?.title ??
+                                    fallbackMeta.title,
+                                stage: currentBuilt.stage,
+                                lang: selectedLang,
+                                mode: 'order_composer',
+                              ),
+                            );
+                            if (ctx.mounted) Navigator.pop(ctx);
+                          },
+                          icon: const Icon(Icons.send_rounded, size: 16),
+                          label: Text(s.t('send_whatsapp'),
+                              style: const TextStyle(
+                                  fontSize: 12.5, fontWeight: FontWeight.w700)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    msgCtrl.dispose();
+  }
+
   Future<void> _openOrderPdfChooser({
     required String title,
     required String filename,
@@ -1525,11 +1914,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }
 
   Future<void> _quickSendPayment(OrderModel order) async {
-    if (!widget.profile.hasAnyPaymentQr) {
-      await _openStageWhatsApp(order, 'payment');
-      return;
-    }
     final s = widget.s;
+    final hasQr = widget.profile.hasAnyPaymentQr;
     final choice = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -1546,31 +1932,52 @@ class _OrdersScreenState extends State<OrdersScreen> {
                     const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 12),
-              FilledButton.icon(
-                style:
-                    CompactButtonStyles.filled(const Color(0xFF16A34A)),
-                onPressed: () => Navigator.pop(ctx, 'whatsapp_qr'),
-                icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
-                label: Text(s.t('send_whatsapp_with_qr')),
-              ),
-              const SizedBox(height: 8),
+              if (hasQr) ...[
+                FilledButton.icon(
+                  style: CompactButtonStyles.filled(const Color(0xFF16A34A)),
+                  onPressed: () => Navigator.pop(ctx, 'whatsapp_qr'),
+                  icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                  label: Text(s.t('send_whatsapp_with_qr')),
+                ),
+                const SizedBox(height: 8),
+              ],
               OutlinedButton.icon(
                 onPressed: () => Navigator.pop(ctx, 'whatsapp_text'),
                 icon: const Icon(Icons.chat_outlined, size: 18),
-                label: Text(s.t('send_whatsapp_text_only')),
+                label: Text(hasQr
+                    ? s.t('send_whatsapp_text_only')
+                    : s.t('send_whatsapp')),
               ),
+              if (hasQr) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.pop(ctx, 'qr'),
+                  icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                  label: Text(s.t('scan_and_pay_upi')),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  style:
+                      CompactButtonStyles.outlined(fg: Colors.indigo.shade700),
+                  onPressed: () => Navigator.pop(ctx, 'verify_upi'),
+                  icon: const Icon(Icons.verified_outlined, size: 18),
+                  label: Text(s.t('verify_upi_payment')),
+                ),
+              ],
+              if (order.isPaymentPending) ...[
+                const SizedBox(height: 8),
+                FilledButton.icon(
+                  style: CompactButtonStyles.filled(Colors.blue.shade700),
+                  onPressed: () => Navigator.pop(ctx, 'mark_paid'),
+                  icon: const Icon(Icons.check_circle_outline, size: 18),
+                  label: Text(s.t('mark_paid_now')),
+                ),
+              ],
               const SizedBox(height: 8),
               OutlinedButton.icon(
-                onPressed: () => Navigator.pop(ctx, 'qr'),
-                icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                label: Text(s.t('scan_and_pay_upi')),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                style: CompactButtonStyles.outlined(fg: Colors.indigo.shade700),
-                onPressed: () => Navigator.pop(ctx, 'verify_upi'),
-                icon: const Icon(Icons.verified_outlined, size: 18),
-                label: Text(s.t('verify_upi_payment')),
+                onPressed: () => Navigator.pop(ctx, 'edit_payment'),
+                icon: const Icon(Icons.payments_outlined, size: 18),
+                label: Text(s.t('change_payment_title')),
               ),
             ],
           ),
@@ -1581,6 +1988,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
       await _openStageWhatsApp(order, 'payment');
     } else if (choice == 'whatsapp_text') {
       await _openStageWhatsApp(order, 'payment', forceTextOnly: true);
+    } else if (choice == 'mark_paid' && mounted) {
+      await _quickMarkPaid(order);
+    } else if (choice == 'edit_payment' && mounted) {
+      await _openPaymentDialog(order);
     } else if (choice == 'verify_upi' && mounted) {
       await UpiVerifySheet.open(
         context,
@@ -2506,7 +2917,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                     children: [
                                       Expanded(
                                         child: _CompactOrderActionBtn(
-                                          icon: Icons.send_rounded,
+                                          icon: Icons.chat_rounded,
                                           label: s.t('btn_wa'),
                                           color: const Color(0xFF16A34A),
                                           filled: true,
@@ -2539,6 +2950,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                           color: order.isPromotional
                                               ? Colors.purple.shade700
                                               : const Color(0xFF0F766E),
+                                          filled: !order.isPromotional &&
+                                              order.isPaymentPending,
                                           onTap: () => order.isPromotional
                                               ? _openStageWhatsApp(
                                                   order, 'promotion')
@@ -2550,48 +2963,25 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                       const SizedBox(width: 4),
                                       Expanded(
                                         child: _CompactOrderActionBtn(
-                                          icon: order.isPromotional
-                                              ? Icons.card_giftcard_outlined
-                                              : (order.isPaymentPending
-                                                  ? Icons.check_circle_outline
-                                                  : Icons.tune_rounded),
-                                          label: order.isPromotional
-                                              ? s.t('btn_free')
-                                              : (order.isPaymentPending
-                                                  ? s.t('btn_paid')
-                                                  : s.t('btn_pay_info')),
-                                          color: order.isPromotional
-                                              ? Colors.purple.shade700
-                                              : Colors.blue.shade700,
-                                          filled: !order.isPromotional &&
-                                              order.isPaymentPending,
-                                          onTap: () => order.isPromotional
-                                              ? _openEditOrderSheet(order)
-                                              : (order.isPaymentPending
-                                                  ? _quickMarkPaid(order)
-                                                  : _openPaymentDialog(order)),
+                                          icon: Icons.send_rounded,
+                                          label: s.t('btn_send'),
+                                          color: Colors.blue.shade700,
+                                          onTap: () =>
+                                              _openOrderSendComposer(order),
                                         ),
                                       ),
-                                      const SizedBox(width: 4),
-                                      Expanded(
-                                        child: _CompactOrderActionBtn(
-                                          icon: canDispatch
-                                              ? Icons.local_shipping_outlined
-                                              : Icons.track_changes_rounded,
-                                          label: canDispatch
-                                              ? s.t('btn_dispatch')
-                                              : s.t('btn_track'),
-                                          color: Colors.purple.shade700,
-                                          filled: canDispatch,
-                                          onTap: () {
-                                            if (canDispatch) {
-                                              _quickDispatch(order);
-                                            } else {
-                                              _openStatusDialog(order);
-                                            }
-                                          },
+                                      if (canDispatch) ...[
+                                        const SizedBox(width: 4),
+                                        Expanded(
+                                          child: _CompactOrderActionBtn(
+                                            icon: Icons.local_shipping_outlined,
+                                            label: s.t('btn_dispatch'),
+                                            color: Colors.purple.shade700,
+                                            filled: true,
+                                            onTap: () => _quickDispatch(order),
+                                          ),
                                         ),
-                                      ),
+                                      ],
                                     ],
                                   ),
                                   const SizedBox(height: 5),

@@ -1655,15 +1655,46 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                                   VisualDensity.compact,
                                             ),
                                             onPressed: () {
-                                              final msg =
-                                                  'Hello ${r.customer.name}, gentle payment reminder from ${profile.brandName}. Your outstanding balance is ${TemplateEngine.formatMoney(r.totalDue)}. Please remit at your earliest convenience.';
-                                              WhatsAppService.openDirectChat(
+                                              final built = TemplateEngine
+                                                  .buildModuleMessage(
+                                                templates: widget
+                                                    .service.currentTemplates,
+                                                stage: 'due_reminder',
+                                                fallbackBody:
+                                                    'Hello ${r.customer.name}, gentle payment reminder from ${profile.brandName}. Your outstanding balance is ${TemplateEngine.formatMoney(r.totalDue)}. Please remit at your earliest convenience.',
+                                                profile: profile,
+                                                totalAmount: r.totalDue,
+                                                balanceDue: r.totalDue,
+                                                customerName: r.customer.name,
+                                                customerPhone: r.customer.phone,
+                                                extraTokens: {
+                                                  '{{party_name}}':
+                                                      r.customer.name,
+                                                },
+                                              );
+                                              WhatsAppService.sendOrderMessage(
                                                 phone: r.customer.phone,
-                                                message: msg,
+                                                message: built.message,
+                                                profile: profile,
+                                                attachPaymentQr:
+                                                    built.includePaymentQr,
+                                                attachBrandLogo:
+                                                    built.includeBrandLogo,
+                                                qrAmount: r.totalDue,
+                                                qrNote:
+                                                    'Due Reminder ${r.customer.name}',
+                                                qrTrRef: r.customer.name,
                                                 logMeta: WhatsAppLogMeta(
                                                   recipientName:
                                                       r.customer.name,
                                                   customerId: r.customer.id,
+                                                  templateId:
+                                                      built.template?.id ?? '',
+                                                  templateTitle:
+                                                      built.template?.title ??
+                                                          'Due Reminder',
+                                                  stage: 'due_reminder',
+                                                  lang: profile.appLanguage,
                                                   mode: 'due_reminder',
                                                 ),
                                               );

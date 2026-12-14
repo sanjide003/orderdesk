@@ -35,6 +35,10 @@ class FirestoreService {
   final ValueNotifier<int?> colorNotifier = ValueNotifier<int?>(null);
   final ValueNotifier<List<String>?> pinnedTabsNotifier =
       ValueNotifier<List<String>?>(null);
+  final ValueNotifier<List<TemplateModel>> templatesNotifier =
+      ValueNotifier<List<TemplateModel>>(LakfaSeedData.templates);
+
+  List<TemplateModel> get currentTemplates => templatesNotifier.value;
 
   static String normalizePhoneKey(String rawPhone) {
     final digits = rawPhone.replaceAll(RegExp(r'[^0-9]'), '');
@@ -172,12 +176,27 @@ class FirestoreService {
         .snapshots()
         .map((snap) {
       if (snap.docs.isEmpty) {
-        return LakfaSeedData.templates.where((t) => !t.isDeleted).toList();
+        final defaults =
+            LakfaSeedData.templates.where((t) => !t.isDeleted).toList();
+        templatesNotifier.value = defaults;
+        return defaults;
       }
-      return snap.docs
+      final allDocs = snap.docs
           .map((d) => TemplateModel.fromMap(d.id, d.data()))
-          .where((t) => !t.isDeleted)
           .toList();
+      final existingIds = allDocs.map((t) => t.id).toSet();
+      final activeList = allDocs.where((t) => !t.isDeleted).toList();
+      for (final defTpl in LakfaSeedData.templates) {
+        if (!existingIds.contains(defTpl.id)) {
+          activeList.add(defTpl);
+        }
+      }
+      activeList.sort((a, b) {
+        final cmp = a.order.compareTo(b.order);
+        return cmp != 0 ? cmp : a.title.compareTo(b.title);
+      });
+      templatesNotifier.value = activeList;
+      return activeList;
     });
   }
 
@@ -193,11 +212,52 @@ class FirestoreService {
     });
   }
 
-  Future<void> saveTemplate(TemplateModel template) {
+  Future<void> saveTemplate(
+    TemplateModel template, {
+    List<TemplateModel> unlinkTemplates = const [],
+  }) async {
     final doc = template.id.isEmpty
         ? _db.collection('templates').doc()
         : _db.collection('templates').doc(template.id);
-    return doc.set(template.toMap(), SetOptions(merge: true));
+    if (unlinkTemplates.isEmpty) {
+      await doc.set(template.toMap(), SetOptions(merge: true));
+      return;
+    }
+    final batch = _db.batch();
+    batch.set(doc, template.toMap(), SetOptions(merge: true));
+    for (final other in unlinkTemplates) {
+      if (other.id.isEmpty || other.id == doc.id) continue;
+      batch.set(
+        _db.collection('templates').doc(other.id),
+        other.copyWith(stage: 'custom').toMap(),
+        SetOptions(merge: true),
+      );
+    }
+    await batch.commit();
+  }
+
+  Future<int> syncMissingDefaultTemplates({bool restoreDeleted = false}) async {
+    final snap = await _db.collection('templates').get();
+    final existingMap = <String, TemplateModel>{
+      for (final d in snap.docs) d.id: TemplateModel.fromMap(d.id, d.data()),
+    };
+    final batch = _db.batch();
+    int added = 0;
+    for (final defTpl in LakfaSeedData.templates) {
+      final existing = existingMap[defTpl.id];
+      if (existing == null || (restoreDeleted && existing.isDeleted)) {
+        batch.set(
+          _db.collection('templates').doc(defTpl.id),
+          defTpl.toMap(),
+          SetOptions(merge: true),
+        );
+        added++;
+      }
+    }
+    if (added > 0) {
+      await batch.commit();
+    }
+    return added;
   }
 
   Future<void> softDeleteTemplate(TemplateModel template) {

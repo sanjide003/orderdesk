@@ -1096,19 +1096,77 @@ class _PurchaseOrdersScreenState extends State<PurchaseOrdersScreen> {
                                                               fg: const Color(
                                                                   0xFF15803D)),
                                                       onPressed: () {
-                                                        final msg =
+                                                        final supplierPhone =
+                                                            matchedSup?.phone ??
+                                                                '';
+                                                        final fallbackMsg =
                                                             '*PURCHASE ORDER (${po.displayPoNumber})*\n'
                                                             'To: ${po.supplierName}\n'
                                                             'Date: ${df.format(po.poDate)}\n'
                                                             'Items: ${po.itemsSummary}\n'
                                                             '*Total: ${TemplateEngine.formatMoney(po.grandTotal)}*\n'
                                                             '— ${widget.profile.brandName}';
+                                                        final built = TemplateEngine
+                                                            .buildModuleMessage(
+                                                          templates: widget
+                                                              .service
+                                                              .currentTemplates,
+                                                          stage:
+                                                              'purchase_order',
+                                                          fallbackBody:
+                                                              fallbackMsg,
+                                                          profile:
+                                                              widget.profile,
+                                                          totalAmount:
+                                                              po.grandTotal,
+                                                          customerName:
+                                                              po.supplierName,
+                                                          customerPhone:
+                                                              supplierPhone,
+                                                          invoiceNumber:
+                                                              po.displayPoNumber,
+                                                          packSummary:
+                                                              po.itemsSummary,
+                                                          extraTokens: {
+                                                            '{{doc_number}}': po
+                                                                .displayPoNumber,
+                                                            '{{party_name}}':
+                                                                po.supplierName,
+                                                            '{{doc_date}}':
+                                                                df.format(
+                                                                    po.poDate),
+                                                          },
+                                                        );
                                                         WhatsAppService
-                                                            .openDirectChat(
-                                                          phone:
-                                                              matchedSup?.phone ??
-                                                                  '',
-                                                          message: msg,
+                                                            .sendOrderMessage(
+                                                          phone: supplierPhone,
+                                                          message:
+                                                              built.message,
+                                                          profile:
+                                                              widget.profile,
+                                                          attachPaymentQr: built
+                                                              .includePaymentQr,
+                                                          attachBrandLogo: built
+                                                              .includeBrandLogo,
+                                                          logMeta:
+                                                              WhatsAppLogMeta(
+                                                            recipientName:
+                                                                po.supplierName,
+                                                            templateId: built
+                                                                    .template
+                                                                    ?.id ??
+                                                                '',
+                                                            templateTitle: built
+                                                                    .template
+                                                                    ?.title ??
+                                                                'Purchase Order',
+                                                            stage:
+                                                                'purchase_order',
+                                                            lang: widget.profile
+                                                                .appLanguage,
+                                                            mode:
+                                                                'purchase_order',
+                                                          ),
                                                         );
                                                       },
                                                       icon: const Icon(

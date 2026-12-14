@@ -1201,9 +1201,7 @@ class _StaffPayrollScreenState extends State<StaffPayrollScreen>
 
   Future<void> _sharePayslipWhatsApp(
       PayrollRunModel run, StaffModel? staff) async {
-    final msg = [
-      '*${widget.profile.brandName} — Salary Payslip (${run.monthKey})*',
-      'Staff: ${run.staffName}${run.staffRole.isNotEmpty ? " (${run.staffRole})" : ""}',
+    final breakdown = [
       'Base Salary: ${TemplateEngine.formatMoney(run.baseSalary)}',
       if (run.overtimeBonus > 0)
         'Overtime / Bonus: +${TemplateEngine.formatMoney(run.overtimeBonus)}',
@@ -1211,13 +1209,51 @@ class _StaffPayrollScreenState extends State<StaffPayrollScreen>
         'Deductions: -${TemplateEngine.formatMoney(run.deductions)}',
       if (run.advanceDeducted > 0)
         'Advance Adjusted: -${TemplateEngine.formatMoney(run.advanceDeducted)}',
+    ].join('\n');
+    final payStatus = run.isPaid ? 'Paid (${run.paymentMode})' : 'Draft';
+    final staffLabel =
+        '${run.staffName}${run.staffRole.isNotEmpty ? " (${run.staffRole})" : ""}';
+    final fallbackMsg = [
+      '*${widget.profile.brandName} — Salary Payslip (${run.monthKey})*',
+      'Staff: $staffLabel',
+      breakdown,
       '*Net Paid: ${TemplateEngine.formatMoney(run.netPayable)}*',
-      'Status: ${run.isPaid ? "Paid (${run.paymentMode})" : "Draft"}',
+      'Status: $payStatus',
     ].join('\n');
 
-    await WhatsAppService.openDirectChat(
+    final built = TemplateEngine.buildModuleMessage(
+      templates: widget.service.currentTemplates,
+      stage: 'staff_payslip',
+      fallbackBody: fallbackMsg,
+      profile: widget.profile,
+      totalAmount: run.netPayable,
+      paidAmount: run.isPaid ? run.netPayable : 0,
+      paymentStatus: payStatus,
+      paymentMode: run.paymentMode,
+      customerName: run.staffName,
+      customerPhone: staff?.phone ?? '',
+      extraTokens: {
+        '{{month_key}}': run.monthKey,
+        '{{party_name}}': staffLabel,
+        '{{net_payable}}': TemplateEngine.formatMoney(run.netPayable),
+        '{{salary_breakdown}}': breakdown,
+      },
+    );
+
+    await WhatsAppService.sendOrderMessage(
       phone: staff?.phone ?? '',
-      message: msg,
+      message: built.message,
+      profile: widget.profile,
+      attachPaymentQr: built.includePaymentQr,
+      attachBrandLogo: built.includeBrandLogo,
+      logMeta: WhatsAppLogMeta(
+        recipientName: run.staffName,
+        templateId: built.template?.id ?? '',
+        templateTitle: built.template?.title ?? 'Staff Payslip',
+        stage: 'staff_payslip',
+        lang: widget.profile.appLanguage,
+        mode: 'staff_payslip',
+      ),
     );
   }
 

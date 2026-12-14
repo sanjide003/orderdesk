@@ -1130,16 +1130,72 @@ class _SaleDocumentsScreenState extends State<SaleDocumentsScreen> {
                                                         .isNotEmpty
                                                     ? '\n\n*UPI ID:* ${widget.profile.upiId.trim()}\n*Pay via UPI:* $upiUri'
                                                     : '';
-                                                final msg =
+                                                final fallbackMsg =
                                                     '*${_titleLabel(s)} (${d.displayDocNumber})*\n'
                                                     'Party: ${d.customerName}\n'
                                                     'Date: ${df.format(d.docDate)}\n'
                                                     'Items: ${d.itemsSummary}\n'
                                                     '*Total: ${TemplateEngine.formatMoney(d.totalAmount)}*\n'
                                                     '— ${widget.profile.brandName}$upiBlock';
-                                                WhatsAppService.openDirectChat(
+                                                final built = TemplateEngine
+                                                    .buildModuleMessage(
+                                                  templates: widget.service
+                                                      .currentTemplates,
+                                                  stage: 'sale_document',
+                                                  fallbackBody: fallbackMsg,
+                                                  profile: widget.profile,
+                                                  products: widget.products,
+                                                  totalAmount: d.totalAmount,
+                                                  balanceDue: d.isProforma
+                                                      ? d.totalAmount
+                                                      : 0,
+                                                  customerName: d.customerName,
+                                                  customerPhone: d.phone,
+                                                  invoiceNumber:
+                                                      d.displayDocNumber,
+                                                  packSummary: d.itemsSummary,
+                                                  extraTokens: {
+                                                    '{{doc_type}}':
+                                                        _titleLabel(s),
+                                                    '{{doc_number}}':
+                                                        d.displayDocNumber,
+                                                    '{{party_name}}':
+                                                        d.customerName,
+                                                    '{{doc_date}}':
+                                                        df.format(d.docDate),
+                                                    if (!d.isProforma)
+                                                      '{{upi_pay_link}}': '',
+                                                  },
+                                                );
+                                                WhatsAppService
+                                                    .sendOrderMessage(
                                                   phone: d.phone,
-                                                  message: msg,
+                                                  message: built.message,
+                                                  profile: widget.profile,
+                                                  attachPaymentQr:
+                                                      built.includePaymentQr &&
+                                                          d.isProforma,
+                                                  attachBrandLogo:
+                                                      built.includeBrandLogo,
+                                                  qrAmount: d.totalAmount,
+                                                  qrNote:
+                                                      'Proforma ${d.displayDocNumber}',
+                                                  qrTrRef: d.displayDocNumber,
+                                                  logMeta: WhatsAppLogMeta(
+                                                    recipientName:
+                                                        d.customerName,
+                                                    customerId: d.customerId,
+                                                    templateId:
+                                                        built.template?.id ??
+                                                            '',
+                                                    templateTitle: built
+                                                            .template?.title ??
+                                                        _titleLabel(s),
+                                                    stage: 'sale_document',
+                                                    lang: widget
+                                                        .profile.appLanguage,
+                                                    mode: 'sale_document',
+                                                  ),
                                                 );
                                               },
                                               icon: const Icon(

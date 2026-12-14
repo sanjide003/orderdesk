@@ -3,7 +3,153 @@ import '../models/order_model.dart';
 import '../models/product_model.dart';
 import '../models/template_model.dart';
 
+class TemplateStageOption {
+  final String stage;
+  final String label;
+  final String group; // 'order_status' | 'order_payment' | 'module' | 'marketing' | 'custom'
+
+  const TemplateStageOption({
+    required this.stage,
+    required this.label,
+    required this.group,
+  });
+}
+
 class TemplateEngine {
+  static const List<TemplateStageOption> stageOptions = [
+    TemplateStageOption(
+      stage: 'custom',
+      label: 'Custom / Unlinked',
+      group: 'custom',
+    ),
+    TemplateStageOption(
+      stage: 'inquiry',
+      label: 'Order Status 1: New Inquiry',
+      group: 'order_status',
+    ),
+    TemplateStageOption(
+      stage: 'address',
+      label: 'Order Status 2: Address Received',
+      group: 'order_status',
+    ),
+    TemplateStageOption(
+      stage: 'confirmed',
+      label: 'Order Status 3: Confirmed',
+      group: 'order_status',
+    ),
+    TemplateStageOption(
+      stage: 'dispatched',
+      label: 'Order Status 4: Dispatched',
+      group: 'order_status',
+    ),
+    TemplateStageOption(
+      stage: 'delivered',
+      label: 'Order Status 5: Delivered',
+      group: 'order_status',
+    ),
+    TemplateStageOption(
+      stage: 'review',
+      label: 'Order Status 6: Review Sent',
+      group: 'order_status',
+    ),
+    TemplateStageOption(
+      stage: 'rto',
+      label: 'Order Status 7: RTO',
+      group: 'order_status',
+    ),
+    TemplateStageOption(
+      stage: 'payment',
+      label: 'Order: Payment Request & QR',
+      group: 'order_payment',
+    ),
+    TemplateStageOption(
+      stage: 'paid',
+      label: 'Order: Payment Received',
+      group: 'order_payment',
+    ),
+    TemplateStageOption(
+      stage: 'cod',
+      label: 'Order: COD Confirmation',
+      group: 'order_payment',
+    ),
+    TemplateStageOption(
+      stage: 'promotion',
+      label: 'Order: Promotion / Free Sample',
+      group: 'order_payment',
+    ),
+    TemplateStageOption(
+      stage: 'pos_receipt',
+      label: 'Module: Mobile POS Receipt',
+      group: 'module',
+    ),
+    TemplateStageOption(
+      stage: 'sale_document',
+      label: 'Module: Estimate / Proforma / Challan',
+      group: 'module',
+    ),
+    TemplateStageOption(
+      stage: 'due_reminder',
+      label: 'Module: Customer Due Reminder',
+      group: 'module',
+    ),
+    TemplateStageOption(
+      stage: 'ledger_summary',
+      label: 'Module: Party Ledger Balance',
+      group: 'module',
+    ),
+    TemplateStageOption(
+      stage: 'purchase_order',
+      label: 'Module: Supplier Purchase Order',
+      group: 'module',
+    ),
+    TemplateStageOption(
+      stage: 'payment_voucher',
+      label: 'Module: Payment Receipt / Advice',
+      group: 'module',
+    ),
+    TemplateStageOption(
+      stage: 'staff_payslip',
+      label: 'Module: Staff Salary Payslip',
+      group: 'module',
+    ),
+    TemplateStageOption(
+      stage: 'welcome',
+      label: 'Marketing: Welcome Intro',
+      group: 'marketing',
+    ),
+    TemplateStageOption(
+      stage: 'pricing',
+      label: 'Marketing: Product List & Pricing',
+      group: 'marketing',
+    ),
+    TemplateStageOption(
+      stage: 'poster',
+      label: 'Marketing: Promotional Poster',
+      group: 'marketing',
+    ),
+  ];
+
+  static String stageOptionLabel(String stage) {
+    final clean = stage.trim();
+    for (final opt in stageOptions) {
+      if (opt.stage == clean) return opt.label;
+    }
+    return 'Custom / Unlinked';
+  }
+
+  static bool isLinkedStage(String stage) {
+    final clean = stage.trim();
+    return clean.isNotEmpty && clean != 'custom' && clean != 'general';
+  }
+
+  static String normalizeStageForEditor(String stage) {
+    final clean = stage.trim();
+    for (final opt in stageOptions) {
+      if (opt.stage == clean) return clean;
+    }
+    return 'custom';
+  }
+
   static String formatMoney(double amount) {
     if (amount == amount.roundToDouble()) {
       return '₹${amount.toInt()}';
@@ -191,6 +337,20 @@ class TemplateEngine {
         return (id: 'cod_confirm', title: 'COD Confirmation');
       case 'promotion':
         return (id: 'promo_confirm', title: 'Promotion Dispatch');
+      case 'pos_receipt':
+        return (id: '15_pos_receipt', title: 'POS Bill Receipt');
+      case 'sale_document':
+        return (id: '16_sale_document', title: 'Estimate / Proforma / Challan');
+      case 'due_reminder':
+        return (id: '17_due_reminder', title: 'Customer Pending Due Reminder');
+      case 'ledger_summary':
+        return (id: '18_ledger_summary', title: 'Party Ledger Balance Summary');
+      case 'purchase_order':
+        return (id: '19_purchase_order', title: 'Supplier Purchase Order');
+      case 'payment_voucher':
+        return (id: '20_payment_voucher', title: 'Payment Receipt / Advice Voucher');
+      case 'staff_payslip':
+        return (id: '21_staff_payslip', title: 'Staff Salary Payslip');
       case 'payment':
       default:
         return (id: 'stage_payment', title: 'Payment Details');
@@ -200,9 +360,15 @@ class TemplateEngine {
   static TemplateModel? findTemplateForStage(
     List<TemplateModel> templates,
     String stage, {
+    String productId = '',
     bool allowFallbackToFirst = true,
   }) {
     if (templates.isEmpty) return null;
+    if (productId.isNotEmpty) {
+      for (final t in templates) {
+        if (t.stage == stage && t.productId == productId) return t;
+      }
+    }
     for (final t in templates) {
       if (t.stage == stage && t.productId.isEmpty) return t;
     }
@@ -579,60 +745,62 @@ class TemplateEngine {
           isPromotional: isPromotional,
         );
 
-    if (stage == 'promotion') {
-      return (
-        stage: 'promotion',
-        template: null,
-        message: _buildPromotionConfirmationBody(
-          lang: lang,
-          customerName: customerName,
-          items: orderItems,
-          packSummary: packSummary,
-          profile: profile,
-        ),
-        includePaymentQr: false,
-        includeBrandLogo: profile.hasCustomLogo,
-      );
-    }
-
-    if (stage == 'cod') {
-      final billBlock = buildOrderBillBlock(
-        items: orderItems,
-        subtotal: subtotal,
-        discountAmount: discountAmount,
-        discountPercent: discountPercent,
-        taxAmount: taxAmount,
-        exclusiveTaxAdded: exclusiveTaxAdded,
-        deliveryCharge: deliveryCharge,
-        totalAmount: totalAmount,
-        paidAmount: paidAmount,
-        balanceDue: balanceDue,
-        paymentStatus: paymentStatus,
-        paymentMode: paymentMode,
-        customerName: customerName,
-        packSummary: packSummary,
-      );
-      return (
-        stage: 'cod',
-        template: null,
-        message: _buildCodConfirmationBody(
-          lang: lang,
-          customerName: customerName,
-          billBlock: billBlock,
-          profile: profile,
-        ),
-        includePaymentQr: false,
-        includeBrandLogo: false,
-      );
-    }
-
+    final primaryProductId =
+        orderItems.isNotEmpty ? orderItems.first.productId : '';
     final tpl = findTemplateForStage(
       templates,
       stage,
+      productId: primaryProductId,
       allowFallbackToFirst: false,
     );
 
     if (tpl == null) {
+      if (stage == 'promotion') {
+        return (
+          stage: 'promotion',
+          template: null,
+          message: _buildPromotionConfirmationBody(
+            lang: lang,
+            customerName: customerName,
+            items: orderItems,
+            packSummary: packSummary,
+            profile: profile,
+          ),
+          includePaymentQr: false,
+          includeBrandLogo: profile.hasCustomLogo,
+        );
+      }
+
+      if (stage == 'cod') {
+        final billBlock = buildOrderBillBlock(
+          items: orderItems,
+          subtotal: subtotal,
+          discountAmount: discountAmount,
+          discountPercent: discountPercent,
+          taxAmount: taxAmount,
+          exclusiveTaxAdded: exclusiveTaxAdded,
+          deliveryCharge: deliveryCharge,
+          totalAmount: totalAmount,
+          paidAmount: paidAmount,
+          balanceDue: balanceDue,
+          paymentStatus: paymentStatus,
+          paymentMode: paymentMode,
+          customerName: customerName,
+          packSummary: packSummary,
+        );
+        return (
+          stage: 'cod',
+          template: null,
+          message: _buildCodConfirmationBody(
+            lang: lang,
+            customerName: customerName,
+            billBlock: billBlock,
+            profile: profile,
+          ),
+          includePaymentQr: false,
+          includeBrandLogo: false,
+        );
+      }
       if (stage == 'inquiry') {
         return (
           stage: 'inquiry',
@@ -718,7 +886,71 @@ class TemplateEngine {
       }
     }
 
-    var body = tpl != null ? tpl.bodyForLang(lang) : 'Order Update';
+    final effectiveBody = tpl != null ? tpl.bodyForLang(lang) : 'Order Update';
+    return renderTemplateMessageForOrder(
+      rawBody: effectiveBody,
+      stage: stage,
+      template: tpl,
+      profile: profile,
+      products: products,
+      lang: lang,
+      paymentStatus: paymentStatus,
+      paymentMode: paymentMode,
+      orderItems: orderItems,
+      subtotal: subtotal,
+      discountAmount: discountAmount,
+      discountPercent: discountPercent,
+      taxAmount: taxAmount,
+      exclusiveTaxAdded: exclusiveTaxAdded,
+      deliveryCharge: deliveryCharge,
+      totalAmount: totalAmount,
+      paidAmount: paidAmount,
+      balanceDue: balanceDue,
+      customerName: customerName,
+      customerPhone: customerPhone,
+      customerAddress: customerAddress,
+      invoiceNumber: invoiceNumber,
+      packSummary: packSummary,
+      trackingId: trackingId,
+      dueDate: dueDate,
+    );
+  }
+
+  /// Renders any chosen template body directly against an order's live data.
+  static ({
+    String stage,
+    TemplateModel? template,
+    String message,
+    bool includePaymentQr,
+    bool includeBrandLogo,
+  }) renderTemplateMessageForOrder({
+    required String rawBody,
+    required String stage,
+    TemplateModel? template,
+    required BusinessProfile profile,
+    required List<ProductModel> products,
+    required String lang,
+    required String paymentStatus,
+    required String paymentMode,
+    required List<OrderItem> orderItems,
+    required double subtotal,
+    double discountAmount = 0,
+    double discountPercent = 0,
+    double taxAmount = 0,
+    double exclusiveTaxAdded = 0,
+    required double deliveryCharge,
+    required double totalAmount,
+    double paidAmount = 0,
+    double balanceDue = 0,
+    required String customerName,
+    required String customerPhone,
+    required String customerAddress,
+    required String invoiceNumber,
+    required String packSummary,
+    String trackingId = '',
+    DateTime? dueDate,
+  }) {
+    var body = rawBody;
     final wantsLogo = hasBrandLogoPlaceholder(body);
     final wantsQr =
         hasPaymentQrPlaceholder(body) || (stage == 'payment' && profile.hasAnyPaymentQr);
@@ -793,10 +1025,84 @@ class TemplateEngine {
 
     return (
       stage: stage,
-      template: tpl,
+      template: template,
       message: msg,
       includePaymentQr: wantsQr,
       includeBrandLogo: wantsLogo,
+    );
+  }
+
+  /// Resolves a linked template for any non-order module (POS, Sale Docs, Due Reminder,
+  /// Party Ledger, Purchase Orders, Payment Vouchers, Staff Payslip) and renders it.
+  static ({
+    String stage,
+    TemplateModel? template,
+    String message,
+    bool includePaymentQr,
+    bool includeBrandLogo,
+  }) buildModuleMessage({
+    required List<TemplateModel> templates,
+    required String stage,
+    required String fallbackBody,
+    required BusinessProfile profile,
+    List<ProductModel> products = const [],
+    List<OrderItem> orderItems = const [],
+    double subtotal = 0,
+    double discountAmount = 0,
+    double discountPercent = 0,
+    double taxAmount = 0,
+    double exclusiveTaxAdded = 0,
+    double deliveryCharge = 0,
+    double totalAmount = 0,
+    double paidAmount = 0,
+    double balanceDue = 0,
+    String paymentStatus = '',
+    String paymentMode = '',
+    String customerName = '',
+    String customerPhone = '',
+    String customerAddress = '',
+    String invoiceNumber = '',
+    String packSummary = '',
+    Map<String, String> extraTokens = const {},
+  }) {
+    final tpl = findTemplateForStage(
+      templates,
+      stage,
+      allowFallbackToFirst: false,
+    );
+    final rawBody = (tpl != null && tpl.bodyForLang(profile.appLanguage).trim().isNotEmpty)
+        ? tpl.bodyForLang(profile.appLanguage)
+        : fallbackBody;
+    final msg = render(
+      templateBody: rawBody,
+      profile: profile,
+      products: products,
+      orderItems: orderItems,
+      subtotal: subtotal,
+      discountAmount: discountAmount,
+      discountPercent: discountPercent,
+      taxAmount: taxAmount,
+      exclusiveTaxAdded: exclusiveTaxAdded,
+      deliveryCharge: deliveryCharge,
+      totalAmount: totalAmount,
+      paidAmount: paidAmount,
+      balanceDue: balanceDue,
+      paymentStatus: paymentStatus,
+      paymentMode: paymentMode,
+      customerName: customerName,
+      customerPhone: customerPhone,
+      customerAddress: customerAddress,
+      invoiceNumber: invoiceNumber,
+      packSummary: packSummary,
+      extraTokens: extraTokens,
+    );
+    return (
+      stage: stage,
+      template: tpl,
+      message: msg,
+      includePaymentQr:
+          hasPaymentQrPlaceholder(rawBody) && profile.hasAnyPaymentQr,
+      includeBrandLogo: hasBrandLogoPlaceholder(rawBody),
     );
   }
 
@@ -826,6 +1132,7 @@ class TemplateEngine {
     DateTime? dueDate,
     bool includeOrderBillHeader = false,
     bool includeCustomerNameIfMissing = false,
+    Map<String, String> extraTokens = const {},
   }) {
     final activeProd = selectedProduct ??
         (products.isNotEmpty ? products.first : null);
@@ -940,11 +1247,14 @@ class TemplateEngine {
           trackingId.trim().isEmpty ? 'RXXXXXXXXXX' : trackingId.trim(),
     };
 
-    // Inject all dynamic Custom Business Profile fields!
+    // Inject all dynamic Custom Business Profile fields & module tokens
     for (final cf in profile.customFields) {
       if (cf.key.isNotEmpty) {
         replacements['{{${cf.key}}}'] = cf.value;
       }
+    }
+    if (extraTokens.isNotEmpty) {
+      replacements.addAll(extraTokens);
     }
 
     final hasBillPlaceholder = templateBody.contains('{{order_bill}}') ||
@@ -1012,6 +1322,19 @@ class TemplateEngine {
       '{{instagram_url}}',
       '{{customer_phone}}',
       '{{customer_address}}',
+      '{{party_name}}',
+      '{{doc_type}}',
+      '{{doc_number}}',
+      '{{doc_date}}',
+      '{{total_billed}}',
+      '{{total_settled}}',
+      '{{closing_balance}}',
+      '{{voucher_type}}',
+      '{{voucher_bills}}',
+      '{{reference_no}}',
+      '{{month_key}}',
+      '{{net_payable}}',
+      '{{salary_breakdown}}',
     ];
     for (final cf in profile.customFields) {
       if (cf.key.isNotEmpty) {

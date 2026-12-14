@@ -408,7 +408,7 @@ class _MobilePosScreenState extends State<MobilePosScreen> {
             OutlinedButton.icon(
               style: CompactButtonStyles.outlined(fg: const Color(0xFF15803D)),
               onPressed: () {
-                final msg = TemplateEngine.buildOrderBillBlock(
+                final billBlock = TemplateEngine.buildOrderBillBlock(
                   items: order.items,
                   subtotal: order.subtotal,
                   discountAmount: order.discountAmount,
@@ -431,10 +431,55 @@ class _MobilePosScreenState extends State<MobilePosScreen> {
                 final upiLine = upiUri.isNotEmpty
                     ? '\n\n*UPI Pay:* ${widget.profile.upiId.trim()}\n$upiUri'
                     : '';
-                WhatsAppService.openDirectChat(
+                final built = TemplateEngine.buildModuleMessage(
+                  templates: widget.service.currentTemplates,
+                  stage: 'pos_receipt',
+                  fallbackBody:
+                      '*${widget.profile.brandName}*\nBill: ${order.displayInvoiceNumber}\n\n$billBlock$upiLine',
+                  profile: widget.profile,
+                  products: widget.products,
+                  orderItems: order.items,
+                  subtotal: order.subtotal,
+                  discountAmount: order.discountAmount,
+                  discountPercent: order.discountPercent,
+                  taxAmount: order.totalTax,
+                  deliveryCharge: 0,
+                  totalAmount: order.totalAmount,
+                  paidAmount: order.effectivePaidAmount,
+                  balanceDue: order.balanceDue,
+                  paymentStatus: order.paymentStatus,
+                  paymentMode: order.paymentMode,
+                  customerName: order.customerName,
+                  customerPhone: order.phone,
+                  customerAddress: order.address,
+                  invoiceNumber: order.displayInvoiceNumber,
+                  extraTokens: {
+                    '{{doc_number}}': order.displayInvoiceNumber,
+                    '{{party_name}}': order.customerName,
+                  },
+                );
+                WhatsAppService.sendOrderMessage(
                   phone: order.phone,
-                  message:
-                      '*${widget.profile.brandName}*\nBill: ${order.displayInvoiceNumber}\n\n$msg$upiLine',
+                  message: built.message,
+                  profile: widget.profile,
+                  attachPaymentQr: built.includePaymentQr,
+                  attachBrandLogo: built.includeBrandLogo,
+                  qrAmount: order.balanceDue > 0.01
+                      ? order.balanceDue
+                      : order.totalAmount,
+                  qrNote: 'POS ${order.displayInvoiceNumber}',
+                  qrTrRef: order.displayInvoiceNumber,
+                  logMeta: WhatsAppLogMeta(
+                    recipientName: order.customerName,
+                    orderId: order.id,
+                    customerId: order.customerId,
+                    templateId: built.template?.id ?? '',
+                    templateTitle:
+                        built.template?.title ?? 'POS Bill Receipt',
+                    stage: 'pos_receipt',
+                    lang: widget.profile.appLanguage,
+                    mode: 'pos_receipt',
+                  ),
                 );
               },
               icon: const Icon(Icons.chat_outlined, size: 17),

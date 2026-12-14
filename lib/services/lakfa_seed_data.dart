@@ -228,5 +228,323 @@ class LakfaSeedData {
           'Instagram:\n{{instagram_url}}\n\n'
           'Nandi!\n*{{brand_name}}*\n`{{tagline}}`',
     ),
+    const TemplateModel(
+      id: '09_new_inquiry',
+      order: 9,
+      title: 'Order: New Inquiry Greeting',
+      stage: 'inquiry',
+      bodyMl: '👋 നമസ്കാരം *{{customer_name}}*,\n\n'
+          '*{{brand_name}}*-ലേക്ക് ബന്ധപ്പെട്ടതിന് നന്ദി!\n\n'
+          '*അന്വേഷണ വിവരങ്ങൾ:*\n{{order_items}}\n\n'
+          'ഓർഡർ ഉറപ്പിക്കുന്നതിനായി താഴെ പറയുന്ന വിവരങ്ങൾ അയച്ചുതരിക:\n'
+          '1. Full Name\n'
+          '2. Contact Number\n'
+          '3. Full Delivery Address with Pincode\n\n'
+          'സംശയങ്ങൾ ഉണ്ടെങ്കിൽ ഇവിടെ ചോദിക്കാവുന്നതാണ്.\n\n'
+          '*{{brand_name}}*\n`{{tagline}}`',
+      bodyEn: '👋 Hello *{{customer_name}}*,\n\n'
+          'Thank you for reaching out to *{{brand_name}}*!\n\n'
+          '*Inquiry Details:*\n{{order_items}}\n\n'
+          'To proceed with your order, please share:\n'
+          '1. Full Name\n'
+          '2. Contact Number\n'
+          '3. Full Delivery Address with Pincode\n\n'
+          'Feel free to reply here if you have any questions.\n\n'
+          '*{{brand_name}}*\n`{{tagline}}`',
+      bodyManglish: '👋 Namaskaram *{{customer_name}}*,\n\n'
+          '*{{brand_name}}*-lekku bandhappettathinu nandi!\n\n'
+          '*Inquiry Details:*\n{{order_items}}\n\n'
+          'Order confirm cheyyan dayavayi ee details share cheyyuka:\n'
+          '1. Full Name\n'
+          '2. Contact Number\n'
+          '3. Full Delivery Address with Pincode\n\n'
+          'Enthokkeyankilum doubts undengil ee chat-il chodikkam.\n\n'
+          '*{{brand_name}}*\n`{{tagline}}`',
+    ),
+    const TemplateModel(
+      id: '10_order_confirmed',
+      order: 10,
+      title: 'Order: Confirmed & Packing',
+      stage: 'confirmed',
+      bodyMl: '👋 നമസ്കാരം *{{customer_name}}*,\n\n'
+          '*ഓർഡർ സ്ഥിരീകരിച്ചു ({{invoice_number}})* ✅\n\n'
+          '{{order_bill}}\n\n'
+          'താങ്കളുടെ ഓർഡർ പാക്കിംഗ് ആരംഭിച്ചിട്ടുണ്ട്.\n'
+          '{{courier_name}} വഴി ഡിസ്പാച്ച് ചെയ്ത ഉടൻ Tracking ID പങ്കുവെക്കുന്നതാണ്.\n\n'
+          '*{{brand_name}}*\n`{{tagline}}`',
+      bodyEn: '👋 Hello *{{customer_name}}*,\n\n'
+          '*Order Confirmed ({{invoice_number}})* ✅\n\n'
+          '{{order_bill}}\n\n'
+          'Your order is confirmed and queued for packing.\n'
+          'We will share your {{courier_name}} tracking details once dispatched.\n\n'
+          '*{{brand_name}}*\n`{{tagline}}`',
+      bodyManglish: '👋 Namaskaram *{{customer_name}}*,\n\n'
+          '*Order Confirmed ({{invoice_number}})* ✅\n\n'
+          '{{order_bill}}\n\n'
+          'Thankalude order confirm cheythu, packing thudangiyittundu.\n'
+          'Dispatch cheytha udan {{courier_name}} Tracking ID share cheyyam.\n\n'
+          '*{{brand_name}}*\n`{{tagline}}`',
+    ),
+    const TemplateModel(
+      id: '11_order_delivered',
+      order: 11,
+      title: 'Order: Delivered Confirmation',
+      stage: 'delivered',
+      bodyMl: '🎉 നമസ്കാരം *{{customer_name}}*,\n\n'
+          '*ഓർഡർ ഡെലിവറി ചെയ്തു ({{invoice_number}})* 📦✅\n\n'
+          'താങ്കളുടെ *{{pack_summary}}* *{{courier_name}}* വഴി സുരക്ഷിതമായി ഡെലിവറി ചെയ്തിരിക്കുന്നു.\n'
+          '*Tracking ID:* {{tracking_id}}\n\n'
+          'ഉൽപ്പന്നം ഇഷ്ടമായെന്ന് കരുതുന്നു! വീണ്ടും ഓർഡർ ചെയ്യാനോ സഹായത്തിനോ ഈ ചാറ്റിൽ ബന്ധപ്പെടാം.\n\n'
+          'Google Review:\n{{review_url}}\n\n'
+          '*{{brand_name}}*\n`{{tagline}}`',
+      bodyEn: '🎉 Hello *{{customer_name}}*,\n\n'
+          '*Order Delivered ({{invoice_number}})* 📦✅\n\n'
+          'Your *{{pack_summary}}* has been delivered via *{{courier_name}}*.\n'
+          '*Tracking ID:* {{tracking_id}}\n\n'
+          'We hope you enjoy it! Reply here anytime if you need help or want to reorder.\n\n'
+          'Google Review:\n{{review_url}}\n\n'
+          '*{{brand_name}}*\n`{{tagline}}`',
+      bodyManglish: '🎉 Namaskaram *{{customer_name}}*,\n\n'
+          '*Order Delivered ({{invoice_number}})* 📦✅\n\n'
+          'Thankalude *{{pack_summary}}* *{{courier_name}}* vazhi deliver aayirikkunnu.\n'
+          '*Tracking ID:* {{tracking_id}}\n\n'
+          'Product ishtamayi ennu karuthunnu! Sahayamo reorder-o venamengil message cheyyam.\n\n'
+          'Google Review:\n{{review_url}}\n\n'
+          '*{{brand_name}}*\n`{{tagline}}`',
+    ),
+    const TemplateModel(
+      id: '12_rto_notice',
+      order: 12,
+      title: 'Order: RTO Return Notice',
+      stage: 'rto',
+      bodyMl: '⚠️ നമസ്കാരം *{{customer_name}}*,\n\n'
+          '*പാർസൽ തിരികെ എത്തിയ അറിയിപ്പ് (RTO) ({{invoice_number}})*\n\n'
+          'താങ്കളുടെ പാർസൽ (*{{pack_summary}}*) *{{courier_name}}* വഴി ഡെലിവറി ചെയ്യാൻ കഴിയാതെ തിരികെ അയച്ചിരിക്കുകയാണ് (RTO).\n'
+          '*Tracking ID:* {{tracking_id}}\n\n'
+          'വീണ്ടും അയക്കുന്നതിനായി ദയവായി കൃത്യമായ വിലാസവും ലഭ്യമായ സമയവും ഇവിടെ പങ്കുവെക്കുക അല്ലെങ്കിൽ {{phone}}-ൽ വിളിക്കുക.\n\n'
+          '*{{brand_name}}*\n`{{tagline}}`',
+      bodyEn: '⚠️ Hello *{{customer_name}}*,\n\n'
+          '*Return to Origin (RTO) Update ({{invoice_number}})*\n\n'
+          'Your parcel (*{{pack_summary}}*) could not be delivered via *{{courier_name}}* and has been marked as RTO (returned to us).\n'
+          '*Tracking ID:* {{tracking_id}}\n\n'
+          'Please reply with your updated delivery address and available time, or call {{phone}} so we can help with re-dispatch.\n\n'
+          '*{{brand_name}}*\n`{{tagline}}`',
+      bodyManglish: '⚠️ Namaskaram *{{customer_name}}*,\n\n'
+          '*Parcel Return (RTO) Update ({{invoice_number}})*\n\n'
+          'Thankalude parcel (*{{pack_summary}}*) *{{courier_name}}* vazhi deliver cheyyan sadhikkathe thirichu vannirikkunnu (RTO).\n'
+          '*Tracking ID:* {{tracking_id}}\n\n'
+          'Re-dispatch cheyyan dayavayi correct delivery address-um available time-um share cheyyuka allenkil {{phone}} vilikkuka.\n\n'
+          '*{{brand_name}}*\n`{{tagline}}`',
+    ),
+    const TemplateModel(
+      id: '13_cod_confirmed',
+      order: 13,
+      title: 'Order: COD Confirmation',
+      stage: 'cod',
+      bodyMl: '👋 നമസ്കാരം *{{customer_name}}*,\n\n'
+          '*Cash on Delivery ഓർഡർ സ്ഥിരീകരിച്ചു* ✅\n\n'
+          '{{order_bill}}\n\n'
+          'ഓർഡർ ഡെലിവറി ലഭിക്കുമ്പോൾ തുക ക്യാഷ് ആയി നൽകാവുന്നതാണ്.\n'
+          '{{courier_name}} വഴി ഡിസ്പാച്ച് ചെയ്ത ഉടൻ Tracking ID പങ്കുവെക്കുന്നതാണ്.\n\n'
+          '*{{brand_name}}*\n`{{tagline}}`',
+      bodyEn: '👋 Hello *{{customer_name}}*,\n\n'
+          '*Order Confirmed (Cash on Delivery)* ✅\n\n'
+          '{{order_bill}}\n\n'
+          'Please keep the total amount ready in cash at the time of delivery.\n'
+          'We will share your {{courier_name}} tracking details once dispatched.\n\n'
+          '*{{brand_name}}*\n`{{tagline}}`',
+      bodyManglish: '👋 Namaskaram *{{customer_name}}*,\n\n'
+          '*Order Confirmed (Cash on Delivery)* ✅\n\n'
+          '{{order_bill}}\n\n'
+          'Parcel delivery samayathu thuka cash aayi kayyil karuthuka.\n'
+          'Dispatch cheytha udan {{courier_name}} Tracking ID share cheyyam.\n\n'
+          '*{{brand_name}}*\n`{{tagline}}`',
+    ),
+    const TemplateModel(
+      id: '14_promo_sample',
+      order: 14,
+      title: 'Order: Promotional Sample',
+      stage: 'promotion',
+      bodyMl: '👋 നമസ്കാരം *{{customer_name}}*,\n\n'
+          '*പ്രൊമോഷൻ / സൗജന്യ സാംപിൾ പാർസൽ തയ്യാറാണ്* 🎁\n\n'
+          '{{order_items}}\n\n'
+          '• *വിഭാഗം:* പ്രൊമോഷൻ സാംപിൾ (പേയ്മെന്റ് ആവശ്യമില്ല)\n'
+          '{{courier_name}} വഴി ഡിസ്പാച്ച് ചെയ്ത ഉടൻ Tracking ID പങ്കുവെക്കുന്നതാണ്.\n\n'
+          '*{{brand_name}}*\n`{{tagline}}`',
+      bodyEn: '👋 Hello *{{customer_name}}*,\n\n'
+          '*Promotional / Complimentary Parcel Confirmed* 🎁\n\n'
+          '{{order_items}}\n\n'
+          '• *Type:* Promotional Sample (No Payment Required)\n'
+          'We will share your {{courier_name}} tracking details once dispatched.\n\n'
+          '*{{brand_name}}*\n`{{tagline}}`',
+      bodyManglish: '👋 Namaskaram *{{customer_name}}*,\n\n'
+          '*Promotional / Free Sample Parcel Confirmed* 🎁\n\n'
+          '{{order_items}}\n\n'
+          '• *Type:* Promotion Sample (Payment venda)\n'
+          'Dispatch cheytha udan {{courier_name}} Tracking ID share cheyyam.\n\n'
+          '*{{brand_name}}*\n`{{tagline}}`',
+    ),
+    const TemplateModel(
+      id: '15_pos_receipt',
+      order: 15,
+      title: 'POS Bill Receipt',
+      stage: 'pos_receipt',
+      bodyMl: '*{{brand_name}} — ബിൽ ({{doc_number}})*\n\n'
+          '{{order_bill}}\n\n'
+          '{{upi_pay_link}}\n\n'
+          'ഞങ്ങളെ തിരഞ്ഞെടുത്തതിന് നന്ദി!',
+      bodyEn: '*{{brand_name}} — Bill Receipt ({{doc_number}})*\n\n'
+          '{{order_bill}}\n\n'
+          '{{upi_pay_link}}\n\n'
+          'Thank you for shopping with us!',
+      bodyManglish: '*{{brand_name}} — Bill ({{doc_number}})*\n\n'
+          '{{order_bill}}\n\n'
+          '{{upi_pay_link}}\n\n'
+          'Nandi! Veendum varika.',
+    ),
+    const TemplateModel(
+      id: '16_sale_document',
+      order: 16,
+      title: 'Estimate / Proforma / Challan',
+      stage: 'sale_document',
+      bodyMl: '*{{doc_type}} ({{doc_number}})*\n'
+          'കസ്റ്റമർ: {{party_name}}\n'
+          'തീയതി: {{doc_date}}\n'
+          'ഉൽപ്പന്നങ്ങൾ: {{pack_summary}}\n'
+          '*ആകെ തുക: {{total_amount}}*\n\n'
+          '{{upi_pay_link}}\n'
+          '— *{{brand_name}}*',
+      bodyEn: '*{{doc_type}} ({{doc_number}})*\n'
+          'Party: {{party_name}}\n'
+          'Date: {{doc_date}}\n'
+          'Items: {{pack_summary}}\n'
+          '*Total: {{total_amount}}*\n\n'
+          '{{upi_pay_link}}\n'
+          '— *{{brand_name}}*',
+      bodyManglish: '*{{doc_type}} ({{doc_number}})*\n'
+          'Party: {{party_name}}\n'
+          'Date: {{doc_date}}\n'
+          'Items: {{pack_summary}}\n'
+          '*Total: {{total_amount}}*\n\n'
+          '{{upi_pay_link}}\n'
+          '— *{{brand_name}}*',
+    ),
+    const TemplateModel(
+      id: '17_due_reminder',
+      order: 17,
+      title: 'Customer Pending Due Reminder',
+      stage: 'due_reminder',
+      bodyMl: 'നമസ്കാരം *{{party_name}}*,\n\n'
+          '*{{brand_name}}*-ൽ നിന്നുള്ള പേയ്മെന്റ് ഓർമ്മപ്പെടുത്തൽ.\n'
+          'താങ്കളുടെ ബാക്കി അടയ്ക്കാനുള്ള തുക: *{{balance_due}}*\n\n'
+          'സൗകര്യപ്രദമായ സമയത്ത് തുക അടയ്ക്കാൻ അഭ്യർത്ഥിക്കുന്നു.\n\n'
+          '{{upi_pay_link}}\n\n'
+          'നന്ദി!\n*{{brand_name}}*',
+      bodyEn: 'Hello *{{party_name}}*,\n\n'
+          'Gentle payment reminder from *{{brand_name}}*.\n'
+          'Your outstanding balance is *{{balance_due}}*.\n\n'
+          'Please remit at your earliest convenience.\n\n'
+          '{{upi_pay_link}}\n\n'
+          'Thank you!\n*{{brand_name}}*',
+      bodyManglish: 'Namaskaram *{{party_name}}*,\n\n'
+          '*{{brand_name}}*-il ninnulla payment reminder.\n'
+          'Thankalude balance amount: *{{balance_due}}*\n\n'
+          'Dayavayi ethrayum vegam payment cheyyuka.\n\n'
+          '{{upi_pay_link}}\n\n'
+          'Nandi!\n*{{brand_name}}*',
+    ),
+    const TemplateModel(
+      id: '18_ledger_summary',
+      order: 18,
+      title: 'Party Ledger Balance Summary',
+      stage: 'ledger_summary',
+      bodyMl: '*ലെഡ്ജർ സംഗ്രഹം ({{party_name}})*\n'
+          'ആകെ ബില്ല്: {{total_billed}}\n'
+          'ആകെ ലഭിച്ചത്: {{total_settled}}\n'
+          '*ബാക്കി തുക: {{closing_balance}}*\n\n'
+          '— *{{brand_name}}*',
+      bodyEn: '*LEDGER SUMMARY ({{party_name}})*\n'
+          'Total Billed: {{total_billed}}\n'
+          'Total Settled: {{total_settled}}\n'
+          '*Closing Balance: {{closing_balance}}*\n\n'
+          '— *{{brand_name}}*',
+      bodyManglish: '*LEDGER SUMMARY ({{party_name}})*\n'
+          'Total Billed: {{total_billed}}\n'
+          'Total Settled: {{total_settled}}\n'
+          '*Closing Balance: {{closing_balance}}*\n\n'
+          '— *{{brand_name}}*',
+    ),
+    const TemplateModel(
+      id: '19_purchase_order',
+      order: 19,
+      title: 'Supplier Purchase Order',
+      stage: 'purchase_order',
+      bodyMl: '*PURCHASE ORDER ({{doc_number}})*\n'
+          'സ്വീകർത്താവ്: {{party_name}}\n'
+          'തീയതി: {{doc_date}}\n'
+          'സാധനങ്ങൾ: {{pack_summary}}\n'
+          '*ആകെ തുക: {{total_amount}}*\n\n'
+          '— *{{brand_name}}*',
+      bodyEn: '*PURCHASE ORDER ({{doc_number}})*\n'
+          'To: {{party_name}}\n'
+          'Date: {{doc_date}}\n'
+          'Items: {{pack_summary}}\n'
+          '*Total: {{total_amount}}*\n\n'
+          '— *{{brand_name}}*',
+      bodyManglish: '*PURCHASE ORDER ({{doc_number}})*\n'
+          'To: {{party_name}}\n'
+          'Date: {{doc_date}}\n'
+          'Items: {{pack_summary}}\n'
+          '*Total: {{total_amount}}*\n\n'
+          '— *{{brand_name}}*',
+    ),
+    const TemplateModel(
+      id: '20_payment_voucher',
+      order: 20,
+      title: 'Payment Receipt / Advice Voucher',
+      stage: 'payment_voucher',
+      bodyMl: '*{{voucher_type}} ({{doc_number}})*\n'
+          'പാർട്ടി: {{party_name}}\n'
+          'തീയതി: {{doc_date}}\n'
+          'രീതി: {{payment_mode}} {{reference_no}}\n'
+          '*തുക: {{total_amount}}*\n'
+          '{{voucher_bills}}\n'
+          '— *{{brand_name}}*',
+      bodyEn: '*{{voucher_type}} ({{doc_number}})*\n'
+          'Party: {{party_name}}\n'
+          'Date: {{doc_date}}\n'
+          'Mode: {{payment_mode}} {{reference_no}}\n'
+          '*Amount: {{total_amount}}*\n'
+          '{{voucher_bills}}\n'
+          '— *{{brand_name}}*',
+      bodyManglish: '*{{voucher_type}} ({{doc_number}})*\n'
+          'Party: {{party_name}}\n'
+          'Date: {{doc_date}}\n'
+          'Mode: {{payment_mode}} {{reference_no}}\n'
+          '*Amount: {{total_amount}}*\n'
+          '{{voucher_bills}}\n'
+          '— *{{brand_name}}*',
+    ),
+    const TemplateModel(
+      id: '21_staff_payslip',
+      order: 21,
+      title: 'Staff Salary Payslip',
+      stage: 'staff_payslip',
+      bodyMl: '*{{brand_name}} — ശമ്പള സ്ലിപ്പ് ({{month_key}})*\n'
+          'സ്റ്റാഫ്: {{party_name}}\n'
+          '{{salary_breakdown}}\n'
+          '*ആകെ നൽകിയത്: {{net_payable}}*\n'
+          'സ്റ്റാറ്റസ്: {{payment_status}}',
+      bodyEn: '*{{brand_name}} — Salary Payslip ({{month_key}})*\n'
+          'Staff: {{party_name}}\n'
+          '{{salary_breakdown}}\n'
+          '*Net Paid: {{net_payable}}*\n'
+          'Status: {{payment_status}}',
+      bodyManglish: '*{{brand_name}} — Salary Payslip ({{month_key}})*\n'
+          'Staff: {{party_name}}\n'
+          '{{salary_breakdown}}\n'
+          '*Net Paid: {{net_payable}}*\n'
+          'Status: {{payment_status}}',
+    ),
   ];
 }

@@ -5,6 +5,7 @@ import '../models/product_model.dart';
 import '../models/template_model.dart';
 import '../services/app_strings.dart';
 import '../services/firestore_service.dart';
+import '../services/lakfa_seed_data.dart';
 import '../services/template_engine.dart';
 import '../services/ui_helpers.dart';
 import '../services/whatsapp_formatter.dart';
@@ -35,6 +36,7 @@ class TemplatesScreen extends StatefulWidget {
 class _TemplatesScreenState extends State<TemplatesScreen> {
   final _phoneCtrl = TextEditingController();
   String _selectedProductId = ''; // empty = All Products
+  String _linkFilter = 'all'; // 'all' | 'linked' | 'custom'
   final Map<String, String> _cardLang = {}; // tplId -> 'ml' | 'en' | 'manglish'
 
   @override
@@ -55,6 +57,41 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
     super.dispose();
   }
 
+  TemplateModel? _matchingSystemDefault(String templateId) {
+    for (final d in LakfaSeedData.templates) {
+      if (d.id == templateId) return d;
+    }
+    return null;
+  }
+
+  Future<void> _syncDefaultTemplates() async {
+    final s = widget.s;
+    final ok = await UiHelpers.confirmDialog(
+      context,
+      title: s.t('sync_default_templates'),
+      message: s.t('sync_defaults_confirm'),
+      confirmLabel: s.t('confirm'),
+      cancelLabel: s.t('cancel'),
+    );
+    if (!ok) return;
+    try {
+      final added = await widget.service
+          .syncMissingDefaultTemplates(restoreDeleted: true);
+      if (mounted) {
+        UiHelpers.showFeedback(
+          context,
+          added > 0
+              ? '${s.t("defaults_synced_msg")} ($added)'
+              : s.t('defaults_synced_msg'),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        UiHelpers.showFeedback(context, s.t('action_failed'), isError: true);
+      }
+    }
+  }
+
   Future<void> _openEditor([TemplateModel? existing]) async {
     final s = widget.s;
     final titleCtrl = TextEditingController(text: existing?.title ?? '');
@@ -65,6 +102,11 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
     String targetProductId = widget.products.any((p) => p.id == (existing?.productId ?? _selectedProductId))
         ? (existing?.productId ?? _selectedProductId)
         : '';
+    String selectedStage = TemplateEngine.normalizeStageForEditor(
+      existing?.stage ?? 'custom',
+    );
+    final systemDefault =
+        existing != null ? _matchingSystemDefault(existing.id) : null;
     int activeLangTab = 0; // 0=ML, 1=EN, 2=Manglish
 
     final bodyFocus = FocusNode();
@@ -143,6 +185,34 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                               fontSize: 16, fontWeight: FontWeight.w800),
                         ),
                       ),
+                      if (systemDefault != null)
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            foregroundColor: Colors.indigo.shade700,
+                          ),
+                          onPressed: () {
+                            setModalState(() {
+                              titleCtrl.text = systemDefault.title;
+                              mlCtrl.text = systemDefault.bodyMl;
+                              enCtrl.text = systemDefault.bodyEn;
+                              manglishCtrl.text = systemDefault.bodyManglish;
+                              selectedStage =
+                                  TemplateEngine.normalizeStageForEditor(
+                                systemDefault.stage,
+                              );
+                              prevBodies[0] = mlCtrl.text;
+                              prevBodies[1] = enCtrl.text;
+                              prevBodies[2] = manglishCtrl.text;
+                            });
+                          },
+                          icon: const Icon(Icons.restore_rounded, size: 16),
+                          label: Text(
+                            s.t('restore_default_tpl'),
+                            style: const TextStyle(
+                                fontSize: 11.5, fontWeight: FontWeight.w700),
+                          ),
+                        ),
                       TextButton.icon(
                         style: TextButton.styleFrom(
                           visualDensity: VisualDensity.compact,
@@ -175,6 +245,74 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                       border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10)),
                     ),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedStage,
+                    isDense: true,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: s.t('link_to_stage'),
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                    ),
+                    items: TemplateEngine.stageOptions
+                        .map(
+                          (opt) => DropdownMenuItem(
+                            value: opt.stage,
+                            child: Text(
+                              opt.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: opt.stage == 'custom'
+                                    ? FontWeight.w500
+                                    : FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) {
+                        setModalState(() => selectedStage = v);
+                      }
+                    },
+                  ),
+                  Builder(
+                    builder: (_) {
+                      if (selectedStage == 'custom') {
+                        return const SizedBox.shrink();
+                      }
+                      final conflicts = widget.templates
+                          .where(
+                            (t) =>
+                                t.id != (existing?.id ?? '') &&
+                                t.stage == selectedStage &&
+                                t.productId == targetProductId,
+                          )
+                          .toList();
+                      if (conflicts.isEmpty) return const SizedBox.shrink();
+                      return Container(
+                        margin: const EdgeInsets.only(top: 6),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.amber.shade300),
+                        ),
+                        child: Text(
+                          '${s.t("replace_link_notice")} ${conflicts.map((c) => c.title).join(", ")}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.amber.shade900,
+                          ),
+                        ),
+                      );
+                    },
                   ),
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
@@ -575,18 +713,30 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                                 }
                                 setModalState(() => saving = true);
                                 try {
-                                  await widget.service
-                                      .saveTemplate(TemplateModel(
-                                    id: existing?.id ?? '',
-                                    order: existing?.order ??
-                                        (widget.templates.length + 1),
-                                    title: titleCtrl.text.trim(),
-                                    stage: existing?.stage ?? 'custom',
-                                    bodyMl: mlCtrl.text,
-                                    bodyEn: enCtrl.text,
-                                    bodyManglish: manglishCtrl.text,
-                                    productId: targetProductId,
-                                  ));
+                                  final unlinkList = selectedStage == 'custom'
+                                      ? const <TemplateModel>[]
+                                      : widget.templates
+                                          .where(
+                                            (t) =>
+                                                t.id != (existing?.id ?? '') &&
+                                                t.stage == selectedStage &&
+                                                t.productId == targetProductId,
+                                          )
+                                          .toList();
+                                  await widget.service.saveTemplate(
+                                    TemplateModel(
+                                      id: existing?.id ?? '',
+                                      order: existing?.order ??
+                                          (widget.templates.length + 1),
+                                      title: titleCtrl.text.trim(),
+                                      stage: selectedStage,
+                                      bodyMl: mlCtrl.text,
+                                      bodyEn: enCtrl.text,
+                                      bodyManglish: manglishCtrl.text,
+                                      productId: targetProductId,
+                                    ),
+                                    unlinkTemplates: unlinkList,
+                                  );
                                   if (ctx.mounted) Navigator.pop(ctx);
                                   if (mounted) {
                                     UiHelpers.showFeedback(
@@ -674,9 +824,15 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
             );
 
     final visibleTemplates = widget.templates.where((t) {
-      if (t.productId.isEmpty) return true;
-      if (safeSelectedId.isEmpty) return true;
-      return t.productId == safeSelectedId;
+      if (t.productId.isNotEmpty &&
+          safeSelectedId.isNotEmpty &&
+          t.productId != safeSelectedId) {
+        return false;
+      }
+      final isLinked = TemplateEngine.isLinkedStage(t.stage);
+      if (_linkFilter == 'linked' && !isLinked) return false;
+      if (_linkFilter == 'custom' && isLinked) return false;
+      return true;
     }).toList();
 
     return Scaffold(
@@ -692,94 +848,146 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
               ),
             ),
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-            child: SizedBox(
-              height: CompactButtonStyles.searchHeight,
-              child: Row(
-                children: [
-                  Expanded(
-                    flex: 5,
-                    child: SizedBox(
-                      height: CompactButtonStyles.searchHeight,
-                      child: TextField(
-                        controller: _phoneCtrl,
-                        keyboardType: TextInputType.phone,
-                        style: const TextStyle(fontSize: 12.5),
-                        onChanged: (_) => setState(() {}),
-                        decoration: InputDecoration(
-                          hintText: s.t('quick_phone'),
-                          hintStyle: TextStyle(
-                              fontSize: 12, color: Colors.grey.shade500),
-                          prefixIcon:
-                              const Icon(Icons.phone_outlined, size: 17),
-                          prefixIconConstraints:
-                              const BoxConstraints(minWidth: 34, minHeight: 34),
-                          suffixIcon: _phoneCtrl.text.isNotEmpty
-                              ? IconButton(
-                                  padding: EdgeInsets.zero,
-                                  constraints: const BoxConstraints(
-                                      minWidth: 28, minHeight: 28),
-                                  icon: const Icon(Icons.close, size: 15),
-                                  onPressed: () {
-                                    _phoneCtrl.clear();
-                                    setState(() {});
-                                  },
-                                )
-                              : null,
-                          isDense: true,
-                          filled: true,
-                          fillColor: const Color(0xFFF8FAFC),
-                          contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 8),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(9),
-                            borderSide: const BorderSide(color: Colors.black12),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(9),
-                            borderSide: BorderSide(
-                              color: Theme.of(context).colorScheme.primary,
-                              width: 1.3,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  height: CompactButtonStyles.searchHeight,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        flex: 5,
+                        child: SizedBox(
+                          height: CompactButtonStyles.searchHeight,
+                          child: TextField(
+                            controller: _phoneCtrl,
+                            keyboardType: TextInputType.phone,
+                            style: const TextStyle(fontSize: 12.5),
+                            onChanged: (_) => setState(() {}),
+                            decoration: InputDecoration(
+                              hintText: s.t('quick_phone'),
+                              hintStyle: TextStyle(
+                                  fontSize: 12, color: Colors.grey.shade500),
+                              prefixIcon:
+                                  const Icon(Icons.phone_outlined, size: 17),
+                              prefixIconConstraints: const BoxConstraints(
+                                  minWidth: 34, minHeight: 34),
+                              suffixIcon: _phoneCtrl.text.isNotEmpty
+                                  ? IconButton(
+                                      padding: EdgeInsets.zero,
+                                      constraints: const BoxConstraints(
+                                          minWidth: 28, minHeight: 28),
+                                      icon: const Icon(Icons.close, size: 15),
+                                      onPressed: () {
+                                        _phoneCtrl.clear();
+                                        setState(() {});
+                                      },
+                                    )
+                                  : null,
+                              isDense: true,
+                              filled: true,
+                              fillColor: const Color(0xFFF8FAFC),
+                              contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 8),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(9),
+                                borderSide:
+                                    const BorderSide(color: Colors.black12),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(9),
+                                borderSide: BorderSide(
+                                  color: Theme.of(context).colorScheme.primary,
+                                  width: 1.3,
+                                ),
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(9),
+                              ),
                             ),
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(9),
                           ),
                         ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    flex: 6,
-                    child: CompactDropdownBox<String>(
-                      value: safeSelectedId,
-                      isExpanded: true,
-                      items: [
-                        DropdownMenuItem(
-                          value: '',
-                          child: Text(
-                            s.t('all_products'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        ...activeProducts.map(
-                          (p) => DropdownMenuItem(
-                            value: p.id,
-                            child: Text(
-                              p.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                      const SizedBox(width: 6),
+                      Expanded(
+                        flex: 6,
+                        child: CompactDropdownBox<String>(
+                          value: safeSelectedId,
+                          isExpanded: true,
+                          items: [
+                            DropdownMenuItem(
+                              value: '',
+                              child: Text(
+                                s.t('all_products'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
+                            ...activeProducts.map(
+                              (p) => DropdownMenuItem(
+                                value: p.id,
+                                child: Text(
+                                  p.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                          ],
+                          onChanged: (v) =>
+                              setState(() => _selectedProductId = v ?? ''),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SegmentedButton<String>(
+                        showSelectedIcon: false,
+                        style: ButtonStyle(
+                          visualDensity: VisualDensity.compact,
+                          padding: WidgetStateProperty.all(
+                            const EdgeInsets.symmetric(horizontal: 6),
+                          ),
+                          textStyle: WidgetStateProperty.all(
+                            const TextStyle(
+                                fontSize: 11.5, fontWeight: FontWeight.w700),
                           ),
                         ),
-                      ],
-                      onChanged: (v) =>
-                          setState(() => _selectedProductId = v ?? ''),
+                        segments: [
+                          ButtonSegment(
+                            value: 'all',
+                            label: Text(s.t('filter_all_templates')),
+                          ),
+                          ButtonSegment(
+                            value: 'linked',
+                            label: Text(s.t('filter_linked_templates')),
+                          ),
+                          ButtonSegment(
+                            value: 'custom',
+                            label: Text(s.t('filter_custom_templates')),
+                          ),
+                        ],
+                        selected: {_linkFilter},
+                        onSelectionChanged: (sel) =>
+                            setState(() => _linkFilter = sel.first),
+                      ),
                     ),
-                  ),
-                ],
-              ),
+                    const SizedBox(width: 6),
+                    OutlinedButton.icon(
+                      style: CompactButtonStyles.outlined(fg: primary),
+                      onPressed: _syncDefaultTemplates,
+                      icon: const Icon(Icons.auto_fix_high_rounded, size: 14),
+                      label: CompactButtonStyles.singleLineLabel(
+                        s.t('sync_default_templates'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
           Expanded(
@@ -795,6 +1003,8 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                   body: tpl.bodyForLang(lang),
                   selectedProduct: selectedProduct,
                 );
+                final isLinked = TemplateEngine.isLinkedStage(tpl.stage);
+                final isSystemDefault = _matchingSystemDefault(tpl.id) != null;
 
                 return Container(
                   margin: const EdgeInsets.only(bottom: 8),
@@ -833,11 +1043,70 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                         style: const TextStyle(
                             fontWeight: FontWeight.w700, fontSize: 13),
                       ),
-                      subtitle: tpl.productId.isNotEmpty
-                          ? Text(
-                              s.t('product_specific_badge'),
-                              style: TextStyle(
-                                  fontSize: 10, color: Colors.orange.shade800),
+                      subtitle: (isLinked ||
+                              isSystemDefault ||
+                              tpl.productId.isNotEmpty)
+                          ? Padding(
+                              padding: const EdgeInsets.only(top: 3),
+                              child: Wrap(
+                                spacing: 4,
+                                runSpacing: 3,
+                                children: [
+                                  if (isLinked)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: primary.withValues(alpha: 0.1),
+                                        borderRadius: BorderRadius.circular(5),
+                                      ),
+                                      child: Text(
+                                        '${s.t("linked_badge")}: ${TemplateEngine.stageOptionLabel(tpl.stage)}',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                          color: primary,
+                                        ),
+                                      ),
+                                    ),
+                                  if (isSystemDefault)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: Colors.blueGrey.shade50,
+                                        borderRadius: BorderRadius.circular(5),
+                                        border: Border.all(
+                                            color: Colors.blueGrey.shade200),
+                                      ),
+                                      child: Text(
+                                        s.t('default_tpl_badge'),
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                          color: Colors.blueGrey.shade700,
+                                        ),
+                                      ),
+                                    ),
+                                  if (tpl.productId.isNotEmpty)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: Colors.orange.shade50,
+                                        borderRadius: BorderRadius.circular(5),
+                                      ),
+                                      child: Text(
+                                        s.t('product_specific_badge'),
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                          color: Colors.orange.shade800,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
                             )
                           : null,
                       children: [
