@@ -5,6 +5,7 @@ import '../models/business_profile.dart';
 import '../models/order_model.dart';
 import '../models/product_model.dart';
 import '../services/app_strings.dart';
+import '../services/file_export_bridge.dart';
 import '../services/firestore_service.dart';
 import '../services/pdf_document_service.dart';
 import '../services/template_engine.dart';
@@ -114,36 +115,24 @@ class _BillsScreenState extends State<BillsScreen> {
     required Future<Uint8List> Function() buildBytes,
   }) async {
     final s = widget.s;
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                title,
-                style:
-                    const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: () => Navigator.pop(ctx, 'download'),
-                icon: const Icon(Icons.download_rounded, size: 18),
-                label: Text(s.t('download_pdf')),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: () => Navigator.pop(ctx, 'print'),
-                icon: const Icon(Icons.print_rounded, size: 18),
-                label: Text(s.t('print_preview_a4')),
-              ),
-            ],
-          ),
+    final action = await FileExportBridge.showCenteredActionDialog<String>(
+      context,
+      title: title,
+      subtitle: filename,
+      closeTooltip: s.t('close'),
+      actions: [
+        CenteredRowDialogAction<String>(
+          value: 'download',
+          icon: Icons.download_rounded,
+          label: s.t('btn_download'),
+          filled: true,
         ),
-      ),
+        CenteredRowDialogAction<String>(
+          value: 'print',
+          icon: Icons.print_rounded,
+          label: s.t('btn_print'),
+        ),
+      ],
     );
     if (action == null) return;
     await _exportPdf(

@@ -1193,6 +1193,17 @@ class AppStrings {
     'signature_updated_msg': 'Authorised signature updated!',
     'save_customer_only': 'Save Customer Only',
     'cloud_sync_notice': 'Sign in to keep mobile and desktop synced in real time with offline cache.',
+    'send_status_whatsapp_title': 'Send WhatsApp Update?',
+    'send_status_whatsapp_msg': 'Send the WhatsApp message for',
+    'save_and_send_inquiry': 'Save & Send Inquiry',
+    'save_and_send_confirmed': 'Save & Send Confirm',
+    'save_and_send_delivered': 'Save & Send Delivered',
+    'save_and_send_rto': 'Save & Send RTO',
+    'btn_download': 'Download',
+    'btn_print': 'Print',
+    'btn_share': 'Share',
+    'btn_thermal': 'Thermal',
+    'btn_copy': 'Copy',
   };
 
   static const Map<String, String> _ml = {
@@ -2379,5 +2390,16 @@ class AppStrings {
     'signature_updated_msg': 'അംഗീകൃത ഒപ്പ് അപ്‌ഡേറ്റ് ചെയ്തു!',
     'save_customer_only': 'Save Customer Only',
     'cloud_sync_notice': 'Sign in to keep mobile and desktop synced in real time with offline cache.',
+    'send_status_whatsapp_title': 'Send WhatsApp Update?',
+    'send_status_whatsapp_msg': 'Send the WhatsApp message for',
+    'save_and_send_inquiry': 'Save & Send Inquiry',
+    'save_and_send_confirmed': 'Save & Send Confirm',
+    'save_and_send_delivered': 'Save & Send Delivered',
+    'save_and_send_rto': 'Save & Send RTO',
+    'btn_download': 'Download',
+    'btn_print': 'Print',
+    'btn_share': 'Share',
+    'btn_thermal': 'Thermal',
+    'btn_copy': 'Copy',
   };
 }

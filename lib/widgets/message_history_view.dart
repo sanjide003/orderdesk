@@ -596,6 +596,8 @@ class _OrderReadyMessageBanner extends StatelessWidget {
                     final dueAmt = order.balanceDue > 0.01
                         ? order.balanceDue
                         : order.totalAmount;
+                    final fallbackMeta =
+                        TemplateEngine.defaultStageMetadata(built.stage);
                     WhatsAppService.sendOrderMessage(
                       phone: order.phone,
                       message: built.message,
@@ -610,14 +612,9 @@ class _OrderReadyMessageBanner extends StatelessWidget {
                       logMeta: WhatsAppLogMeta(
                         recipientName: order.customerName,
                         orderId: order.id,
-                        templateId: built.template?.id ??
-                            (built.stage == 'promotion'
-                                ? 'promo_confirm'
-                                : 'cod_confirm'),
-                        templateTitle: built.template?.title ??
-                            (built.stage == 'promotion'
-                                ? 'Promotion Dispatch'
-                                : 'COD Confirmation'),
+                        templateId: built.template?.id ?? fallbackMeta.id,
+                        templateTitle:
+                            built.template?.title ?? fallbackMeta.title,
                         stage: built.stage,
                         lang: profile.appLanguage,
                         mode: 'order_stage',

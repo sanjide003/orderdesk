@@ -439,6 +439,16 @@ class _ProductionScreenState extends State<ProductionScreen>
                                     );
                                     if (!ok) return;
                                   }
+                                  if (existing != null) {
+                                    final ok = await UiHelpers.confirmDialog(
+                                      ctx,
+                                      title: s.t('confirm_save'),
+                                      message: s.t('save_changes_q'),
+                                      confirmLabel: s.t('save'),
+                                      cancelLabel: s.t('cancel'),
+                                    );
+                                    if (!ok) return;
+                                  }
                                   setModal(() => saving = true);
                                   try {
                                     final bom = ProductBomModel(

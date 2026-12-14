@@ -26,12 +26,173 @@ class ShareMediaAttachment {
   });
 }
 
+class CenteredRowDialogAction<T> {
+  final T value;
+  final IconData icon;
+  final String label;
+  final bool filled;
+  final Color? color;
+
+  const CenteredRowDialogAction({
+    required this.value,
+    required this.icon,
+    required this.label,
+    this.filled = false,
+    this.color,
+  });
+}
+
 class FileExportBridge {
   static const String xlsxMime =
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   static const String csvMime = 'text/csv';
   static const String jsonMime = 'application/json';
   static const String pdfMime = 'application/pdf';
+
+  /// Centered dialog with all action buttons arranged in a single horizontal row
+  /// on both mobile phones and desktop viewports.
+  static Future<T?> showCenteredActionDialog<T>(
+    BuildContext context, {
+    required String title,
+    String? subtitle,
+    String? closeTooltip,
+    required List<CenteredRowDialogAction<T>> actions,
+  }) {
+    final primary = Theme.of(context).colorScheme.primary;
+    return showDialog<T>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        insetPadding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 24),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 12, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF0F172A),
+                              ),
+                            ),
+                            if (subtitle != null &&
+                                subtitle.trim().isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                subtitle.trim(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: Colors.grey.shade600,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: closeTooltip ?? 'Close',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    for (int i = 0; i < actions.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 8),
+                      Expanded(
+                        child: _buildCenteredRowButton<T>(
+                          ctx,
+                          action: actions[i],
+                          defaultPrimary: primary,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  static Widget _buildCenteredRowButton<T>(
+    BuildContext ctx, {
+    required CenteredRowDialogAction<T> action,
+    required Color defaultPrimary,
+  }) {
+    final accent = action.color ?? defaultPrimary;
+    final content = FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(action.icon, size: 16),
+          const SizedBox(width: 5),
+          Text(
+            action.label,
+            maxLines: 1,
+            softWrap: false,
+            style: const TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+    if (action.filled) {
+      return FilledButton(
+        style: FilledButton.styleFrom(
+          backgroundColor: accent,
+          foregroundColor: Colors.white,
+          minimumSize: const Size(0, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+        onPressed: () => Navigator.pop(ctx, action.value),
+        child: content,
+      );
+    }
+    return OutlinedButton(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: accent,
+        side: BorderSide(color: accent.withValues(alpha: 0.45)),
+        minimumSize: const Size(0, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+      onPressed: () => Navigator.pop(ctx, action.value),
+      child: content,
+    );
+  }
 
   /// Downloads bytes directly on Web (Blob download) or opens Save dialog on Android/Desktop,
   /// and falls back gracefully to system Share sheet if Save returns null.
@@ -162,8 +323,7 @@ class FileExportBridge {
     }
   }
 
-  /// Presents a clean Save/Download vs Share action modal for Excel, CSV, or JSON files,
-  /// ensuring both real file saving and instant sharing on Web & Android.
+  /// Presents a centered single-row Save/Download, Share, and Copy dialog for Excel, CSV, or JSON files.
   static Future<void> saveOrShareExport(
     BuildContext context, {
     required Uint8List bytes,
@@ -175,52 +335,30 @@ class FileExportBridge {
   }) async {
     if (bytes.isEmpty) return;
 
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                title ?? filename,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                filename,
-                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-              ),
-              const SizedBox(height: 14),
-              FilledButton.icon(
-                onPressed: () => Navigator.pop(ctx, 'download'),
-                icon: const Icon(Icons.download_rounded, size: 18),
-                label: Text(s?.t('download_file') ?? 'Download / Save File'),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: () => Navigator.pop(ctx, 'share'),
-                icon: const Icon(Icons.share_rounded, size: 18),
-                label: Text(s?.t('share_file') ?? 'Share File'),
-              ),
-              if (copyableText != null && copyableText.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                TextButton.icon(
-                  onPressed: () => Navigator.pop(ctx, 'copy'),
-                  icon: const Icon(Icons.copy_rounded, size: 17),
-                  label: Text(s?.t('copy_text') ?? 'Copy Raw Text'),
-                ),
-              ],
-            ],
-          ),
+    final action = await showCenteredActionDialog<String>(
+      context,
+      title: title ?? filename,
+      subtitle: title != null ? filename : null,
+      closeTooltip: s?.t('close') ?? 'Close',
+      actions: [
+        CenteredRowDialogAction<String>(
+          value: 'download',
+          icon: Icons.download_rounded,
+          label: s?.t('btn_download') ?? 'Download',
+          filled: true,
         ),
-      ),
+        CenteredRowDialogAction<String>(
+          value: 'share',
+          icon: Icons.share_rounded,
+          label: s?.t('btn_share') ?? 'Share',
+        ),
+        if (copyableText != null && copyableText.isNotEmpty)
+          CenteredRowDialogAction<String>(
+            value: 'copy',
+            icon: Icons.copy_rounded,
+            label: s?.t('btn_copy') ?? 'Copy',
+          ),
+      ],
     );
 
     if (action == null) return;
@@ -277,7 +415,7 @@ class FileExportBridge {
     );
   }
 
-  /// Unified PDF download/print sheet usable across every module.
+  /// Centered single-row PDF download/print/share dialog usable across every module.
   static Future<void> presentPdfActions(
     BuildContext context, {
     required Uint8List bytes,
@@ -286,45 +424,29 @@ class FileExportBridge {
     AppStrings? s,
   }) async {
     if (bytes.isEmpty) return;
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                title ?? filename,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: () => Navigator.pop(ctx, 'download'),
-                icon: const Icon(Icons.download_rounded, size: 18),
-                label: Text(s?.t('download_pdf') ?? 'Download PDF'),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: () => Navigator.pop(ctx, 'print'),
-                icon: const Icon(Icons.print_rounded, size: 18),
-                label: Text(s?.t('print_preview_a4') ?? 'Print / Preview A4'),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: () => Navigator.pop(ctx, 'share'),
-                icon: const Icon(Icons.share_rounded, size: 18),
-                label: Text(s?.t('share_file') ?? 'Share PDF'),
-              ),
-            ],
-          ),
+    final action = await showCenteredActionDialog<String>(
+      context,
+      title: title ?? filename,
+      subtitle: title != null ? filename : null,
+      closeTooltip: s?.t('close') ?? 'Close',
+      actions: [
+        CenteredRowDialogAction<String>(
+          value: 'download',
+          icon: Icons.download_rounded,
+          label: s?.t('btn_download') ?? 'Download',
+          filled: true,
         ),
-      ),
+        CenteredRowDialogAction<String>(
+          value: 'print',
+          icon: Icons.print_rounded,
+          label: s?.t('btn_print') ?? 'Print',
+        ),
+        CenteredRowDialogAction<String>(
+          value: 'share',
+          icon: Icons.share_rounded,
+          label: s?.t('btn_share') ?? 'Share',
+        ),
+      ],
     );
     if (action == null) return;
     if (action == 'download') {

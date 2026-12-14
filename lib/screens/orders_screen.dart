@@ -195,33 +195,49 @@ class _OrdersScreenState extends State<OrdersScreen> {
       ),
     );
 
+    final newTrack = trackingCtrl.text.trim();
+    final rtoLoss = double.tryParse(rtoLossCtrl.text.trim()) ?? 0;
+    rtoLossCtrl.dispose();
+    trackingCtrl.dispose();
+
     if (confirmed == true) {
       if (selectedStatus == 'RTO') {
         try {
-          final loss = double.tryParse(rtoLossCtrl.text.trim()) ?? 0;
           await widget.service.recordRtoOrder(
             order,
-            rtoLossCharge: loss,
+            rtoLossCharge: rtoLoss,
             restoreStock: widget.profile.autoDeductStockOnOrderConfirm,
           );
+          if (newTrack.isNotEmpty && newTrack != order.trackingId) {
+            await widget.service.updateOrderStatus(
+              orderId: order.id,
+              status: 'RTO',
+              trackingId: newTrack,
+            );
+          }
           await widget.service.logAudit(
             action: 'MARK_RTO',
             entityType: 'order',
             entityId: order.id,
             summary:
-                '${order.displayInvoiceNumber} -> RTO (Freight loss ₹${loss.toStringAsFixed(0)})',
+                '${order.displayInvoiceNumber} -> RTO (Freight loss ₹${rtoLoss.toStringAsFixed(0)})',
           );
           if (mounted) {
             UiHelpers.showFeedback(context, s.t('rto_recorded'));
           }
+          await _promptStatusWhatsApp(
+            order.copyWith(
+              status: 'RTO',
+              trackingId: newTrack,
+              rtoLossCharge: rtoLoss,
+            ),
+          );
         } catch (_) {
           if (mounted) {
             UiHelpers.showFeedback(context, s.t('action_failed'),
                 isError: true);
           }
         }
-        rtoLossCtrl.dispose();
-        trackingCtrl.dispose();
         return;
       }
 
@@ -238,15 +254,13 @@ class _OrdersScreenState extends State<OrdersScreen> {
             isError: true,
           );
         }
-        rtoLossCtrl.dispose();
-        trackingCtrl.dispose();
         return;
       }
       try {
         await widget.service.updateOrderStatus(
           orderId: order.id,
           status: selectedStatus,
-          trackingId: trackingCtrl.text.trim(),
+          trackingId: newTrack,
         );
         await widget.service.syncOrderFinishedStock(
           orderId: order.id,
@@ -264,14 +278,46 @@ class _OrdersScreenState extends State<OrdersScreen> {
               : s.t('status_updated');
           UiHelpers.showFeedback(context, msg);
         }
+        await _promptStatusWhatsApp(
+          order.copyWith(
+            status: selectedStatus,
+            trackingId: newTrack,
+            reviewSent:
+                selectedStatus == 'Review Sent' ? true : order.reviewSent,
+          ),
+        );
       } catch (_) {
         if (mounted) {
           UiHelpers.showFeedback(context, s.t('action_failed'), isError: true);
         }
       }
     }
-    rtoLossCtrl.dispose();
-    trackingCtrl.dispose();
+  }
+
+  Future<void> _promptStatusWhatsApp(OrderModel updatedOrder) async {
+    if (!mounted || updatedOrder.phone.trim().isEmpty) return;
+    final s = widget.s;
+    final ok = await UiHelpers.confirmDialog(
+      context,
+      title: s.t('send_status_whatsapp_title'),
+      message:
+          '${s.t("send_status_whatsapp_msg")} "${updatedOrder.status}" -> ${updatedOrder.customerName}?',
+      confirmLabel: s.t('send_whatsapp'),
+      cancelLabel: s.t('later'),
+    );
+    if (!ok || !mounted) return;
+    final stage = TemplateEngine.resolveOrderStage(
+      orderStatus: updatedOrder.status,
+      paymentStatus: updatedOrder.paymentStatus,
+      paymentMode: updatedOrder.paymentMode,
+      hasItems: updatedOrder.items.isNotEmpty,
+      isPromotional: updatedOrder.isPromotional,
+    );
+    await _openStageWhatsApp(
+      updatedOrder,
+      stage,
+      trackingIdOverride: updatedOrder.trackingId,
+    );
   }
 
   Future<void> _openPaymentDialog(OrderModel order) async {
@@ -598,6 +644,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
     }
 
     bool saving = false;
+    OrderModel? savedUpdatedOrder;
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -1245,7 +1292,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                             }
                             setModalState(() => saving = true);
                             try {
-                              await widget.service.saveOrder(order.copyWith(
+                              final updated = order.copyWith(
                                 customerName: nameCtrl.text.trim().isEmpty
                                     ? order.customerName
                                     : nameCtrl.text.trim(),
@@ -1287,7 +1334,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                         : (order.paidAt ?? DateTime.now()),
                                 trackingId: trackCtrl.text.trim(),
                                 notes: notesCtrl.text.trim(),
-                              ));
+                              );
+                              await widget.service.saveOrder(updated);
                               await widget.service.syncOrderFinishedStock(
                                 orderId: order.id,
                                 autoDeductEnabled:
@@ -1300,6 +1348,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                 summary:
                                     '${order.displayInvoiceNumber} · ${nameCtrl.text.trim()} · ₹${finalTotal.toStringAsFixed(0)}',
                               );
+                              savedUpdatedOrder = updated;
                               if (ctx.mounted) Navigator.pop(ctx);
                               if (mounted) {
                                 final msg = shortages.isNotEmpty
@@ -1330,6 +1379,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
         },
       ),
     );
+    if (savedUpdatedOrder != null && savedUpdatedOrder!.status != order.status) {
+      await _promptStatusWhatsApp(savedUpdatedOrder!);
+    }
     nameCtrl.dispose();
     phoneCtrl.dispose();
     addrCtrl.dispose();
@@ -1388,6 +1440,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
     );
     final dueAmt =
         order.balanceDue > 0.01 ? order.balanceDue : order.totalAmount;
+    final fallbackMeta = TemplateEngine.defaultStageMetadata(built.stage);
     await WhatsAppService.sendOrderMessage(
       phone: order.phone,
       message: built.message,
@@ -1404,12 +1457,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
       logMeta: WhatsAppLogMeta(
         recipientName: order.customerName,
         orderId: order.id,
-        templateId: built.template?.id ??
-            (built.stage == 'promotion' ? 'promo_confirm' : 'cod_confirm'),
-        templateTitle: built.template?.title ??
-            (built.stage == 'promotion'
-                ? 'Promotion Dispatch'
-                : 'COD Confirmation'),
+        templateId: built.template?.id ?? fallbackMeta.id,
+        templateTitle: built.template?.title ?? fallbackMeta.title,
         stage: built.stage,
         lang: lang,
         mode: 'order_stage',
@@ -1424,44 +1473,32 @@ class _OrdersScreenState extends State<OrdersScreen> {
     OrderModel? thermalOrder,
   }) async {
     final s = widget.s;
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(title,
-                  style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 12),
-              if (thermalOrder != null) ...[
-                FilledButton.icon(
-                  onPressed: () => Navigator.pop(ctx, 'thermal'),
-                  icon: const Icon(Icons.bluetooth_connected_rounded, size: 18),
-                  label: Text(
-                    '${s.t("thermal_print_direct")} (${widget.profile.thermalPaperWidthMm}mm)',
-                  ),
-                ),
-                const SizedBox(height: 8),
-              ],
-              FilledButton.icon(
-                onPressed: () => Navigator.pop(ctx, 'download'),
-                icon: const Icon(Icons.download_rounded, size: 18),
-                label: Text(s.t('download_pdf')),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: () => Navigator.pop(ctx, 'print'),
-                icon: const Icon(Icons.print_rounded, size: 18),
-                label: Text(s.t('print_preview_a4')),
-              ),
-            ],
+    final action = await FileExportBridge.showCenteredActionDialog<String>(
+      context,
+      title: title,
+      subtitle: filename,
+      closeTooltip: s.t('close'),
+      actions: [
+        if (thermalOrder != null)
+          CenteredRowDialogAction<String>(
+            value: 'thermal',
+            icon: Icons.bluetooth_connected_rounded,
+            label:
+                '${s.t("btn_thermal")} ${widget.profile.thermalPaperWidthMm}mm',
+            filled: true,
           ),
+        CenteredRowDialogAction<String>(
+          value: 'download',
+          icon: Icons.download_rounded,
+          label: s.t('btn_download'),
+          filled: thermalOrder == null,
         ),
-      ),
+        CenteredRowDialogAction<String>(
+          value: 'print',
+          icon: Icons.print_rounded,
+          label: s.t('btn_print'),
+        ),
+      ],
     );
     if (action == null) return;
     if (action == 'thermal' && thermalOrder != null && mounted) {
@@ -1700,62 +1737,6 @@ class _OrdersScreenState extends State<OrdersScreen> {
         'dispatched',
         trackingIdOverride: trackingId,
       );
-    } catch (_) {
-      if (mounted) {
-        UiHelpers.showFeedback(context, s.t('action_failed'), isError: true);
-      }
-    }
-  }
-
-  Future<void> _quickSendReview(OrderModel order) async {
-    if (_checkPeriodLocked(order)) return;
-    final s = widget.s;
-    final ok = await UiHelpers.confirmDialog(
-      context,
-      title: s.t('send_review'),
-      message: s.t('confirm_send_review_q'),
-      confirmLabel: s.t('confirm'),
-      cancelLabel: s.t('cancel'),
-    );
-    if (!ok) return;
-    final shortages = _checkShortagesFor(
-      order,
-      targetStatus: 'Review Sent',
-      targetItems: order.items,
-    );
-    if (shortages.isNotEmpty && widget.profile.blockInsufficientStock) {
-      if (mounted) {
-        UiHelpers.showFeedback(
-          context,
-          _formatShortageMessage(s, shortages),
-          isError: true,
-        );
-      }
-      return;
-    }
-    try {
-      await widget.service.updateOrderStatus(
-        orderId: order.id,
-        status: 'Review Sent',
-        reviewSent: true,
-      );
-      await widget.service.syncOrderFinishedStock(
-        orderId: order.id,
-        autoDeductEnabled: widget.profile.autoDeductStockOnOrderConfirm,
-      );
-      await widget.service.logAudit(
-        action: 'REVIEW_SENT',
-        entityType: 'order',
-        entityId: order.id,
-        summary: '${order.displayInvoiceNumber} -> Review Sent',
-      );
-      if (mounted) {
-        final msg = shortages.isNotEmpty
-            ? '${s.t('status_updated')} — ${s.t('shortage_warning')}'
-            : s.t('status_updated');
-        UiHelpers.showFeedback(context, msg);
-      }
-      await _openStageWhatsApp(order, 'review');
     } catch (_) {
       if (mounted) {
         UiHelpers.showFeedback(context, s.t('action_failed'), isError: true);
@@ -2125,7 +2106,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
                           _paymentStatusColor(order.paymentStatus);
                       final canDispatch = order.status != 'Dispatched' &&
                           order.status != 'Delivered' &&
-                          order.status != 'Review Sent';
+                          order.status != 'Review Sent' &&
+                          order.status != 'RTO';
 
                       return Container(
                         margin: const EdgeInsets.only(bottom: 8),
@@ -2465,10 +2447,6 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                 hasItems: order.items.isNotEmpty,
                                 isPromotional: order.isPromotional,
                               );
-                              final needReview =
-                                  (order.status == 'Dispatched' ||
-                                          order.status == 'Delivered') &&
-                                      !order.reviewSent;
 
                               return Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2541,6 +2519,15 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                       const SizedBox(width: 4),
                                       Expanded(
                                         child: _CompactOrderActionBtn(
+                                          icon: Icons.swap_horiz_rounded,
+                                          label: s.t('btn_status'),
+                                          color: Colors.blueGrey.shade700,
+                                          onTap: () => _openStatusDialog(order),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Expanded(
+                                        child: _CompactOrderActionBtn(
                                           icon: order.isPromotional
                                               ? Icons.card_giftcard_rounded
                                               : (order.isPaymentPending
@@ -2590,38 +2577,19 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                         child: _CompactOrderActionBtn(
                                           icon: canDispatch
                                               ? Icons.local_shipping_outlined
-                                              : (needReview
-                                                  ? Icons.star_outline_rounded
-                                                  : Icons.track_changes_rounded),
+                                              : Icons.track_changes_rounded,
                                           label: canDispatch
                                               ? s.t('btn_dispatch')
-                                              : (needReview
-                                                  ? s.t('btn_review')
-                                                  : s.t('btn_track')),
-                                          color: canDispatch
-                                              ? Colors.purple.shade700
-                                              : (needReview
-                                                  ? Colors.teal.shade700
-                                                  : Colors.purple.shade700),
-                                          filled: canDispatch || needReview,
+                                              : s.t('btn_track'),
+                                          color: Colors.purple.shade700,
+                                          filled: canDispatch,
                                           onTap: () {
                                             if (canDispatch) {
                                               _quickDispatch(order);
-                                            } else if (needReview) {
-                                              _quickSendReview(order);
                                             } else {
-                                              _openEditOrderSheet(order);
+                                              _openStatusDialog(order);
                                             }
                                           },
-                                        ),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Expanded(
-                                        child: _CompactOrderActionBtn(
-                                          icon: Icons.swap_horiz_rounded,
-                                          label: s.t('btn_status'),
-                                          color: Colors.blueGrey.shade700,
-                                          onTap: () => _openStatusDialog(order),
                                         ),
                                       ),
                                     ],

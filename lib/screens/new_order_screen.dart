@@ -75,6 +75,8 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   DateTime? _customDueDate;
   bool _savingOrder = false;
   bool _savingCustomerOnly = false;
+  bool _savingOrder = false;
+  bool _savingCustomerOnly = false;
 
   TextEditingController _qtyControllerFor(String key) {
     return _qtyCtrls.putIfAbsent(key, () {
@@ -773,6 +775,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
         }
         final dueAmt =
             (effectiveTotal - resolvedPaidAmt).clamp(0.0, effectiveTotal);
+        final fallbackMeta = TemplateEngine.defaultStageMetadata(built.stage);
         await WhatsAppService.sendOrderMessage(
           phone: order.phone,
           message: built.message,
@@ -786,12 +789,8 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
           logMeta: WhatsAppLogMeta(
             recipientName: order.customerName,
             orderId: orderId,
-            templateId: built.template?.id ??
-                (built.stage == 'promotion' ? 'promo_confirm' : 'cod_confirm'),
-            templateTitle: built.template?.title ??
-                (built.stage == 'promotion'
-                    ? 'Promotion Dispatch'
-                    : 'COD Confirmation'),
+            templateId: built.template?.id ?? fallbackMeta.id,
+            templateTitle: built.template?.title ?? fallbackMeta.title,
             stage: built.stage,
             lang: _payLang,
             mode: 'order_stage',
@@ -810,16 +809,24 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
 
   String _sendButtonLabel(AppStrings s, String resolvedStage) {
     switch (resolvedStage) {
+      case 'inquiry':
+        return s.t('save_and_send_inquiry');
       case 'promotion':
         return s.t('save_and_send_promo');
       case 'paid':
         return s.t('save_and_send_paid');
       case 'cod':
         return s.t('save_and_send_cod');
+      case 'confirmed':
+        return s.t('save_and_send_confirmed');
       case 'dispatched':
         return s.t('save_and_send_dispatch');
+      case 'delivered':
+        return s.t('save_and_send_delivered');
       case 'review':
         return s.t('save_and_send_review');
+      case 'rto':
+        return s.t('save_and_send_rto');
       case 'address':
         return s.t('save_and_send_address');
       default:
@@ -829,16 +836,24 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
 
   String _resolvedStageSummary(AppStrings s, String resolvedStage) {
     switch (resolvedStage) {
+      case 'inquiry':
+        return 'New Inquiry / Order Details Request';
       case 'promotion':
         return 'Promotion / Free Sample (No Payment)';
       case 'paid':
         return 'Payment Received ($_paymentMode)';
       case 'cod':
         return 'COD Order Confirmation';
+      case 'confirmed':
+        return 'Order Confirmed';
       case 'dispatched':
         return 'Order Dispatched & Tracking';
+      case 'delivered':
+        return 'Order Delivered Thank-You';
       case 'review':
         return 'Delivery Review Follow-up';
+      case 'rto':
+        return 'RTO Return Notice';
       case 'address':
         return 'Address / Order Info';
       default:

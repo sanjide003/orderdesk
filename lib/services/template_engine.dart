@@ -137,7 +137,8 @@ class TemplateEngine {
   }
 
   /// Resolves the exact WhatsApp template stage from Order Status, Payment Status,
-  /// and Payment Mode so outgoing messages always match the selected order state.
+  /// and Payment Mode so outgoing messages always match the selected order state
+  /// across all 7 OrderModel.statuses.
   static String resolveOrderStage({
     required String orderStatus,
     required String paymentStatus,
@@ -145,21 +146,62 @@ class TemplateEngine {
     bool hasItems = true,
     bool isPromotional = false,
   }) {
-    if (orderStatus == 'Review Sent') return 'review';
-    if (orderStatus == 'Dispatched' || orderStatus == 'Delivered') {
-      return 'dispatched';
+    switch (orderStatus) {
+      case 'RTO':
+        return 'rto';
+      case 'Review Sent':
+        return 'review';
+      case 'Delivered':
+        return 'delivered';
+      case 'Dispatched':
+        return 'dispatched';
+      case 'Confirmed':
+        return 'confirmed';
+      case 'New Inquiry':
+        return 'inquiry';
+      case 'Address Received':
+      default:
+        if (isPromotional) return 'promotion';
+        if (paymentStatus == 'Paid') return 'paid';
+        if (paymentMode == 'COD') return 'cod';
+        if (!hasItems) return 'address';
+        return 'payment';
     }
-    if (isPromotional) return 'promotion';
-    if (paymentStatus == 'Paid') return 'paid';
-    if (paymentMode == 'COD') return 'cod';
-    if (!hasItems && orderStatus == 'New Inquiry') return 'address';
-    return 'payment';
+  }
+
+  static ({String id, String title}) defaultStageMetadata(String stage) {
+    switch (stage) {
+      case 'inquiry':
+        return (id: 'stage_inquiry', title: 'New Inquiry');
+      case 'address':
+        return (id: 'stage_address', title: 'Address Received');
+      case 'confirmed':
+        return (id: 'stage_confirmed', title: 'Order Confirmed');
+      case 'dispatched':
+        return (id: 'stage_dispatched', title: 'Order Dispatched');
+      case 'delivered':
+        return (id: 'stage_delivered', title: 'Order Delivered');
+      case 'review':
+        return (id: 'stage_review', title: 'Review Follow-up');
+      case 'rto':
+        return (id: 'stage_rto', title: 'RTO Return Notice');
+      case 'paid':
+        return (id: 'stage_paid', title: 'Payment Received');
+      case 'cod':
+        return (id: 'cod_confirm', title: 'COD Confirmation');
+      case 'promotion':
+        return (id: 'promo_confirm', title: 'Promotion Dispatch');
+      case 'payment':
+      default:
+        return (id: 'stage_payment', title: 'Payment Details');
+    }
   }
 
   static TemplateModel? findTemplateForStage(
     List<TemplateModel> templates,
-    String stage,
-  ) {
+    String stage, {
+    bool allowFallbackToFirst = true,
+  }) {
     if (templates.isEmpty) return null;
     for (final t in templates) {
       if (t.stage == stage && t.productId.isEmpty) return t;
@@ -167,7 +209,208 @@ class TemplateEngine {
     for (final t in templates) {
       if (t.stage == stage) return t;
     }
-    return templates.first;
+    return allowFallbackToFirst ? templates.first : null;
+  }
+
+  static String _brandFooter(BusinessProfile profile) {
+    final brand = profile.brandName.trim();
+    final tagline = profile.tagline.trim();
+    if (brand.isEmpty) return '';
+    return tagline.isEmpty ? '*$brand*' : '*$brand*\n`$tagline`';
+  }
+
+  static String _buildInquiryBody({
+    required String lang,
+    required String customerName,
+    required List<OrderItem> items,
+    required String packSummary,
+    required BusinessProfile profile,
+  }) {
+    final name = customerName.trim().isEmpty ? 'Customer' : customerName.trim();
+    final footer = _brandFooter(profile);
+    final itemsBlock = items.isNotEmpty
+        ? buildOrderItemsText(items)
+        : (packSummary.trim().isNotEmpty ? '• ${packSummary.trim()}' : '');
+
+    switch (lang) {
+      case 'en':
+        return '👋 Hello *$name*,\n\n'
+            'Thank you for reaching out to *${profile.brandName.trim()}*!'
+            '${itemsBlock.isNotEmpty ? "\n\n*Inquiry Details:*\n$itemsBlock" : ""}\n\n'
+            'To proceed with your order, please share:\n'
+            '1. Full Name\n'
+            '2. Contact Number\n'
+            '3. Full Delivery Address with Pincode\n\n'
+            'Feel free to reply here if you have any questions.'
+            '${footer.isNotEmpty ? "\n\n$footer" : ""}';
+      case 'manglish':
+        return '👋 Namaskaram *$name*,\n\n'
+            '*${profile.brandName.trim()}*-lekku bandhappettathinu nandi!'
+            '${itemsBlock.isNotEmpty ? "\n\n*Inquiry Details:*\n$itemsBlock" : ""}\n\n'
+            'Order confirm cheyyan dayavayi ee details share cheyyuka:\n'
+            '1. Full Name\n'
+            '2. Contact Number\n'
+            '3. Full Delivery Address with Pincode\n\n'
+            'Enthokkeyankilum doubts undengil ee chat-il chodikkam.'
+            '${footer.isNotEmpty ? "\n\n$footer" : ""}';
+      default:
+        return '👋 നമസ്കാരം *$name*,\n\n'
+            '*${profile.brandName.trim()}*-ലേക്ക് ബന്ധപ്പെട്ടതിന് നന്ദി!'
+            '${itemsBlock.isNotEmpty ? "\n\n*അന്വേഷണ വിവരങ്ങൾ:*\n$itemsBlock" : ""}\n\n'
+            'ഓർഡർ ഉറപ്പിക്കുന്നതിനായി താഴെ പറയുന്ന വിവരങ്ങൾ അയച്ചുതരിക:\n'
+            '1. Full Name\n'
+            '2. Contact Number\n'
+            '3. Full Delivery Address with Pincode\n\n'
+            'സംശയങ്ങൾ ഉണ്ടെങ്കിൽ ഇവിടെ ചോദിക്കാവുന്നതാണ്.'
+            '${footer.isNotEmpty ? "\n\n$footer" : ""}';
+    }
+  }
+
+  static String _buildConfirmedBody({
+    required String lang,
+    required String customerName,
+    required String invoiceNumber,
+    required String billBlock,
+    required String paymentStatus,
+    required String paymentMode,
+    required bool isPromotional,
+    required BusinessProfile profile,
+  }) {
+    final name = customerName.trim().isEmpty ? 'Customer' : customerName.trim();
+    final footer = _brandFooter(profile);
+    final invLine =
+        invoiceNumber.trim().isNotEmpty ? ' (${invoiceNumber.trim()})' : '';
+    final payHintEn = isPromotional
+        ? 'Promotional sample order is confirmed and being packed.'
+        : (paymentStatus == 'Paid'
+            ? 'Payment received. Your parcel is being packed for dispatch.'
+            : (paymentMode == 'COD'
+                ? 'Cash on Delivery confirmed. Please keep the total ready at delivery.'
+                : 'Your order is confirmed and queued for packing.'));
+    final payHintManglish = isPromotional
+        ? 'Promotional sample order confirm cheythu, packing nadakkunnu.'
+        : (paymentStatus == 'Paid'
+            ? 'Payment labhichu. Parcel packing nadakkunnu.'
+            : (paymentMode == 'COD'
+                ? 'Cash on Delivery confirm cheythu. Delivery samayathu cash ready aakkuka.'
+                : 'Thankalude order confirm cheythu, packing thudangiyittundu.'));
+    final payHintMl = isPromotional
+        ? 'പ്രൊമോഷൻ സാംപിൾ ഓർഡർ സ്ഥിരീകരിച്ചു, പാക്കിംഗ് നടക്കുകയാണ്.'
+        : (paymentStatus == 'Paid'
+            ? 'പേയ്മെന്റ് ലഭിച്ചു. പാർസൽ പാക്കിംഗ് നടക്കുകയാണ്.'
+            : (paymentMode == 'COD'
+                ? 'Cash on Delivery സ്ഥിരീകരിച്ചു. ഡെലിവറി സമയത്ത് തുക കയ്യിൽ കരുതുക.'
+                : 'താങ്കളുടെ ഓർഡർ സ്ഥിരീകരിച്ചു, പാക്കിംഗ് ആരംഭിച്ചിട്ടുണ്ട്.'));
+
+    switch (lang) {
+      case 'en':
+        return '👋 Hello *$name*,\n\n'
+            '*Order Confirmed$invLine* ✅\n\n'
+            '${billBlock.isNotEmpty ? "$billBlock\n\n" : ""}'
+            '$payHintEn\n'
+            'We will share your ${profile.courierName} tracking details once dispatched.'
+            '${footer.isNotEmpty ? "\n\n$footer" : ""}';
+      case 'manglish':
+        return '👋 Namaskaram *$name*,\n\n'
+            '*Order Confirmed$invLine* ✅\n\n'
+            '${billBlock.isNotEmpty ? "$billBlock\n\n" : ""}'
+            '$payHintManglish\n'
+            'Dispatch cheytha udan ${profile.courierName} Tracking ID share cheyyam.'
+            '${footer.isNotEmpty ? "\n\n$footer" : ""}';
+      default:
+        return '👋 നമസ്കാരം *$name*,\n\n'
+            '*ഓർഡർ സ്ഥിരീകരിച്ചു$invLine* ✅\n\n'
+            '${billBlock.isNotEmpty ? "$billBlock\n\n" : ""}'
+            '$payHintMl\n'
+            '${profile.courierName} വഴി ഡിസ്പാച്ച് ചെയ്ത ഉടൻ Tracking ID പങ്കുവെക്കുന്നതാണ്.'
+            '${footer.isNotEmpty ? "\n\n$footer" : ""}';
+    }
+  }
+
+  static String _buildDeliveredBody({
+    required String lang,
+    required String customerName,
+    required String invoiceNumber,
+    required String packSummary,
+    required String trackingId,
+    required BusinessProfile profile,
+  }) {
+    final name = customerName.trim().isEmpty ? 'Customer' : customerName.trim();
+    final footer = _brandFooter(profile);
+    final invLine =
+        invoiceNumber.trim().isNotEmpty ? ' (${invoiceNumber.trim()})' : '';
+    final itemLabel =
+        packSummary.trim().isEmpty ? 'your order' : packSummary.trim();
+    final trackLine = trackingId.trim().isNotEmpty
+        ? '\n*Tracking ID:* ${trackingId.trim()}'
+        : '';
+    final reviewLine = profile.reviewUrl.trim().isNotEmpty
+        ? '\n\nGoogle Review:\n${profile.reviewUrl.trim()}'
+        : '';
+
+    switch (lang) {
+      case 'en':
+        return '🎉 Hello *$name*,\n\n'
+            '*Order Delivered$invLine* 📦✅\n\n'
+            'Your *$itemLabel* has been delivered via *${profile.courierName}*.$trackLine\n\n'
+            'We hope you enjoy it! Reply here anytime if you need help or want to reorder.$reviewLine'
+            '${footer.isNotEmpty ? "\n\n$footer" : ""}';
+      case 'manglish':
+        return '🎉 Namaskaram *$name*,\n\n'
+            '*Order Delivered$invLine* 📦✅\n\n'
+            'Thankalude *$itemLabel* *${profile.courierName}* vazhi deliver aayirikkunnu.$trackLine\n\n'
+            'Product ishtamayi ennu karuthunnu! Enthokkeyankilum sahayamo reorder-o venamengil message cheyyam.$reviewLine'
+            '${footer.isNotEmpty ? "\n\n$footer" : ""}';
+      default:
+        return '🎉 നമസ്കാരം *$name*,\n\n'
+            '*ഓർഡർ ഡെലിവറി ചെയ്തു$invLine* 📦✅\n\n'
+            'താങ്കളുടെ *$itemLabel* *${profile.courierName}* വഴി സുരക്ഷിതമായി ഡെലിവറി ചെയ്തിരിക്കുന്നു.$trackLine\n\n'
+            'ഉൽപ്പന്നം ഇഷ്ടമായെന്ന് കരുതുന്നു! വീണ്ടും ഓർഡർ ചെയ്യാനോ സഹായത്തിനോ ഈ ചാറ്റിൽ ബന്ധപ്പെടാം.$reviewLine'
+            '${footer.isNotEmpty ? "\n\n$footer" : ""}';
+    }
+  }
+
+  static String _buildRtoBody({
+    required String lang,
+    required String customerName,
+    required String invoiceNumber,
+    required String packSummary,
+    required String trackingId,
+    required BusinessProfile profile,
+  }) {
+    final name = customerName.trim().isEmpty ? 'Customer' : customerName.trim();
+    final footer = _brandFooter(profile);
+    final invLine =
+        invoiceNumber.trim().isNotEmpty ? ' (${invoiceNumber.trim()})' : '';
+    final itemLabel =
+        packSummary.trim().isEmpty ? 'your parcel' : packSummary.trim();
+    final trackLine = trackingId.trim().isNotEmpty
+        ? '\n*Tracking ID:* ${trackingId.trim()}'
+        : '';
+    final phoneLine = profile.phone.trim().isNotEmpty
+        ? ' or call ${profile.phone.trim()}'
+        : '';
+
+    switch (lang) {
+      case 'en':
+        return '⚠️ Hello *$name*,\n\n'
+            '*Return to Origin (RTO) Update$invLine*\n\n'
+            'Your parcel (*$itemLabel*) could not be delivered via *${profile.courierName}* and is marked as RTO (returned to us).$trackLine\n\n'
+            'Please reply with your updated delivery address and available time$phoneLine so we can assist with re-dispatch or resolution.'
+            '${footer.isNotEmpty ? "\n\n$footer" : ""}';
+      case 'manglish':
+        return '⚠️ Namaskaram *$name*,\n\n'
+            '*Parcel Return (RTO) Update$invLine*\n\n'
+            'Thankalude parcel (*$itemLabel*) *${profile.courierName}* vazhi deliver cheyyan sadhikkathe thirichu vannirikkunnu (RTO).$trackLine\n\n'
+            'Re-dispatch cheyyan dayavayi correct delivery address-um available time-um ivide share cheyyuka${profile.phone.trim().isNotEmpty ? " allenkil ${profile.phone.trim()} vilikkuka" : ""}.'
+            '${footer.isNotEmpty ? "\n\n$footer" : ""}';
+      default:
+        return '⚠️ നമസ്കാരം *$name*,\n\n'
+            '*പാർസൽ തിരികെ എത്തിയ അറിയിപ്പ് (RTO)$invLine*\n\n'
+            'താങ്കളുടെ പാർസൽ (*$itemLabel*) *${profile.courierName}* വഴി ഡെലിവറി ചെയ്യാൻ കഴിയാതെ തിരികെ അയച്ചിരിക്കുകയാണ് (RTO).$trackLine\n\n'
+            'വീണ്ടും അയക്കുന്നതിനായി ദയവായി കൃത്യമായ വിലാസവും ലഭ്യമായ സമയവും ഇവിടെ പങ്കുവെക്കുക${profile.phone.trim().isNotEmpty ? " അല്ലെങ്കിൽ ${profile.phone.trim()}-ൽ വിളിക്കുക" : ""}.'
+            '${footer.isNotEmpty ? "\n\n$footer" : ""}';
+    }
   }
 
   static String _buildCodConfirmationBody({
@@ -177,11 +420,7 @@ class TemplateEngine {
     required BusinessProfile profile,
   }) {
     final name = customerName.trim().isEmpty ? 'Customer' : customerName.trim();
-    final brand = profile.brandName.trim();
-    final tagline = profile.tagline.trim();
-    final footer = brand.isEmpty
-        ? ''
-        : (tagline.isEmpty ? '*$brand*' : '*$brand*\n`$tagline`');
+    final footer = _brandFooter(profile);
 
     switch (lang) {
       case 'en':
@@ -216,11 +455,7 @@ class TemplateEngine {
     required BusinessProfile profile,
   }) {
     final name = customerName.trim().isEmpty ? 'Friend' : customerName.trim();
-    final brand = profile.brandName.trim();
-    final tagline = profile.tagline.trim();
-    final footer = brand.isEmpty
-        ? ''
-        : (tagline.isEmpty ? '*$brand*' : '*$brand*\n`$tagline`');
+    final footer = _brandFooter(profile);
 
     final itemLines = StringBuffer();
     if (items.isNotEmpty) {
@@ -391,7 +626,98 @@ class TemplateEngine {
       );
     }
 
-    final tpl = findTemplateForStage(templates, stage);
+    final tpl = findTemplateForStage(
+      templates,
+      stage,
+      allowFallbackToFirst: false,
+    );
+
+    if (tpl == null) {
+      if (stage == 'inquiry') {
+        return (
+          stage: 'inquiry',
+          template: null,
+          message: _buildInquiryBody(
+            lang: lang,
+            customerName: customerName,
+            items: orderItems,
+            packSummary: packSummary,
+            profile: profile,
+          ),
+          includePaymentQr: false,
+          includeBrandLogo: false,
+        );
+      }
+      if (stage == 'confirmed') {
+        final billBlock = isPromotional
+            ? ''
+            : buildOrderBillBlock(
+                items: orderItems,
+                subtotal: subtotal,
+                discountAmount: discountAmount,
+                discountPercent: discountPercent,
+                taxAmount: taxAmount,
+                exclusiveTaxAdded: exclusiveTaxAdded,
+                deliveryCharge: deliveryCharge,
+                totalAmount: totalAmount,
+                paidAmount: paidAmount,
+                balanceDue: balanceDue,
+                paymentStatus: paymentStatus,
+                paymentMode: paymentMode,
+                customerName: customerName,
+                packSummary: packSummary,
+              );
+        return (
+          stage: 'confirmed',
+          template: null,
+          message: _buildConfirmedBody(
+            lang: lang,
+            customerName: customerName,
+            invoiceNumber: invoiceNumber,
+            billBlock: billBlock,
+            paymentStatus: paymentStatus,
+            paymentMode: paymentMode,
+            isPromotional: isPromotional,
+            profile: profile,
+          ),
+          includePaymentQr: false,
+          includeBrandLogo: false,
+        );
+      }
+      if (stage == 'delivered') {
+        return (
+          stage: 'delivered',
+          template: null,
+          message: _buildDeliveredBody(
+            lang: lang,
+            customerName: customerName,
+            invoiceNumber: invoiceNumber,
+            packSummary: packSummary,
+            trackingId: trackingId,
+            profile: profile,
+          ),
+          includePaymentQr: false,
+          includeBrandLogo: false,
+        );
+      }
+      if (stage == 'rto') {
+        return (
+          stage: 'rto',
+          template: null,
+          message: _buildRtoBody(
+            lang: lang,
+            customerName: customerName,
+            invoiceNumber: invoiceNumber,
+            packSummary: packSummary,
+            trackingId: trackingId,
+            profile: profile,
+          ),
+          includePaymentQr: false,
+          includeBrandLogo: false,
+        );
+      }
+    }
+
     var body = tpl != null ? tpl.bodyForLang(lang) : 'Order Update';
     final wantsLogo = hasBrandLogoPlaceholder(body);
     final wantsQr =
@@ -458,7 +784,8 @@ class TemplateEngine {
       customerAddress: customerAddress,
       invoiceNumber: invoiceNumber,
       packSummary: packSummary,
-      trackingId: trackingId,
+      trackingId:
+          trackingId.trim().isEmpty ? 'Updating soon' : trackingId.trim(),
       dueDate: dueDate,
       includeOrderBillHeader: stage == 'payment' || stage == 'paid',
       includeCustomerNameIfMissing: true,
