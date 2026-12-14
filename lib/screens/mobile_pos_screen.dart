@@ -472,7 +472,6 @@ class _MobilePosScreenState extends State<MobilePosScreen> {
                   logMeta: WhatsAppLogMeta(
                     recipientName: order.customerName,
                     orderId: order.id,
-                    customerId: order.customerId,
                     templateId: built.template?.id ?? '',
                     templateTitle:
                         built.template?.title ?? 'POS Bill Receipt',
