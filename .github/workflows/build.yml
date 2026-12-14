@@ -133,9 +133,12 @@ jobs:
             MARK_LATEST="$4"
             ASSET_NAME="$(basename "${ASSET_PATH}")"
 
-            RELEASE_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.id' 2>/dev/null || true)
+            RELEASE_ID=""
+            if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" >/dev/null 2>&1; then
+              RELEASE_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.id' 2>/dev/null || true)
+            fi
 
-            if [ -n "${RELEASE_ID}" ]; then
+            if [ -n "${RELEASE_ID}" ] && [ "${RELEASE_ID}" != "null" ]; then
               for i in 1 2 3; do
                 EXISTING_ASSET_IDS=$(gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?per_page=100" --jq ".[] | select(.name == \"${ASSET_NAME}\") | .id" 2>/dev/null || true)
                 if [ -n "${EXISTING_ASSET_IDS}" ]; then
