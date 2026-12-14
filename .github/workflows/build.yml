@@ -75,7 +75,26 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          BUILD_OK=0
+          for attempt in 1 2 3; do
+            if [ "$attempt" -lt 3 ]; then
+              if ./gradlew --init-script maven-mirror.init.gradle assembleRelease --no-daemon --max-workers=2; then
+                BUILD_OK=1
+                break
+              fi
+            else
+              if ./gradlew assembleRelease --no-daemon --max-workers=2; then
+                BUILD_OK=1
+                break
+              fi
+            fi
+            echo "Gradle attempt $attempt failed; waiting 15s before retry..."
+            sleep 15
+          done
+          if [ "$BUILD_OK" -ne 1 ]; then
+            echo "Android Release APK build failed after 3 attempts."
+            exit 1
+          fi
 
       - name: Stage APK outputs
         run: |
