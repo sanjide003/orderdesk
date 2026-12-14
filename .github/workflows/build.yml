@@ -126,21 +126,55 @@ jobs:
           LATEST_APK="release-apks/OrderDesk-latest.apk"
           NOTES="Automated Android Release APK from commit ${COMMIT_SHA} (Build #${RUN_NUM})."
 
-          if gh release view "${VERSION_TAG}" >/dev/null 2>&1; then
-            gh release upload "${VERSION_TAG}" "${VERSION_APK}" --clobber
-            gh release edit "${VERSION_TAG}" --title "OrderDesk ${VERSION_TAG}" --notes "${NOTES}"
-          else
-            gh release create "${VERSION_TAG}" "${VERSION_APK}" \
-              --title "OrderDesk ${VERSION_TAG}" \
-              --notes "${NOTES}"
-          fi
+          publish_release() {
+            TAG="$1"
+            ASSET_PATH="$2"
+            TITLE="$3"
+            MARK_LATEST="$4"
+            ASSET_NAME="$(basename "${ASSET_PATH}")"
 
-          if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest "${LATEST_APK}" --clobber
-            gh release edit latest --title "OrderDesk Latest Release (${VERSION_TAG})" --notes "${NOTES}"
-          else
-            gh release create latest "${LATEST_APK}" \
-              --title "OrderDesk Latest Release (${VERSION_TAG})" \
-              --notes "${NOTES}" \
-              --latest
-          fi
+            RELEASE_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.id' 2>/dev/null || true)
+
+            if [ -n "${RELEASE_ID}" ]; then
+              for i in 1 2 3; do
+                EXISTING_ASSET_IDS=$(gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?per_page=100" --jq ".[] | select(.name == \"${ASSET_NAME}\") | .id" 2>/dev/null || true)
+                if [ -n "${EXISTING_ASSET_IDS}" ]; then
+                  for ASSET_ID in ${EXISTING_ASSET_IDS}; do
+                    echo "Deleting existing asset ${ASSET_NAME} (id: ${ASSET_ID}) on ${TAG}..."
+                    gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${ASSET_ID}" || true
+                  done
+                  sleep 3
+                fi
+                if gh release upload "${TAG}" "${ASSET_PATH}" --clobber; then
+                  break
+                fi
+                if [ "$i" -eq 3 ]; then
+                  echo "Failed to upload ${ASSET_NAME} to ${TAG} after 3 attempts."
+                  return 1
+                fi
+                sleep 5
+              done
+              if [ "${MARK_LATEST}" = "true" ]; then
+                gh release edit "${TAG}" --title "${TITLE}" --notes "${NOTES}" --latest
+              else
+                gh release edit "${TAG}" --title "${TITLE}" --notes "${NOTES}"
+              fi
+            else
+              if [ "${MARK_LATEST}" = "true" ]; then
+                gh release create "${TAG}" "${ASSET_PATH}" \
+                  --title "${TITLE}" \
+                  --notes "${NOTES}" \
+                  --target "${COMMIT_SHA}" \
+                  --latest
+              else
+                gh release create "${TAG}" "${ASSET_PATH}" \
+                  --title "${TITLE}" \
+                  --notes "${NOTES}" \
+                  --target "${COMMIT_SHA}" \
+                  --latest=false
+              fi
+            fi
+          }
+
+          publish_release "${VERSION_TAG}" "${VERSION_APK}" "OrderDesk ${VERSION_TAG}" "false"
+          publish_release "latest" "${LATEST_APK}" "OrderDesk Latest Release (${VERSION_TAG})" "true"
