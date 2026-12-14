@@ -10,9 +10,6 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
-    "@capacitor/android": "7",
-    "@capacitor/cli": "7",
-    "@capacitor/core": "7",
     "@tailwindcss/vite": "^4.3.5",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.3",

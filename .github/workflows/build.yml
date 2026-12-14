@@ -2,214 +2,141 @@ name: Build Android APK & Publish GitHub Release
 
 on:
   push:
-    branches:
-      - main
+    branches: [ main, master ]
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 concurrency:
-  group: build-android-${{ github.ref }}
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  build_android_release:
+  build_android:
     name: Build Android Release APK & Publish Release
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Setup Java 21
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Restore Persistent Signing Keystore Cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.android-signing
+          key: orderdesk-release-keystore-v1
 
-      - name: Compute app version metadata
+      - name: Free Disk Space & Verify Android NDK
         run: |
-          APP_VER="4.1.${{ github.run_number }}"
-          APP_BUILD=$((1050 + ${{ github.run_number }}))
-          echo "APP_VERSION_NAME=${APP_VER}" >> "$GITHUB_ENV"
-          echo "APP_BUILD_NUMBER=${APP_BUILD}" >> "$GITHUB_ENV"
-          echo "Computed Version: v${APP_VER} (Build ${APP_BUILD})"
-
-      - name: Install dependencies
-        run: npm install --no-audit --no-fund
-
-      - name: TypeScript check
-        run: npm run lint
-
-      - name: Build web bundle for Android
-        env:
-          VITE_BASE_PATH: './'
-          VITE_GITHUB_REPO: ${{ github.repository }}
-          VITE_APP_VERSION: ${{ env.APP_VERSION_NAME }}
-          VITE_APP_BUILD_NUMBER: ${{ env.APP_BUILD_NUMBER }}
-        run: npm run build
-
-      - name: Sync Capacitor Android project
-        run: npx cap sync android
-
-      - name: Configure Android Release signing (fallback debug if unset)
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS_VAL: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 --decode > /tmp/orderdesk-release.jks
-            echo "ORDERDESK_KEYSTORE_PATH=/tmp/orderdesk-release.jks" >> "$GITHUB_ENV"
-            echo "ORDERDESK_KEYSTORE_PASSWORD=$KEYSTORE_PASS" >> "$GITHUB_ENV"
-            echo "ORDERDESK_KEY_ALIAS=$KEY_ALIAS_VAL" >> "$GITHUB_ENV"
-            echo "ORDERDESK_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
-            echo "Custom release keystore enabled."
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost || true
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          rm -rf "$SDK_ROOT/.temp" "$SDK_ROOT/.downloadIntermediates" || true
+          if [ -d "$SDK_ROOT/ndk" ]; then
+            for dir in "$SDK_ROOT/ndk"/*; do
+              if [ -d "$dir" ] && [ ! -f "$dir/source.properties" ]; then
+                echo "Removing incomplete NDK directory: $dir"
+                rm -rf "$dir"
+              fi
+            done
+          fi
+          FOUND_NDK=$(find "$SDK_ROOT/ndk" -maxdepth 2 -name "source.properties" 2>/dev/null | head -n 1 || true)
+          if [ -z "$FOUND_NDK" ]; then
+            echo "No valid pre-installed NDK found; installing via sdkmanager..."
+            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+            "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" "ndk;28.2.13676358" \
+              || "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" "ndk;27.2.12479018"
           else
-            echo "Keystore secrets not set; falling back to debug signing so APK remains installable."
+            echo "Pre-installed Android NDK found:"
+            ls -1 "$SDK_ROOT/ndk"
           fi
 
-      - name: Build Android Release APK
+      - name: Generate Android Platform Files (com.wapp.orderdesk)
+        run: |
+          if [ ! -f "android/app/src/main/AndroidManifest.xml" ]; then
+            flutter create --platforms=android --org com.wapp --project-name orderdesk .
+          fi
+
+      - name: Configure Native Updater, FileProvider, Keystore & Permissions
         env:
-          ANDROID_VERSION_CODE: ${{ env.APP_BUILD_NUMBER }}
-          ANDROID_VERSION_NAME: ${{ env.APP_VERSION_NAME }}
-        run: |
-          cd android
-          chmod +x gradlew
-          BUILD_OK=0
-          for attempt in 1 2 3; do
-            if [ "$attempt" -lt 3 ]; then
-              if ./gradlew --init-script maven-mirror.init.gradle assembleRelease --no-daemon --max-workers=2; then
-                BUILD_OK=1
-                break
-              fi
-            else
-              if ./gradlew assembleRelease --no-daemon --max-workers=2; then
-                BUILD_OK=1
-                break
-              fi
-            fi
-            echo "Gradle attempt $attempt failed; waiting 15s before retry..."
-            sleep 15
-          done
-          if [ "$BUILD_OK" -ne 1 ]; then
-            echo "Android Release APK build failed after 3 attempts."
-            exit 1
-          fi
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: python3 scripts/configure_android.py
 
-      - name: Stage APK outputs & version manifest
-        run: |
-          mkdir -p release-apks
-          APK_SOURCE=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          if [ -z "$APK_SOURCE" ]; then
-            echo "Error: Release APK not found!"
-            exit 1
-          fi
-          cp "$APK_SOURCE" "release-apks/OrderDesk-latest.apk"
-          cp "$APK_SOURCE" "release-apks/OrderDesk-v${APP_VERSION_NAME}.apk"
-          UPDATED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-          cat > release-apks/version.json <<EOF
-          {
-            "version": "${APP_VERSION_NAME}",
-            "buildNumber": ${APP_BUILD_NUMBER},
-            "apkUrl": "https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/OrderDesk-latest.apk",
-            "updatedAt": "${UPDATED_AT}"
-          }
-          EOF
-          ls -lh release-apks
-          cat release-apks/version.json
+      - run: flutter pub get
+      - name: Generate Custom Android App Icons
+        run: dart run flutter_launcher_icons
 
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+      - name: Build Signed Release APK (Auto Build Number)
+        run: |
+          BUILD_NUMBER=$((1000 + ${{ github.run_number }}))
+          echo "BUILD_NUMBER=$BUILD_NUMBER" >> $GITHUB_ENV
+          flutter build apk --release \
+            --build-number=$BUILD_NUMBER \
+            --dart-define=APP_BUILD_NUMBER=$BUILD_NUMBER \
+            --dart-define=GITHUB_REPO=${{ github.repository }}
+
+      - name: Prepare Release Assets (APK + version.json)
+        run: |
+          mkdir -p release-assets
+          cp build/app/outputs/flutter-apk/app-release.apk release-assets/orderdesk-latest.apk
+          cp build/app/outputs/flutter-apk/app-release.apk "release-assets/orderdesk-b${BUILD_NUMBER}.apk"
+          VER_LINE=$(grep '^version:' pubspec.yaml | awk '{print $2}')
+          VER_NAME=$(echo "$VER_LINE" | cut -d'+' -f1)
+          NOW_UTC=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          python3 -c "import json; json.dump({'version': '$VER_NAME', 'buildNumber': int('$BUILD_NUMBER'), 'apkUrl': 'https://github.com/${{ github.repository }}/releases/download/latest/orderdesk-b${BUILD_NUMBER}.apk', 'updatedAt': '$NOW_UTC'}, open('release-assets/version.json', 'w'), indent=2)"
+
+      - uses: actions/upload-artifact@v4
         with:
           name: orderdesk-android-release-apk
-          path: release-apks/OrderDesk-v${{ env.APP_VERSION_NAME }}.apk
-          retention-days: 30
+          path: release-assets/orderdesk-latest.apk
 
-      - name: Publish versioned tag and overwrite latest GitHub Release
+      - name: Publish to GitHub Release (latest)
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RUN_NUM: ${{ github.run_number }}
-          COMMIT_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          VERSION_TAG="v${APP_VERSION_NAME}"
-          VERSION_APK="release-apks/OrderDesk-${VERSION_TAG}.apk"
-          LATEST_APK="release-apks/OrderDesk-latest.apk"
-          VERSION_JSON="release-apks/version.json"
-          NOTES="Automated Android Release APK: v${APP_VERSION_NAME} (Build ${APP_BUILD_NUMBER}) from commit ${COMMIT_SHA}."
+          VER_LINE=$(grep '^version:' pubspec.yaml | awk '{print $2}')
+          VER_NAME=$(echo "$VER_LINE" | cut -d'+' -f1)
+          TITLE="OrderDesk v${VER_NAME} (Build ${BUILD_NUMBER})"
+          NOTES="Signed release APK for OrderDesk with in-app self-update."
+          if gh release view latest >/dev/null 2>&1; then
+            gh release edit latest --title "$TITLE" --notes "$NOTES"
+          else
+            gh release create latest --title "$TITLE" --notes "$NOTES"
+          fi
 
-          publish_release() {
-            TAG="$1"
-            TITLE="$2"
-            MARK_LATEST="$3"
-            shift 3
+          # Delete existing APK and version.json assets case-insensitively to prevent 422 collisions
+          gh api "repos/${{ github.repository }}/releases/tags/latest" --jq '.assets[] | "\(.id)\t\(.name)"' | while IFS=$'\t' read -r asset_id asset_name; do
+            lower_name=$(printf '%s' "$asset_name" | tr '[:upper:]' '[:lower:]')
+            case "$lower_name" in
+              orderdesk-*.apk|version.json)
+                echo "Removing previous release asset: $asset_name ($asset_id)"
+                gh api -X DELETE "repos/${{ github.repository }}/releases/assets/${asset_id}" >/dev/null || true
+                ;;
+            esac
+          done
+          sleep 2
 
-            RELEASE_ID=""
-            if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" >/dev/null 2>&1; then
-              RELEASE_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.id' 2>/dev/null || true)
+          for attempt in 1 2 3; do
+            if gh release upload latest \
+              release-assets/orderdesk-latest.apk \
+              "release-assets/orderdesk-b${BUILD_NUMBER}.apk" \
+              release-assets/version.json \
+              --clobber; then
+              echo "Release assets uploaded cleanly on attempt $attempt."
+              exit 0
             fi
-
-            if [ -n "${RELEASE_ID}" ] && [ "${RELEASE_ID}" != "null" ]; then
-              for ASSET_PATH in "$@"; do
-                ASSET_NAME="$(basename "${ASSET_PATH}")"
-                for i in 1 2 3; do
-                  EXISTING_ASSET_IDS=$(gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?per_page=100" 2>/dev/null | node -e "
-                    const raw = require('fs').readFileSync(0, 'utf8').trim();
-                    if (!raw) process.exit(0);
-                    const assets = JSON.parse(raw);
-                    if (!Array.isArray(assets)) process.exit(0);
-                    const target = process.argv[1].toLowerCase();
-                    for (const a of assets) {
-                      if ((a.name || '').toLowerCase() === target) console.log(a.id);
-                    }
-                  " "${ASSET_NAME}" || true)
-                  if [ -n "${EXISTING_ASSET_IDS}" ]; then
-                    for ASSET_ID in ${EXISTING_ASSET_IDS}; do
-                      echo "Deleting existing asset ${ASSET_NAME} (id: ${ASSET_ID}) on ${TAG}..."
-                      gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${ASSET_ID}" || true
-                    done
-                    sleep 3
-                  fi
-                  if gh release upload "${TAG}" "${ASSET_PATH}" --clobber; then
-                    break
-                  fi
-                  if [ "$i" -eq 3 ]; then
-                    echo "Failed to upload ${ASSET_NAME} to ${TAG} after 3 attempts."
-                    return 1
-                  fi
-                  sleep 5
-                done
-              done
-              if [ "${MARK_LATEST}" = "true" ]; then
-                gh release edit "${TAG}" --title "${TITLE}" --notes "${NOTES}" --latest
-              else
-                gh release edit "${TAG}" --title "${TITLE}" --notes "${NOTES}"
-              fi
-            else
-              if [ "${MARK_LATEST}" = "true" ]; then
-                gh release create "${TAG}" "$@" \
-                  --title "${TITLE}" \
-                  --notes "${NOTES}" \
-                  --target "${COMMIT_SHA}" \
-                  --latest
-              else
-                gh release create "${TAG}" "$@" \
-                  --title "${TITLE}" \
-                  --notes "${NOTES}" \
-                  --target "${COMMIT_SHA}" \
-                  --latest=false
-              fi
-            fi
-          }
-
-          publish_release "${VERSION_TAG}" "OrderDesk ${VERSION_TAG} (Build ${APP_BUILD_NUMBER})" "false" "${VERSION_APK}" "${VERSION_JSON}"
-          publish_release "latest" "OrderDesk Latest Release (${VERSION_TAG} · Build ${APP_BUILD_NUMBER})" "true" "${LATEST_APK}" "${VERSION_JSON}"
+            echo "Upload attempt $attempt failed, retrying..."
+            sleep 3
+          done
+          echo "Failed to upload release assets after 3 attempts."
+          exit 1

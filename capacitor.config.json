@@ -1,8 +1,0 @@
-{
-  "appId": "com.orderdesk.wapp",
-  "appName": "OrderDesk",
-  "webDir": "dist",
-  "server": {
-    "androidScheme": "https"
-  }
-}
