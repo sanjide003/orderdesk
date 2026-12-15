@@ -118,6 +118,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
       2: manglishCtrl.text,
     };
     bool showPreview = false;
+    bool isStarred = existing?.isStarred ?? false;
     bool saving = false;
 
     final vars = TemplateEngine.allAvailableVariables(widget.profile);
@@ -183,6 +184,23 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                               : s.t('edit_template'),
                           style: const TextStyle(
                               fontSize: 16, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: isStarred
+                            ? s.t('unstar_template')
+                            : s.t('star_template'),
+                        onPressed: () =>
+                            setModalState(() => isStarred = !isStarred),
+                        icon: Icon(
+                          isStarred
+                              ? Icons.star_rounded
+                              : Icons.star_outline_rounded,
+                          color: isStarred
+                              ? const Color(0xFFF59E0B)
+                              : Colors.grey.shade600,
+                          size: 22,
                         ),
                       ),
                       if (systemDefault != null)
@@ -734,6 +752,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                                       bodyEn: enCtrl.text,
                                       bodyManglish: manglishCtrl.text,
                                       productId: targetProductId,
+                                      isStarred: isStarred,
                                     ),
                                     unlinkTemplates: unlinkList,
                                   );
@@ -833,7 +852,14 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
       if (_linkFilter == 'linked' && !isLinked) return false;
       if (_linkFilter == 'custom' && isLinked) return false;
       return true;
-    }).toList();
+    }).toList()
+      ..sort((a, b) {
+        if (a.isStarred != b.isStarred) {
+          return a.isStarred ? -1 : 1;
+        }
+        final cmp = a.order.compareTo(b.order);
+        return cmp != 0 ? cmp : a.title.compareTo(b.title);
+      });
 
     return Scaffold(
       backgroundColor: const Color(0xFFF4F7F6),
@@ -1011,7 +1037,11 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: Colors.black12),
+                    border: Border.all(
+                      color: tpl.isStarred
+                          ? const Color(0xFFF59E0B).withValues(alpha: 0.55)
+                          : Colors.black12,
+                    ),
                   ),
                   child: Theme(
                     data: Theme.of(context)
@@ -1026,22 +1056,67 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                         height: 30,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: primary.withValues(alpha: 0.12),
+                          color: tpl.isStarred
+                              ? const Color(0xFFFEF3C7)
+                              : primary.withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
                           idxLabel,
                           style: TextStyle(
-                            color: primary,
+                            color: tpl.isStarred
+                                ? const Color(0xFFB45309)
+                                : primary,
                             fontWeight: FontWeight.w800,
                             fontSize: 12,
                           ),
                         ),
                       ),
-                      title: Text(
-                        tpl.title,
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 13),
+                      title: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              tpl.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w700, fontSize: 13),
+                            ),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 34,
+                              minHeight: 34,
+                            ),
+                            tooltip: tpl.isStarred
+                                ? s.t('unstar_template')
+                                : s.t('star_template'),
+                            onPressed: () async {
+                              try {
+                                await widget.service.toggleTemplateStar(tpl);
+                              } catch (_) {
+                                if (context.mounted) {
+                                  UiHelpers.showFeedback(
+                                    context,
+                                    s.t('action_failed'),
+                                    isError: true,
+                                  );
+                                }
+                              }
+                            },
+                            icon: Icon(
+                              tpl.isStarred
+                                  ? Icons.star_rounded
+                                  : Icons.star_outline_rounded,
+                              size: 20,
+                              color: tpl.isStarred
+                                  ? const Color(0xFFF59E0B)
+                                  : Colors.grey.shade400,
+                            ),
+                          ),
+                        ],
                       ),
                       subtitle: (isLinked ||
                               isSystemDefault ||

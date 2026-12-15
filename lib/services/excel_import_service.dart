@@ -298,6 +298,7 @@ class ExcelImportService {
       xl.TextCellValue('GST %'),
       xl.TextCellValue('Tax Inclusive (Yes/No)'),
       xl.TextCellValue('Pack Label'),
+      xl.TextCellValue('MRP'),
       xl.TextCellValue('Retail Price'),
       xl.TextCellValue('Wholesale Price'),
       xl.TextCellValue('Distributor Price'),
@@ -313,6 +314,7 @@ class ExcelImportService {
       xl.DoubleCellValue(12),
       xl.TextCellValue('Yes'),
       xl.TextCellValue('350g'),
+      xl.DoubleCellValue(420),
       xl.DoubleCellValue(350),
       xl.DoubleCellValue(290),
       xl.DoubleCellValue(260),
@@ -328,6 +330,7 @@ class ExcelImportService {
       xl.DoubleCellValue(12),
       xl.TextCellValue('Yes'),
       xl.TextCellValue('500g'),
+      xl.DoubleCellValue(550),
       xl.DoubleCellValue(480),
       xl.DoubleCellValue(400),
       xl.DoubleCellValue(360),
@@ -378,7 +381,9 @@ class ExcelImportService {
     final gstCol = _findCol(h, ['gstpercent', 'gst', 'taxrate']);
     final inclCol = _findCol(h, ['taxinclusive', 'gstinclusive', 'inclusive']);
     final packCol = _findCol(h, ['packlabel', 'pack', 'variant', 'size']);
-    final retailCol = _findCol(h, ['retailprice', 'price', 'mrp', 'rate']);
+    final mrpCol = _findCol(h, ['mrp', 'maxretailprice']);
+    final retailRawCol = _findCol(h, ['retailprice', 'price', 'rate']);
+    final retailCol = retailRawCol != -1 ? retailRawCol : mrpCol;
     final wholeCol = _findCol(h, ['wholesaleprice', 'wholesale']);
     final distCol = _findCol(h, ['distributorprice', 'distributor']);
     final moqCol = _findCol(h, ['wholesaleminqty', 'minqty', 'moq']);
@@ -411,6 +416,7 @@ class ExcelImportService {
         gstPercent: parseNum(at(gstCol)),
         gstInclusive: gstIncl,
         packLabel: at(packCol).isEmpty ? 'Standard' : at(packCol),
+        mrp: mrpCol != -1 && mrpCol != retailCol ? parseNum(at(mrpCol)) : 0,
         retailPrice: parseNum(at(retailCol)),
         wholesalePrice: parseNum(at(wholeCol)),
         distributorPrice: parseNum(at(distCol)),
@@ -532,6 +538,7 @@ class ProductExcelImportRow {
   final double gstPercent;
   final bool gstInclusive;
   final String packLabel;
+  final double mrp;
   final double retailPrice;
   final double wholesalePrice;
   final double distributorPrice;
@@ -547,6 +554,7 @@ class ProductExcelImportRow {
     this.gstPercent = 0,
     this.gstInclusive = true,
     required this.packLabel,
+    this.mrp = 0,
     required this.retailPrice,
     this.wholesalePrice = 0,
     this.distributorPrice = 0,

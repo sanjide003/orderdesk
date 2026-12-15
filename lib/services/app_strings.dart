@@ -1232,6 +1232,10 @@ class AppStrings {
     'stage_group_statuses': '7 Order Status Messages',
     'stage_group_payments': 'Payment, COD & Promotion',
     'stage_group_templates': 'Saved & Custom Templates',
+    'mrp_price': 'MRP',
+    'star_template': 'Star template',
+    'unstar_template': 'Remove star',
+    'starred_badge': 'Starred',
   };
 
   static const Map<String, String> _ml = {
@@ -2457,5 +2461,9 @@ class AppStrings {
     'stage_group_statuses': '7 Order Status Messages',
     'stage_group_payments': 'Payment, COD & Promotion',
     'stage_group_templates': 'Saved & Custom Templates',
+    'mrp_price': 'MRP',
+    'star_template': 'ടെംപ്ലേറ്റ് സ്റ്റാർ ചെയ്യുക',
+    'unstar_template': 'സ്റ്റാർ നീക്കം ചെയ്യുക',
+    'starred_badge': 'സ്റ്റാർ ചെയ്തത്',
   };
 }

@@ -589,8 +589,10 @@ class _BulkWhatsAppScreenState extends State<BulkWhatsAppScreen> {
                     items: templates
                         .map((t) => DropdownMenuItem(
                               value: t.id,
-                              child: Text(t.title,
-                                  overflow: TextOverflow.ellipsis),
+                              child: Text(
+                                '${t.isStarred ? "★ " : ""}${t.title}',
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ))
                         .toList(),
                     onChanged: (v) {

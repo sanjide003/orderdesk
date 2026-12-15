@@ -1499,9 +1499,16 @@ class _OrdersScreenState extends State<OrdersScreen> {
     final choiceItems = <({String key, String label, String stage, TemplateModel? template})>[];
     final representedTplIds = <String>{};
 
+    final sortedTemplates = List<TemplateModel>.from(widget.templates)
+      ..sort((a, b) {
+        if (a.isStarred != b.isStarred) return a.isStarred ? -1 : 1;
+        final cmp = a.order.compareTo(b.order);
+        return cmp != 0 ? cmp : a.title.compareTo(b.title);
+      });
+
     for (final st in statusStages) {
       final matched = TemplateEngine.findTemplateForStage(
-        widget.templates,
+        sortedTemplates,
         st.stage,
         productId: primaryProdId,
         allowFallbackToFirst: false,
@@ -1509,7 +1516,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
       if (matched != null && matched.productId.isEmpty) {
         representedTplIds.add(matched.id);
       }
-      final label = matched != null ? '${st.label} (${matched.title})' : st.label;
+      final starPrefix = (matched != null && matched.isStarred) ? '★ ' : '';
+      final label = matched != null
+          ? '$starPrefix${st.label} (${matched.title})'
+          : st.label;
       choiceItems.add((
         key: 'stage:${st.stage}',
         label: label,
@@ -1518,7 +1528,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
       ));
     }
 
-    for (final tpl in widget.templates) {
+    for (final tpl in sortedTemplates) {
       if (representedTplIds.contains(tpl.id)) continue;
       if (tpl.productId.isNotEmpty &&
           primaryProdId.isNotEmpty &&
@@ -1527,7 +1537,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
       }
       choiceItems.add((
         key: 'tpl:${tpl.id}',
-        label: 'Template: ${tpl.title}',
+        label: '${tpl.isStarred ? "★ " : ""}Template: ${tpl.title}',
         stage: tpl.stage,
         template: tpl,
       ));

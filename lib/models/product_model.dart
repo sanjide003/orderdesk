@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 class ProductPack {
   final String label;
+  final double mrp;
   final double price;
   final double wholesalePrice;
   final double distributorPrice;
@@ -15,6 +16,7 @@ class ProductPack {
 
   const ProductPack({
     required this.label,
+    this.mrp = 0,
     required this.price,
     this.wholesalePrice = 0,
     this.distributorPrice = 0,
@@ -56,6 +58,7 @@ class ProductPack {
 
   ProductPack copyWith({
     String? label,
+    double? mrp,
     double? price,
     double? wholesalePrice,
     double? distributorPrice,
@@ -69,6 +72,7 @@ class ProductPack {
   }) {
     return ProductPack(
       label: label ?? this.label,
+      mrp: mrp ?? this.mrp,
       price: price ?? this.price,
       wholesalePrice: wholesalePrice ?? this.wholesalePrice,
       distributorPrice: distributorPrice ?? this.distributorPrice,
@@ -98,6 +102,7 @@ class ProductPack {
   factory ProductPack.fromMap(Map<String, dynamic> map) {
     return ProductPack(
       label: (map['label'] ?? '') as String,
+      mrp: ((map['mrp'] ?? 0) as num).toDouble(),
       price: ((map['price'] ?? 0) as num).toDouble(),
       wholesalePrice: ((map['wholesalePrice'] ?? 0) as num).toDouble(),
       distributorPrice: ((map['distributorPrice'] ?? 0) as num).toDouble(),
@@ -113,6 +118,7 @@ class ProductPack {
 
   Map<String, dynamic> toMap() => {
         'label': label,
+        'mrp': mrp,
         'price': price,
         'wholesalePrice': wholesalePrice,
         'distributorPrice': distributorPrice,

@@ -266,7 +266,18 @@ class TemplateEngine {
             : '• Delivery Charge: ${formatMoney(pack.deliveryCharge)}';
 
         buffer.writeln('*$idx. ${product.name} (${pack.label})*');
-        buffer.writeln('• Price: ${formatMoney(pack.price)} only$taxText');
+        if (pack.mrp > 0) {
+          buffer.writeln('• MRP: ~${formatMoney(pack.mrp)}~');
+        }
+        buffer.writeln('• Retail Price: *${formatMoney(pack.price)}*$taxText');
+        if (pack.wholesalePrice > 0) {
+          final minQtyNote = pack.wholesaleMinQty > 1
+              ? ' (Min ${pack.wholesaleMinQty} qty)'
+              : '';
+          buffer.writeln(
+            '• Wholesale Price: *${formatMoney(pack.wholesalePrice)}*$minQtyNote',
+          );
+        }
         buffer.writeln(deliveryText);
         buffer.writeln();
         idx++;

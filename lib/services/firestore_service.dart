@@ -192,6 +192,9 @@ class FirestoreService {
         }
       }
       activeList.sort((a, b) {
+        if (a.isStarred != b.isStarred) {
+          return a.isStarred ? -1 : 1;
+        }
         final cmp = a.order.compareTo(b.order);
         return cmp != 0 ? cmp : a.title.compareTo(b.title);
       });
@@ -210,6 +213,23 @@ class FirestoreService {
           .compareTo(a.deletedAt ?? DateTime(2000)));
       return list;
     });
+  }
+
+  Future<void> toggleTemplateStar(
+    TemplateModel template, {
+    bool? isStarred,
+  }) async {
+    final target = isStarred ?? !template.isStarred;
+    final doc = _db.collection('templates').doc(template.id);
+    final snap = await doc.get();
+    if (snap.exists) {
+      await doc.update({'isStarred': target});
+    } else {
+      await doc.set(
+        template.copyWith(isStarred: target).toMap(),
+        SetOptions(merge: true),
+      );
+    }
   }
 
   Future<void> saveTemplate(
@@ -2530,6 +2550,7 @@ class FirestoreService {
         final prev = packMap[pkKey];
         packMap[pkKey] = ProductPack(
           label: row.packLabel,
+          mrp: row.mrp > 0 ? row.mrp : (prev?.mrp ?? 0),
           price: row.retailPrice > 0 ? row.retailPrice : (prev?.price ?? 0),
           wholesalePrice: row.wholesalePrice > 0
               ? row.wholesalePrice

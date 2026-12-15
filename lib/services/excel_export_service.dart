@@ -156,6 +156,7 @@ class ExcelExportService {
       'Tax Inclusive',
       'Active',
       'Pack Label',
+      'MRP',
       'Retail Price',
       'Wholesale Price',
       'Distributor Price',
@@ -182,6 +183,7 @@ class ExcelExportService {
           _t(p.gstInclusive ? 'Yes' : 'No'),
           _t(p.active ? 'Active' : 'Inactive'),
           _t(pk.label),
+          _d(pk.mrp),
           _d(pk.price),
           _d(pk.wholesalePrice),
           _d(pk.distributorPrice),
@@ -209,9 +211,10 @@ class ExcelExportService {
       _t(''),
       _t(''),
       _t(''),
+      _t(''),
       _d(totalStockVal),
     ]);
-    _styleRowBold(s, rowCount + 1, 16);
+    _styleRowBold(s, rowCount + 1, 17);
     return _encode(book);
   }
 

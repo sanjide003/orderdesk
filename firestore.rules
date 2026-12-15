@@ -123,7 +123,11 @@ service cloud.firestore {
 
     match /templates/{templateId} {
       allow read: if isInternalUser();
-      allow create, update: if hasAnyRole(['owner', 'sales']);
+      allow create: if hasAnyRole(['owner', 'sales']);
+      allow update: if hasAnyRole(['owner', 'sales']) ||
+        (isInternalUser() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isStarred']) &&
+          request.resource.data.isStarred is bool);
       allow delete: if isOwner();
     }
 

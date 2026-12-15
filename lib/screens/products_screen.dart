@@ -396,7 +396,7 @@ class ProductsScreen extends StatelessWidget {
                       itemBuilder: (_, i) {
                         final r = parsed!.rows[i];
                         return Text(
-                          '${r.productName} (${r.packLabel}) · ₹${r.retailPrice.toStringAsFixed(0)}${r.wholesalePrice > 0 ? " · W:₹${r.wholesalePrice.toStringAsFixed(0)}" : ""} · Stock ${r.finishedStock.toInt()}',
+                          '${r.productName} (${r.packLabel})${r.mrp > 0 ? " · MRP ₹${r.mrp.toStringAsFixed(0)}" : ""} · ₹${r.retailPrice.toStringAsFixed(0)}${r.wholesalePrice > 0 ? " · W:₹${r.wholesalePrice.toStringAsFixed(0)}" : ""} · Stock ${r.finishedStock.toInt()}',
                           style: const TextStyle(fontSize: 11.5),
                         );
                       },
@@ -461,8 +461,19 @@ class ProductsScreen extends StatelessWidget {
     ProductPack? existingPack,
   }) {
     final labelC = TextEditingController(text: existingPack?.label ?? '');
+    final mrpC = TextEditingController(
+      text: existingPack != null && existingPack.mrp > 0
+          ? (existingPack.mrp == existingPack.mrp.roundToDouble()
+              ? '${existingPack.mrp.toInt()}'
+              : '${existingPack.mrp}')
+          : '',
+    );
     final priceC = TextEditingController(
-      text: existingPack != null ? '${existingPack.price.toInt()}' : '',
+      text: existingPack != null
+          ? (existingPack.price == existingPack.price.roundToDouble()
+              ? '${existingPack.price.toInt()}'
+              : '${existingPack.price}')
+          : '',
     );
     final wholesaleC = TextEditingController(
       text: existingPack != null && existingPack.wholesalePrice > 0
@@ -504,15 +515,37 @@ class ProductsScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 8),
-              TextField(
-                controller: priceC,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  labelText: '${s.t('price_inr')} (${s.t('tier_retail')})',
-                  isDense: true,
-                  border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10)),
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: mrpC,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(
+                        labelText: s.t('mrp_price'),
+                        prefixText: '₹',
+                        isDense: true,
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: priceC,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(
+                        labelText: '${s.t('price_inr')} (${s.t('tier_retail')})',
+                        isDense: true,
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 8),
               Row(
@@ -616,6 +649,7 @@ class ProductsScreen extends StatelessWidget {
               dCtx,
               ProductPack(
                 label: labelC.text.trim(),
+                mrp: double.tryParse(mrpC.text) ?? 0,
                 price: double.tryParse(priceC.text) ?? 0,
                 wholesalePrice: double.tryParse(wholesaleC.text) ?? 0,
                 distributorPrice: double.tryParse(distributorC.text) ?? 0,
@@ -797,16 +831,34 @@ class ProductsScreen extends StatelessWidget {
                     child: Row(
                       children: [
                         Expanded(
-                          child: Text(
-                            [
-                              '${p.label} • ${TemplateEngine.formatMoney(p.price)}',
-                              if (p.wholesalePrice > 0)
-                                'W:${TemplateEngine.formatMoney(p.wholesalePrice)}${p.wholesaleMinQty > 1 ? " (${p.wholesaleMinQty}+)" : ""}',
-                              if (p.distributorPrice > 0)
-                                'D:${TemplateEngine.formatMoney(p.distributorPrice)}',
-                              '(${p.deliveryCharge <= 0 ? s.t("free_delivery") : "+₹${p.deliveryCharge.toInt()}"})',
-                            ].join(' · '),
-                            style: const TextStyle(fontSize: 12),
+                          child: Text.rich(
+                            TextSpan(
+                              style: const TextStyle(
+                                  fontSize: 12, color: Colors.black87),
+                              children: [
+                                TextSpan(text: '${p.label} • '),
+                                if (p.mrp > 0) ...[
+                                  TextSpan(
+                                    text: TemplateEngine.formatMoney(p.mrp),
+                                    style: TextStyle(
+                                      color: Colors.grey.shade600,
+                                      decoration: TextDecoration.lineThrough,
+                                    ),
+                                  ),
+                                  const TextSpan(text: ' '),
+                                ],
+                                TextSpan(
+                                  text: [
+                                    TemplateEngine.formatMoney(p.price),
+                                    if (p.wholesalePrice > 0)
+                                      'W:${TemplateEngine.formatMoney(p.wholesalePrice)}${p.wholesaleMinQty > 1 ? " (${p.wholesaleMinQty}+)" : ""}',
+                                    if (p.distributorPrice > 0)
+                                      'D:${TemplateEngine.formatMoney(p.distributorPrice)}',
+                                    '(${p.deliveryCharge <= 0 ? s.t("free_delivery") : "+₹${p.deliveryCharge.toInt()}"})',
+                                  ].join(' · '),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                         IconButton(
@@ -1050,21 +1102,43 @@ class ProductsScreen extends StatelessWidget {
                                       color: const Color(0xFFF1F5F4),
                                       borderRadius: BorderRadius.circular(8),
                                     ),
-                                    child: Text(
-                                      [
-                                        '${pk.label} • ${TemplateEngine.formatMoney(pk.price)}',
-                                        if (pk.wholesalePrice > 0)
-                                          'W:${TemplateEngine.formatMoney(pk.wholesalePrice)}',
-                                        if (pk.distributorPrice > 0)
-                                          'D:${TemplateEngine.formatMoney(pk.distributorPrice)}',
-                                        if (pk.barcode.trim().isNotEmpty)
-                                          'SKU:${pk.barcode.trim()}',
-                                        if (pk.branchStocks.isNotEmpty)
-                                          'Stk:${pk.branchStocks.values.fold<double>(0, (s, v) => s + v).toStringAsFixed(0)}',
-                                      ].join(' | '),
-                                      style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600),
+                                    child: Text.rich(
+                                      TextSpan(
+                                        style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: Colors.black87),
+                                        children: [
+                                          TextSpan(text: '${pk.label} • '),
+                                          if (pk.mrp > 0) ...[
+                                            TextSpan(
+                                              text: TemplateEngine.formatMoney(
+                                                  pk.mrp),
+                                              style: TextStyle(
+                                                color: Colors.grey.shade600,
+                                                decoration:
+                                                    TextDecoration.lineThrough,
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
+                                            const TextSpan(text: ' '),
+                                          ],
+                                          TextSpan(
+                                            text: [
+                                              TemplateEngine.formatMoney(
+                                                  pk.price),
+                                              if (pk.wholesalePrice > 0)
+                                                'W:${TemplateEngine.formatMoney(pk.wholesalePrice)}',
+                                              if (pk.distributorPrice > 0)
+                                                'D:${TemplateEngine.formatMoney(pk.distributorPrice)}',
+                                              if (pk.barcode.trim().isNotEmpty)
+                                                'SKU:${pk.barcode.trim()}',
+                                              if (pk.branchStocks.isNotEmpty)
+                                                'Stk:${pk.branchStocks.values.fold<double>(0, (s, v) => s + v).toStringAsFixed(0)}',
+                                            ].join(' | '),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ))
                               .toList(),
@@ -1230,7 +1304,7 @@ class ProductsScreen extends StatelessWidget {
                                               maxCrossAxisExtent: 460,
                                               mainAxisSpacing: 10,
                                               crossAxisSpacing: 10,
-                                              mainAxisExtent: 156,
+                                              mainAxisExtent: 168,
                                             ),
                                             itemCount: products.length,
                                             itemBuilder: (ctx, i) =>

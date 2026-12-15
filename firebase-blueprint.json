@@ -30,7 +30,7 @@
     },
     "Product": {
       "title": "Product",
-      "description": "Finished catalog item with multi-tier pack pricing (retail/wholesale/distributor), MOQ, HSN/GST, stock & COGS",
+      "description": "Finished catalog item with multi-tier pack pricing (MRP/retail/wholesale/distributor), MOQ, HSN/GST, stock & COGS",
       "type": "object",
       "properties": {
         "name": { "type": "string" },
@@ -100,12 +100,12 @@
     },
     "Template": {
       "title": "Template",
-      "description": "Bilingual WhatsApp message templates for order stages",
+      "description": "Bilingual WhatsApp message templates for order stages with star/pin priority",
       "type": "object",
       "properties": {
-        "name": { "type": "string" },
+        "title": { "type": "string" },
         "stage": { "type": "string" },
-        "language": { "type": "string" }
+        "isStarred": { "type": "boolean" }
       }
     },
     "MessageLog": {

@@ -9,6 +9,7 @@ class TemplateModel {
   final String bodyEn;
   final String bodyManglish;
   final String productId; // empty = global template, non-empty = product-specific
+  final bool isStarred;
   final bool isDeleted;
   final DateTime? deletedAt;
 
@@ -21,6 +22,7 @@ class TemplateModel {
     required this.bodyEn,
     required this.bodyManglish,
     this.productId = '',
+    this.isStarred = false,
     this.isDeleted = false,
     this.deletedAt,
   });
@@ -45,6 +47,7 @@ class TemplateModel {
     String? bodyEn,
     String? bodyManglish,
     String? productId,
+    bool? isStarred,
     bool? isDeleted,
     DateTime? deletedAt,
   }) {
@@ -57,6 +60,7 @@ class TemplateModel {
       bodyEn: bodyEn ?? this.bodyEn,
       bodyManglish: bodyManglish ?? this.bodyManglish,
       productId: productId ?? this.productId,
+      isStarred: isStarred ?? this.isStarred,
       isDeleted: isDeleted ?? this.isDeleted,
       deletedAt: deletedAt ?? this.deletedAt,
     );
@@ -79,6 +83,7 @@ class TemplateModel {
       bodyEn: (map['bodyEn'] ?? fallback) as String,
       bodyManglish: (map['bodyManglish'] ?? fallback) as String,
       productId: (map['productId'] ?? '') as String,
+      isStarred: (map['isStarred'] ?? false) as bool,
       isDeleted: (map['isDeleted'] ?? false) as bool,
       deletedAt: parseOptDate(map['deletedAt']),
     );
@@ -92,6 +97,7 @@ class TemplateModel {
         'bodyEn': bodyEn,
         'bodyManglish': bodyManglish,
         'productId': productId,
+        'isStarred': isStarred,
         'isDeleted': isDeleted,
         'deletedAt':
             deletedAt != null ? Timestamp.fromDate(deletedAt!) : null,
