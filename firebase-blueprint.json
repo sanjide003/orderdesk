@@ -253,16 +253,29 @@
     },
     "StaffRoleAccess": {
       "title": "StaffRoleAccess",
-      "description": "RBAC role and business unit assignment keyed by normalized lowercase email",
+      "description": "RBAC role and business unit assignment keyed by normalized lowercase authEmail",
       "type": "object",
       "properties": {
         "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "authEmail": { "type": "string" },
         "name": { "type": "string" },
         "role": { "type": "string", "enum": ["owner", "accountant", "production", "outlet_partner", "sales", "warehouse"] },
         "unitId": { "type": "string" },
         "unitName": { "type": "string" },
         "active": { "type": "boolean" }
       }
+    },
+    "AuthPhoneIndex": {
+      "title": "AuthPhoneIndex",
+      "description": "Exact-key pre-login mobile number to Firebase Auth email lookup index managed strictly by Owners",
+      "type": "object",
+      "properties": {
+        "authEmail": { "type": "string" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authEmail", "active"]
     },
     "BusinessUnit": {
       "title": "BusinessUnit",
@@ -463,7 +476,11 @@
     },
     "/staff_roles/{roleId}": {
       "schema": { "$ref": "#/entities/StaffRoleAccess" },
-      "description": "Role-based staff access control keyed by lowercase email"
+      "description": "Role-based staff access control keyed by lowercase authEmail"
+    },
+    "/auth_phone_index/{phoneId}": {
+      "schema": { "$ref": "#/entities/AuthPhoneIndex" },
+      "description": "Non-listable exact-key mobile number lookup index for staff login"
     },
     "/audit_logs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },

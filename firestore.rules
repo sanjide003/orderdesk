@@ -60,6 +60,25 @@ service cloud.firestore {
       return isActiveUser() && userRole() != 'outlet_partner';
     }
 
+    function isValidPhoneKey(phoneId) {
+      return phoneId.matches('^[0-9]{7,15}$');
+    }
+
+    // Pre-login mobile number to Auth email mapping (exact lookup only, never listable)
+    match /auth_phone_index/{phoneId} {
+      allow get: if isValidPhoneKey(phoneId);
+      allow list: if false;
+      allow create, update: if isOwner() &&
+        isValidPhoneKey(phoneId) &&
+        request.resource.data.keys().hasAll(['authEmail', 'active']) &&
+        request.resource.data.keys().hasOnly(['authEmail', 'active', 'updatedAt']) &&
+        request.resource.data.authEmail is string &&
+        request.resource.data.authEmail.size() > 3 &&
+        request.resource.data.authEmail.size() <= 160 &&
+        request.resource.data.active is bool;
+      allow delete: if isOwner();
+    }
+
     // Team RBAC & Business Units / Expansion Channels
     match /staff_roles/{roleId} {
       allow get: if isInternalUser() ||

@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../services/app_strings.dart';
+import '../services/firestore_service.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -10,27 +11,35 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _emailCtrl = TextEditingController();
+  final _identifierCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   bool _loading = false;
   bool _obscure = true;
-  bool _activateStaffMode = false;
   String? _error;
   String? _info;
 
   @override
   void dispose() {
-    _emailCtrl.dispose();
+    _identifierCtrl.dispose();
     _passwordCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
-    final email = _emailCtrl.text.trim();
+    const s = AppStrings('en');
     final pass = _passwordCtrl.text.trim();
-    if (!email.contains('@') || pass.length < 6) {
+    final resolved =
+        await FirestoreService.resolveLoginIdentifier(_identifierCtrl.text);
+    if (resolved.errorKey != null) {
       setState(() {
-        _error = 'Enter a valid email and 6+ character password';
+        _error = s.t(resolved.errorKey!);
+        _info = null;
+      });
+      return;
+    }
+    if (pass.length < 6) {
+      setState(() {
+        _error = 'Enter your 6+ character password';
         _info = null;
       });
       return;
@@ -41,19 +50,20 @@ class _LoginScreenState extends State<LoginScreen> {
       _info = null;
     });
     try {
-      if (_activateStaffMode) {
-        await FirebaseAuth.instance.createUserWithEmailAndPassword(
-          email: email,
-          password: pass,
-        );
-      } else {
-        await FirebaseAuth.instance.signInWithEmailAndPassword(
-          email: email,
-          password: pass,
-        );
-      }
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: resolved.authEmail,
+        password: pass,
+      );
     } on FirebaseAuthException catch (e) {
-      setState(() => _error = e.message ?? 'Authentication failed');
+      String msg = e.message ?? 'Authentication failed';
+      if (e.code == 'invalid-credential' ||
+          e.code == 'user-not-found' ||
+          e.code == 'wrong-password') {
+        msg = resolved.isPhoneInput
+            ? 'Invalid mobile number or password. Contact Owner if needed.'
+            : 'Invalid email or password. Contact Owner if needed.';
+      }
+      setState(() => _error = msg);
     } catch (e) {
       setState(() => _error = e.toString());
     } finally {
@@ -63,8 +73,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _sendForgotPassword() async {
     const s = AppStrings('en');
-    final email = _emailCtrl.text.trim();
-    if (!email.contains('@')) {
+    final raw = _identifierCtrl.text.trim();
+    if (raw.isEmpty) {
       setState(() {
         _error = s.t('enter_email_for_reset');
         _info = null;
@@ -77,8 +87,18 @@ class _LoginScreenState extends State<LoginScreen> {
       _info = null;
     });
     try {
-      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
-      setState(() => _info = '${s.t('reset_password_sent')} $email');
+      final resolved = await FirestoreService.resolveLoginIdentifier(raw);
+      if (resolved.errorKey != null) {
+        setState(() => _error = s.t(resolved.errorKey!));
+        return;
+      }
+      final targetEmail = resolved.emailForReset;
+      if (targetEmail == null || !targetEmail.contains('@')) {
+        setState(() => _info = s.t('mobile_reset_owner_note'));
+        return;
+      }
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: targetEmail);
+      setState(() => _info = '${s.t('reset_password_sent')} $targetEmail');
     } on FirebaseAuthException catch (e) {
       setState(() => _error = e.message ?? s.t('reset_password_failed'));
     } catch (e) {
@@ -161,79 +181,32 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.cloud_sync_outlined,
+                          Icon(Icons.verified_user_outlined,
                               size: 16, color: cs.primary),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              s.t('cloud_sync_notice'),
+                              s.t('owner_only_access_badge'),
                               style: TextStyle(
                                 fontSize: 11.5,
                                 height: 1.3,
                                 color: Colors.teal.shade900,
-                                fontWeight: FontWeight.w500,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF0FDFA),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: cs.primary.withValues(alpha: 0.2),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(Icons.cloud_sync_outlined,
-                              size: 16, color: cs.primary),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              s.t('cloud_sync_notice'),
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                height: 1.3,
-                                color: Colors.teal.shade900,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (_activateStaffMode) ...[
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: cs.primary.withValues(alpha: 0.08),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          s.t('staff_activate_hint'),
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: cs.primary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 18),
                     TextField(
-                      controller: _emailCtrl,
+                      controller: _identifierCtrl,
                       keyboardType: TextInputType.emailAddress,
+                      textInputAction: TextInputAction.next,
                       decoration: InputDecoration(
-                        labelText: s.t('email'),
-                        prefixIcon: const Icon(Icons.email_outlined, size: 19),
+                        labelText: s.t('email_or_mobile'),
+                        hintText: 'email@company.com or 9876543210',
+                        prefixIcon: const Icon(Icons.person_outline, size: 19),
                         isDense: true,
                         border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12)),
@@ -262,23 +235,23 @@ class _LoginScreenState extends State<LoginScreen> {
                             borderRadius: BorderRadius.circular(12)),
                       ),
                     ),
-                    if (!_activateStaffMode)
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton(
-                          onPressed: _loading ? null : _sendForgotPassword,
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 4, vertical: 2),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          child: Text(
-                            s.t('forgot_password'),
-                            style: const TextStyle(fontSize: 12),
-                          ),
+                    const SizedBox(height: 6),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: _loading ? null : _sendForgotPassword,
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 4, vertical: 2),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: Text(
+                          s.t('forgot_password'),
+                          style: const TextStyle(fontSize: 12),
                         ),
                       ),
+                    ),
                     if (_error != null) ...[
                       const SizedBox(height: 8),
                       Text(_error!,
@@ -310,28 +283,10 @@ class _LoginScreenState extends State<LoginScreen> {
                                     strokeWidth: 2, color: Colors.white),
                               )
                             : Text(
-                                _activateStaffMode
-                                    ? s.t('staff_activate_btn')
-                                    : s.t('sign_in'),
+                                s.t('sign_in'),
                                 style: const TextStyle(
                                     fontWeight: FontWeight.w700),
                               ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextButton(
-                      onPressed: _loading
-                          ? null
-                          : () => setState(() {
-                                _activateStaffMode = !_activateStaffMode;
-                                _error = null;
-                                _info = null;
-                              }),
-                      child: Text(
-                        _activateStaffMode
-                            ? s.t('staff_back_to_signin')
-                            : s.t('staff_activate_toggle'),
-                        style: const TextStyle(fontSize: 12),
                       ),
                     ),
                   ],

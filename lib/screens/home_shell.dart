@@ -431,7 +431,16 @@ class _HomeShellState extends State<HomeShell> {
                                                                             8),
                                                               ),
                                                               child: Text(
-                                                                currentEmail!,
+                                                                (myRoleDoc !=
+                                                                            null &&
+                                                                        myRoleDoc
+                                                                            .displayContact
+                                                                            .isNotEmpty)
+                                                                    ? myRoleDoc
+                                                                        .displayContact
+                                                                    : StaffRoleAccess
+                                                                        .formatAuthIdentifier(
+                                                                            currentEmail),
                                                                 style:
                                                                     const TextStyle(
                                                                   fontSize: 12,

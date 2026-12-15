@@ -145,21 +145,25 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
     final appOrigin = Uri.base.scheme.startsWith('http')
         ? Uri.base.origin
         : 'https://order-desk-wapp.web.app';
-    final emailText = roleItem?.email ?? '<staff-email@company.com>';
+    final hasEmail = roleItem?.hasRealEmail ?? false;
+    final hasPhone = roleItem?.hasPhone ?? false;
     final roleName =
         roleItem != null ? _roleLabel(roleItem.role) : s.t('role_sales');
     final cleanPass = (tempPassword ?? '').trim();
     final inviteLines = <String>[
       '${widget.profile.brandName} — OrderDesk ERP Staff Access',
       'App Link: $appOrigin',
-      'Login Email: $emailText',
+      if (hasEmail) 'Login Email: ${roleItem!.email}',
+      if (hasPhone) 'Login Mobile: ${roleItem!.phone}',
+      if (!hasEmail && !hasPhone)
+        'Login ID: ${roleItem?.displayContact ?? "<email-or-mobile>"}',
       'Assigned Role: $roleName',
-      if (cleanPass.isNotEmpty) 'Temporary Password: $cleanPass',
+      if (cleanPass.isNotEmpty) 'Login Password: $cleanPass',
       if (cleanPass.isEmpty)
-        'Sign in with your password (or use Forgot Password / Activate Login on the sign-in screen).',
+        'Sign in using your Email or Mobile Number and assigned password.',
     ];
     final inviteMessage = inviteLines.join('\n');
-    final phoneCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController(text: roleItem?.phone ?? '');
 
     await showDialog(
       context: context,
@@ -230,7 +234,7 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                 phone: phoneCtrl.text.trim(),
                 message: inviteMessage,
                 logMeta: WhatsAppLogMeta(
-                  recipientName: roleItem?.name ?? emailText,
+                  recipientName: roleItem?.name ?? (roleItem?.displayContact ?? ''),
                   stage: 'staff_invite',
                   lang: s.lang,
                 ),
@@ -258,7 +262,10 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
     List<BusinessUnitModel> units = const [],
   }) async {
     final s = widget.s;
-    final emailCtrl = TextEditingController(text: existing?.email ?? '');
+    final emailCtrl = TextEditingController(
+      text: (existing != null && existing.hasRealEmail) ? existing.email : '',
+    );
+    final phoneCtrl = TextEditingController(text: existing?.phone ?? '');
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final passCtrl = TextEditingController();
     String role = existing?.role ?? 'accountant';
@@ -299,6 +306,19 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                   keyboardType: TextInputType.emailAddress,
                   decoration: InputDecoration(
                     labelText: s.t('staff_email'),
+                    helperText: existing == null ? s.t('login_contact_hint') : null,
+                    isDense: true,
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  decoration: InputDecoration(
+                    labelText: s.t('staff_mobile'),
+                    hintText: '9876543210',
                     isDense: true,
                     border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(10)),
@@ -396,8 +416,12 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                   controller: passCtrl,
                   obscureText: obscurePass,
                   decoration: InputDecoration(
-                    labelText: s.t('staff_password_optional_label'),
-                    helperText: s.t('staff_password_optional_hint'),
+                    labelText: existing == null
+                        ? s.t('staff_password_label')
+                        : s.t('staff_password_optional_label'),
+                    helperText: existing == null
+                        ? s.t('staff_password_optional_hint')
+                        : null,
                     helperMaxLines: 2,
                     isDense: true,
                     border: OutlineInputBorder(
@@ -414,7 +438,7 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                     ),
                   ),
                 ),
-                if (existing != null) ...[
+                if (existing != null && existing.hasRealEmail) ...[
                   const SizedBox(height: 8),
                   OutlinedButton.icon(
                     onPressed: saving
@@ -437,10 +461,34 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                   ? null
                   : () async {
                       final cleanEmail = emailCtrl.text.trim().toLowerCase();
+                      final cleanPhone =
+                          StaffRoleAccess.normalizePhoneKey(phoneCtrl.text);
                       final rawPass = passCtrl.text.trim();
-                      if (!cleanEmail.contains('@')) {
-                        UiHelpers.showFeedback(dCtx, s.t('fill_required_fields'),
-                            isError: true);
+                      final hasValidEmail = cleanEmail.contains('@');
+                      final hasValidPhone =
+                          StaffRoleAccess.isValidPhoneKey(phoneCtrl.text);
+                      if (cleanEmail.isNotEmpty && !hasValidEmail) {
+                        UiHelpers.showFeedback(
+                          dCtx,
+                          s.t('email_or_mobile_required'),
+                          isError: true,
+                        );
+                        return;
+                      }
+                      if (phoneCtrl.text.trim().isNotEmpty && !hasValidPhone) {
+                        UiHelpers.showFeedback(
+                          dCtx,
+                          s.t('email_or_mobile_required'),
+                          isError: true,
+                        );
+                        return;
+                      }
+                      if (!hasValidEmail && !hasValidPhone) {
+                        UiHelpers.showFeedback(
+                          dCtx,
+                          s.t('email_or_mobile_required'),
+                          isError: true,
+                        );
                         return;
                       }
                       if (role == 'outlet_partner' &&
@@ -448,6 +496,14 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                         UiHelpers.showFeedback(
                           dCtx,
                           s.t('select_unit_required'),
+                          isError: true,
+                        );
+                        return;
+                      }
+                      if (existing == null && rawPass.length < 6) {
+                        UiHelpers.showFeedback(
+                          dCtx,
+                          s.t('staff_password_required_new'),
                           isError: true,
                         );
                         return;
@@ -475,9 +531,16 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                         final matchedUnit = activeUnits
                             .where((u) => u.id == selectedUnitId)
                             .toList();
+                        final resolvedAuthEmail = existing?.effectiveAuthEmail ??
+                            (hasValidEmail
+                                ? cleanEmail
+                                : StaffRoleAccess.syntheticPhoneAuthEmail(
+                                    cleanPhone));
                         final roleRecord = StaffRoleAccess(
-                          id: StaffRoleAccess.normalizeEmailId(cleanEmail),
-                          email: cleanEmail,
+                          id: resolvedAuthEmail,
+                          email: hasValidEmail ? cleanEmail : '',
+                          phone: hasValidPhone ? cleanPhone : '',
+                          authEmail: resolvedAuthEmail,
                           name: nameCtrl.text.trim(),
                           role: role,
                           unitId: selectedUnitId,
@@ -495,7 +558,7 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                         if (rawPass.isNotEmpty) {
                           final authStatus =
                               await widget.service.createStaffAuthLogin(
-                            email: cleanEmail,
+                            email: resolvedAuthEmail,
                             password: rawPass,
                           );
                           if (authStatus == 'created') {
@@ -524,9 +587,13 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                       } catch (e) {
                         setDlg(() => saving = false);
                         if (mounted) {
-                          final msg = e.toString().contains('cannot_remove_last_owner')
-                              ? s.t('cannot_remove_last_owner')
-                              : s.t('action_failed');
+                          final errStr = e.toString();
+                          final msg =
+                              errStr.contains('cannot_remove_last_owner')
+                                  ? s.t('cannot_remove_last_owner')
+                                  : (errStr.contains('staff_phone_duplicate')
+                                      ? s.t('staff_phone_duplicate')
+                                      : s.t('action_failed'));
                           UiHelpers.showFeedback(context, msg, isError: true);
                         }
                       }
@@ -538,6 +605,7 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
       ),
     );
     emailCtrl.dispose();
+    phoneCtrl.dispose();
     nameCtrl.dispose();
     passCtrl.dispose();
 
@@ -575,6 +643,7 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
           : '',
     );
     final partnerEmailCtrl = TextEditingController();
+    final partnerPhoneCtrl = TextEditingController();
     final partnerPassCtrl = TextEditingController();
 
     String unitType = existing?.unitType ?? 'retail';
@@ -812,7 +881,14 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                             fontWeight: FontWeight.w700, fontSize: 12.5),
                       ),
                       value: createPartnerLogin,
-                      onChanged: (v) => setDlg(() => createPartnerLogin = v),
+                      onChanged: (v) => setDlg(() {
+                        createPartnerLogin = v;
+                        if (v &&
+                            partnerPhoneCtrl.text.trim().isEmpty &&
+                            phoneCtrl.text.trim().isNotEmpty) {
+                          partnerPhoneCtrl.text = phoneCtrl.text.trim();
+                        }
+                      }),
                     ),
                     if (createPartnerLogin) ...[
                       TextField(
@@ -820,6 +896,19 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                         keyboardType: TextInputType.emailAddress,
                         decoration: InputDecoration(
                           labelText: s.t('partner_login_email'),
+                          helperText: s.t('login_contact_hint'),
+                          isDense: true,
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: partnerPhoneCtrl,
+                        keyboardType: TextInputType.phone,
+                        decoration: InputDecoration(
+                          labelText: s.t('staff_mobile'),
+                          hintText: '9876543210',
                           isDense: true,
                           border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10)),
@@ -830,7 +919,7 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                         controller: partnerPassCtrl,
                         obscureText: true,
                         decoration: InputDecoration(
-                          labelText: s.t('staff_password_optional_label'),
+                          labelText: s.t('staff_password_label'),
                           isDense: true,
                           border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10)),
@@ -859,18 +948,26 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                       }
                       final partnerEmail =
                           partnerEmailCtrl.text.trim().toLowerCase();
+                      final partnerPhone =
+                          StaffRoleAccess.normalizePhoneKey(partnerPhoneCtrl.text);
                       final partnerPass = partnerPassCtrl.text.trim();
-                      if (createPartnerLogin && !partnerEmail.contains('@')) {
-                        UiHelpers.showFeedback(dCtx, s.t('fill_required_fields'),
+                      final hasPartnerEmail = partnerEmail.contains('@');
+                      final hasPartnerPhone =
+                          StaffRoleAccess.isValidPhoneKey(partnerPhoneCtrl.text);
+                      if (createPartnerLogin &&
+                          ((partnerEmail.isNotEmpty && !hasPartnerEmail) ||
+                              (partnerPhoneCtrl.text.trim().isNotEmpty &&
+                                  !hasPartnerPhone) ||
+                              (!hasPartnerEmail && !hasPartnerPhone))) {
+                        UiHelpers.showFeedback(
+                            dCtx, s.t('email_or_mobile_required'),
                             isError: true);
                         return;
                       }
-                      if (createPartnerLogin &&
-                          partnerPass.isNotEmpty &&
-                          partnerPass.length < 6) {
+                      if (createPartnerLogin && partnerPass.length < 6) {
                         UiHelpers.showFeedback(
                           dCtx,
-                          '${s.t('password')}: min 6 chars',
+                          s.t('staff_password_required_new'),
                           isError: true,
                         );
                         return;
@@ -910,10 +1007,17 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                         );
                         final unitId =
                             await widget.service.saveBusinessUnit(model);
-                        if (createPartnerLogin && partnerEmail.isNotEmpty) {
+                        if (createPartnerLogin &&
+                            (hasPartnerEmail || hasPartnerPhone)) {
+                          final partnerAuthEmail = hasPartnerEmail
+                              ? partnerEmail
+                              : StaffRoleAccess.syntheticPhoneAuthEmail(
+                                  partnerPhone);
                           final roleRec = StaffRoleAccess(
-                            id: StaffRoleAccess.normalizeEmailId(partnerEmail),
-                            email: partnerEmail,
+                            id: partnerAuthEmail,
+                            email: hasPartnerEmail ? partnerEmail : '',
+                            phone: hasPartnerPhone ? partnerPhone : '',
+                            authEmail: partnerAuthEmail,
                             name: name,
                             role: 'outlet_partner',
                             unitId: unitId,
@@ -924,7 +1028,7 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                           await widget.service.saveStaffRole(roleRec);
                           if (partnerPass.isNotEmpty) {
                             final res = await widget.service.createStaffAuthLogin(
-                              email: partnerEmail,
+                              email: partnerAuthEmail,
                               password: partnerPass,
                             );
                             if (res == 'created') {
@@ -937,12 +1041,15 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                         if (mounted) {
                           UiHelpers.showFeedback(context, s.t('unit_saved'));
                         }
-                      } catch (_) {
+                      } catch (e) {
                         setDlg(() => saving = false);
                         if (mounted) {
+                          final msg = e.toString().contains('staff_phone_duplicate')
+                              ? s.t('staff_phone_duplicate')
+                              : s.t('action_failed');
                           UiHelpers.showFeedback(
                             context,
-                            s.t('action_failed'),
+                            msg,
                             isError: true,
                           );
                         }
@@ -965,6 +1072,7 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
     creditCtrl.dispose();
     termsCtrl.dispose();
     partnerEmailCtrl.dispose();
+    partnerPhoneCtrl.dispose();
     partnerPassCtrl.dispose();
 
     if (mounted &&
@@ -1130,8 +1238,8 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                                     ),
                                     title: Text(
                                       r.name.isEmpty
-                                          ? r.email
-                                          : '${r.name} (${r.email})',
+                                          ? r.displayContact
+                                          : '${r.name} (${r.displayContact})',
                                       style: const TextStyle(
                                           fontWeight: FontWeight.w700,
                                           fontSize: 13),
@@ -1152,15 +1260,16 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                                                 onPressed: () =>
                                                     _openStaffInviteDialog(r),
                                               ),
-                                              IconButton(
-                                                tooltip:
-                                                    s.t('reset_password_email'),
-                                                icon: const Icon(
-                                                    Icons.lock_reset_outlined,
-                                                    size: 19),
-                                                onPressed: () =>
-                                                    _sendResetEmail(r.email),
-                                              ),
+                                              if (r.hasRealEmail)
+                                                IconButton(
+                                                  tooltip: s.t(
+                                                      'reset_password_email'),
+                                                  icon: const Icon(
+                                                      Icons.lock_reset_outlined,
+                                                      size: 19),
+                                                  onPressed: () =>
+                                                      _sendResetEmail(r.email),
+                                                ),
                                               IconButton(
                                                 icon: const Icon(
                                                     Icons.edit_outlined,
@@ -1181,7 +1290,7 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                                                     context,
                                                     title: s.t('confirm_delete'),
                                                     message:
-                                                        'Remove role access for ${r.email}?',
+                                                        'Remove role access for ${r.displayContact}?',
                                                     confirmLabel: s.t('delete'),
                                                     cancelLabel: s.t('cancel'),
                                                     isDestructive: true,

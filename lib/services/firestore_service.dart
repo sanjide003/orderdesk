@@ -1952,6 +1952,101 @@ class FirestoreService {
 
   // -------------------- Phase 8: Staff RBAC Roles & Audit Trail --------------------
 
+  static Future<({
+    String authEmail,
+    String? errorKey,
+    String? emailForReset,
+    bool isPhoneInput,
+  })> resolveLoginIdentifier(String rawInput) async {
+    final trimmed = rawInput.trim();
+    if (trimmed.isEmpty) {
+      return (
+        authEmail: '',
+        errorKey: 'email_or_mobile_required',
+        emailForReset: null,
+        isPhoneInput: false,
+      );
+    }
+    if (trimmed.contains('@')) {
+      final email = StaffRoleAccess.normalizeEmailId(trimmed);
+      final valid = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email);
+      if (!valid) {
+        return (
+          authEmail: '',
+          errorKey: 'email_or_mobile_required',
+          emailForReset: null,
+          isPhoneInput: false,
+        );
+      }
+      return (
+        authEmail: email,
+        errorKey: null,
+        emailForReset: email,
+        isPhoneInput: false,
+      );
+    }
+    final phoneKey = StaffRoleAccess.normalizePhoneKey(trimmed);
+    if (!StaffRoleAccess.isValidPhoneKey(phoneKey)) {
+      return (
+        authEmail: '',
+        errorKey: 'email_or_mobile_required',
+        emailForReset: null,
+        isPhoneInput: true,
+      );
+    }
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('auth_phone_index')
+          .doc(phoneKey)
+          .get();
+      if (!doc.exists || doc.data() == null) {
+        return (
+          authEmail: '',
+          errorKey: 'mobile_not_registered',
+          emailForReset: null,
+          isPhoneInput: true,
+        );
+      }
+      final data = doc.data()!;
+      final active = (data['active'] ?? true) as bool;
+      if (!active) {
+        return (
+          authEmail: '',
+          errorKey: 'account_disabled_login',
+          emailForReset: null,
+          isPhoneInput: true,
+        );
+      }
+      final resolvedAuth =
+          ((data['authEmail'] ?? '') as String).trim().toLowerCase();
+      if (!resolvedAuth.contains('@')) {
+        return (
+          authEmail: '',
+          errorKey: 'mobile_not_registered',
+          emailForReset: null,
+          isPhoneInput: true,
+        );
+      }
+      final resetEmail =
+          StaffRoleAccess.isSyntheticPhoneEmail(resolvedAuth)
+              ? null
+              : resolvedAuth;
+      return (
+        authEmail: resolvedAuth,
+        errorKey: null,
+        emailForReset: resetEmail,
+        isPhoneInput: true,
+      );
+    } on FirebaseException catch (_) {
+      return (
+        authEmail: StaffRoleAccess.syntheticPhoneAuthEmail(phoneKey),
+        errorKey: null,
+        emailForReset: null,
+        isPhoneInput: true,
+      );
+    }
+  }
+
   Stream<StaffRoleAccess?> watchMyStaffRole(String? email) {
     final docId = StaffRoleAccess.normalizeEmailId(email ?? '');
     if (docId.isEmpty) {
@@ -1968,15 +2063,16 @@ class FirestoreService {
       final list = snap.docs
           .map((d) => StaffRoleAccess.fromMap(d.id, d.data()))
           .toList();
-      list.sort((a, b) => a.email.compareTo(b.email));
+      list.sort((a, b) => a.displayContact.compareTo(b.displayContact));
       return list;
     });
   }
 
   Future<void> saveStaffRole(StaffRoleAccess roleAccess) async {
-    final docId = StaffRoleAccess.normalizeEmailId(roleAccess.email);
+    final docId = StaffRoleAccess.normalizeEmailId(roleAccess.effectiveAuthEmail);
     if (docId.isEmpty) return;
 
+    final cleanPhone = StaffRoleAccess.normalizePhoneKey(roleAccess.phone);
     final existingSnap = await _db.collection('staff_roles').get();
     final existingRoles = existingSnap.docs
         .map((d) => StaffRoleAccess.fromMap(d.id, d.data()))
@@ -1995,6 +2091,11 @@ class FirestoreService {
       throw Exception('cannot_remove_last_owner');
     }
 
+    if (cleanPhone.isNotEmpty &&
+        existingRoles.any((r) => r.id != docId && r.phone == cleanPhone)) {
+      throw Exception('staff_phone_duplicate');
+    }
+
     final currentEmail =
         (FirebaseAuth.instance.currentUser?.email ?? '').trim().toLowerCase();
     if (!hadAnyActiveOwner &&
@@ -2004,7 +2105,13 @@ class FirestoreService {
       await _db.collection('staff_roles').doc(currentEmail).set(
             StaffRoleAccess(
               id: currentEmail,
-              email: currentEmail,
+              email: StaffRoleAccess.isSyntheticPhoneEmail(currentEmail)
+                  ? ''
+                  : currentEmail,
+              phone: StaffRoleAccess.isSyntheticPhoneEmail(currentEmail)
+                  ? StaffRoleAccess.extractPhoneFromSyntheticEmail(currentEmail)
+                  : '',
+              authEmail: currentEmail,
               name: FirebaseAuth.instance.currentUser?.displayName ?? 'Owner',
               role: 'owner',
               active: true,
@@ -2014,10 +2121,42 @@ class FirestoreService {
           );
     }
 
+    StaffRoleAccess? prevRole;
+    for (final r in existingRoles) {
+      if (r.id == docId) {
+        prevRole = r;
+        break;
+      }
+    }
+
     await _db.collection('staff_roles').doc(docId).set(
-          roleAccess.copyWith(id: docId, updatedAt: DateTime.now()).toMap(),
+          roleAccess
+              .copyWith(
+                id: docId,
+                phone: cleanPhone,
+                authEmail: docId,
+                updatedAt: DateTime.now(),
+              )
+              .toMap(),
           SetOptions(merge: true),
         );
+
+    try {
+      if (prevRole != null &&
+          prevRole.phone.isNotEmpty &&
+          prevRole.phone != cleanPhone) {
+        await _db.collection('auth_phone_index').doc(prevRole.phone).delete();
+      }
+      if (cleanPhone.isNotEmpty) {
+        await _db.collection('auth_phone_index').doc(cleanPhone).set({
+          'authEmail': docId,
+          'active': roleAccess.active,
+          'updatedAt': Timestamp.fromDate(DateTime.now()),
+        });
+      }
+    } catch (_) {
+      // Non-fatal if phone index rules have not been deployed yet
+    }
 
     if (hadAnyActiveOwner || incomingIsActiveOwner || currentEmail.isNotEmpty) {
       await _db.collection('settings').doc('rbac_config').set(
@@ -2033,7 +2172,7 @@ class FirestoreService {
       action: 'SAVE_ROLE',
       entityType: 'staff_role',
       entityId: docId,
-      summary: '${roleAccess.email} assigned role ${roleAccess.role}',
+      summary: '${roleAccess.displayContact} assigned role ${roleAccess.role}',
     );
   }
 
@@ -2054,6 +2193,14 @@ class FirestoreService {
     }
 
     await _db.collection('staff_roles').doc(docId).delete();
+    if (target.isNotEmpty && target.first.phone.isNotEmpty) {
+      try {
+        await _db
+            .collection('auth_phone_index')
+            .doc(target.first.phone)
+            .delete();
+      } catch (_) {}
+    }
     await logAudit(
       action: 'DELETE_ROLE',
       entityType: 'staff_role',
@@ -2084,7 +2231,8 @@ class FirestoreService {
         action: 'CREATE_LOGIN',
         entityType: 'staff_role',
         entityId: StaffRoleAccess.normalizeEmailId(email),
-        summary: 'Auto-created Firebase Auth login for ${email.trim().toLowerCase()}',
+        summary:
+            'Auto-created Firebase Auth login for ${StaffRoleAccess.formatAuthIdentifier(email)}',
       );
       return 'created';
     } on FirebaseAuthException catch (e) {

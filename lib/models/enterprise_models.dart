@@ -456,8 +456,12 @@ class CreditDebitNoteModel {
 }
 
 class StaffRoleAccess {
-  final String id; // normalized email
-  final String email;
+  static const String syntheticPhoneDomain = '@orderdesk.phone';
+
+  final String id; // lowercase authEmail (real email or synthetic phone login ID)
+  final String email; // real email (empty when mobile-only)
+  final String phone; // normalized digits (empty when email-only)
+  final String authEmail; // Firebase Auth email used for sign-in & rules lookup
   final String name;
   final String
       role; // 'owner' | 'accountant' | 'production' | 'outlet_partner' | 'sales' | 'warehouse'
@@ -484,7 +488,9 @@ class StaffRoleAccess {
 
   const StaffRoleAccess({
     required this.id,
-    required this.email,
+    this.email = '',
+    this.phone = '',
+    this.authEmail = '',
     this.name = '',
     this.role = 'sales',
     this.unitId = '',
@@ -495,9 +501,79 @@ class StaffRoleAccess {
 
   static String normalizeEmailId(String raw) => raw.trim().toLowerCase();
 
+  static String normalizePhoneKey(String raw) {
+    final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isEmpty) return '';
+    if (digits.length == 12 && digits.startsWith('91')) {
+      return digits.substring(2);
+    }
+    if (digits.length == 11 && digits.startsWith('0')) {
+      return digits.substring(1);
+    }
+    return digits;
+  }
+
+  static bool isValidPhoneKey(String raw) {
+    final digits = normalizePhoneKey(raw);
+    return digits.length >= 7 && digits.length <= 15;
+  }
+
+  static bool isSyntheticPhoneEmail(String raw) =>
+      raw.trim().toLowerCase().endsWith(syntheticPhoneDomain);
+
+  static String syntheticPhoneAuthEmail(String rawPhone) {
+    final p = normalizePhoneKey(rawPhone);
+    if (p.length < 7) return '';
+    return 'm_$p$syntheticPhoneDomain';
+  }
+
+  static String extractPhoneFromSyntheticEmail(String rawEmail) {
+    final lower = rawEmail.trim().toLowerCase();
+    if (!isSyntheticPhoneEmail(lower)) return '';
+    var inner = lower.substring(0, lower.length - syntheticPhoneDomain.length);
+    if (inner.startsWith('m_')) inner = inner.substring(2);
+    return normalizePhoneKey(inner);
+  }
+
+  static String formatAuthIdentifier(String? rawEmail) {
+    final clean = (rawEmail ?? '').trim();
+    if (clean.isEmpty) return '';
+    if (isSyntheticPhoneEmail(clean)) {
+      final digits = extractPhoneFromSyntheticEmail(clean);
+      return digits.isEmpty ? clean : digits;
+    }
+    return clean;
+  }
+
+  bool get hasRealEmail {
+    final clean = email.trim().toLowerCase();
+    return clean.contains('@') && !isSyntheticPhoneEmail(clean);
+  }
+
+  bool get hasPhone => normalizePhoneKey(phone).length >= 7;
+
+  String get effectiveAuthEmail {
+    final explicitAuth = authEmail.trim().toLowerCase();
+    if (explicitAuth.contains('@')) return explicitAuth;
+    if (hasRealEmail) return email.trim().toLowerCase();
+    if (hasPhone) return syntheticPhoneAuthEmail(phone);
+    return id.trim().toLowerCase();
+  }
+
+  String get displayContact {
+    if (hasRealEmail && hasPhone) {
+      return '${email.trim().toLowerCase()} · ${normalizePhoneKey(phone)}';
+    }
+    if (hasRealEmail) return email.trim().toLowerCase();
+    if (hasPhone) return normalizePhoneKey(phone);
+    return formatAuthIdentifier(id);
+  }
+
   StaffRoleAccess copyWith({
     String? id,
     String? email,
+    String? phone,
+    String? authEmail,
     String? name,
     String? role,
     String? unitId,
@@ -508,6 +584,8 @@ class StaffRoleAccess {
     return StaffRoleAccess(
       id: id ?? this.id,
       email: email ?? this.email,
+      phone: phone ?? this.phone,
+      authEmail: authEmail ?? this.authEmail,
       name: name ?? this.name,
       role: role ?? this.role,
       unitId: unitId ?? this.unitId,
@@ -524,9 +602,36 @@ class StaffRoleAccess {
       return DateTime.now();
     }
 
+    final rawAuth = ((map['authEmail'] ?? '') as String).trim().toLowerCase();
+    var rawEmail = ((map['email'] ?? '') as String).trim().toLowerCase();
+    var rawPhone = normalizePhoneKey((map['phone'] ?? '') as String);
+
+    if (rawEmail.isEmpty && !isSyntheticPhoneEmail(id) && id.contains('@')) {
+      rawEmail = id.trim().toLowerCase();
+    }
+    if (isSyntheticPhoneEmail(rawEmail)) {
+      if (rawPhone.isEmpty) {
+        rawPhone = extractPhoneFromSyntheticEmail(rawEmail);
+      }
+      rawEmail = '';
+    }
+    if (rawPhone.isEmpty && isSyntheticPhoneEmail(id)) {
+      rawPhone = extractPhoneFromSyntheticEmail(id);
+    }
+
+    final resolvedAuth = rawAuth.contains('@')
+        ? rawAuth
+        : (rawEmail.contains('@')
+            ? rawEmail
+            : (rawPhone.isNotEmpty
+                ? syntheticPhoneAuthEmail(rawPhone)
+                : id.trim().toLowerCase()));
+
     return StaffRoleAccess(
       id: id,
-      email: (map['email'] ?? id) as String,
+      email: rawEmail,
+      phone: rawPhone,
+      authEmail: resolvedAuth,
       name: (map['name'] ?? '') as String,
       role: roles.contains(map['role']) ? map['role'] as String : 'sales',
       unitId: (map['unitId'] ?? '') as String,
@@ -536,15 +641,22 @@ class StaffRoleAccess {
     );
   }
 
-  Map<String, dynamic> toMap() => {
-        'email': email.trim().toLowerCase(),
-        'name': name,
-        'role': role,
-        'unitId': unitId,
-        'unitName': unitName,
-        'active': active,
-        'updatedAt': Timestamp.fromDate(updatedAt),
-      };
+  Map<String, dynamic> toMap() {
+    final cleanEmail = hasRealEmail ? email.trim().toLowerCase() : '';
+    final cleanPhone = normalizePhoneKey(phone);
+    final resolvedAuth = effectiveAuthEmail;
+    return {
+      'email': cleanEmail,
+      'phone': cleanPhone,
+      'authEmail': resolvedAuth,
+      'name': name,
+      'role': role,
+      'unitId': unitId,
+      'unitName': unitName,
+      'active': active,
+      'updatedAt': Timestamp.fromDate(updatedAt),
+    };
+  }
 }
 
 class RolePermissionMatrix {
@@ -715,7 +827,9 @@ class RolePermissionMatrix {
     final normalized = (userEmail ?? '').trim().toLowerCase();
     if (normalized.isEmpty) return null;
     for (final r in roleAssignments) {
-      if (r.email.trim().toLowerCase() == normalized) {
+      if (r.id.trim().toLowerCase() == normalized ||
+          r.effectiveAuthEmail == normalized ||
+          (r.hasRealEmail && r.email.trim().toLowerCase() == normalized)) {
         return r;
       }
     }
@@ -730,7 +844,9 @@ class RolePermissionMatrix {
     final normalized = (userEmail ?? '').trim().toLowerCase();
     if (normalized.isEmpty) return 'owner';
     for (final r in roleAssignments) {
-      if (r.email.trim().toLowerCase() == normalized) {
+      if (r.id.trim().toLowerCase() == normalized ||
+          r.effectiveAuthEmail == normalized ||
+          (r.hasRealEmail && r.email.trim().toLowerCase() == normalized)) {
         return r.active ? r.role : 'disabled';
       }
     }
