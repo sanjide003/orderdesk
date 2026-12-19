@@ -34,6 +34,8 @@ class _BinScreenState extends State<BinScreen> {
   DateFilterSelection _dateFilter = DateFilterSelection.today;
   final TextEditingController _searchCtrl = TextEditingController();
   String _search = '';
+  bool _busy = false;
+  String _busyActionKey = '';
 
   @override
   void dispose() {
@@ -79,6 +81,7 @@ class _BinScreenState extends State<BinScreen> {
                                     widget.currentRole);
 
                             Future<void> handleEmptyBin() async {
+                              if (_busy) return;
                               final ok = await UiHelpers.confirmDialog(
                                 context,
                                 title: s.t('empty_bin'),
@@ -87,7 +90,11 @@ class _BinScreenState extends State<BinScreen> {
                                 cancelLabel: s.t('cancel'),
                                 isDestructive: true,
                               );
-                              if (!ok) return;
+                              if (!ok || _busy) return;
+                              setState(() {
+                                _busy = true;
+                                _busyActionKey = 'empty_bin';
+                              });
                               try {
                                 await widget.service.emptyBin(
                                   orders: orders,
@@ -104,6 +111,13 @@ class _BinScreenState extends State<BinScreen> {
                                   UiHelpers.showFeedback(
                                       context, s.t('action_failed'),
                                       isError: true);
+                                }
+                              } finally {
+                                if (mounted) {
+                                  setState(() {
+                                    _busy = false;
+                                    _busyActionKey = '';
+                                  });
                                 }
                               }
                             }
@@ -122,11 +136,15 @@ class _BinScreenState extends State<BinScreen> {
                                         if (canDeletePermanent &&
                                             totalCount > 0)
                                           TextButton.icon(
-                                            onPressed: handleEmptyBin,
-                                            icon: const Icon(
-                                                Icons.delete_sweep_outlined,
-                                                color: Colors.white,
-                                                size: 18),
+                                            onPressed:
+                                                _busy ? null : handleEmptyBin,
+                                            icon: _busyActionKey == 'empty_bin'
+                                                ? UiHelpers.buttonSpinner(
+                                                    color: Colors.white)
+                                                : const Icon(
+                                                    Icons.delete_sweep_outlined,
+                                                    color: Colors.white,
+                                                    size: 18),
                                             label: Text(
                                               s.t('empty_bin'),
                                               style: const TextStyle(
@@ -196,10 +214,17 @@ class _BinScreenState extends State<BinScreen> {
                                                 borderColor:
                                                     Colors.red.shade200,
                                               ),
-                                              onPressed: handleEmptyBin,
-                                              icon: const Icon(
-                                                  Icons.delete_sweep_outlined,
-                                                  size: 16),
+                                              onPressed:
+                                                  _busy ? null : handleEmptyBin,
+                                              icon: _busyActionKey ==
+                                                      'empty_bin'
+                                                  ? UiHelpers.buttonSpinner(
+                                                      color:
+                                                          Colors.red.shade700)
+                                                  : const Icon(
+                                                      Icons
+                                                          .delete_sweep_outlined,
+                                                      size: 16),
                                               label: Text(
                                                 s.t('empty_bin'),
                                                 maxLines: 1,
@@ -289,6 +314,7 @@ class _BinScreenState extends State<BinScreen> {
           final o = filteredOrders[i];
           return _binCard(
             context,
+            itemKey: 'ord_${o.id}',
             s: s,
             primary: primary,
             title: o.customerName,
@@ -321,6 +347,7 @@ class _BinScreenState extends State<BinScreen> {
           final p = filteredProducts[i];
           return _binCard(
             context,
+            itemKey: 'prd_${p.id}',
             s: s,
             primary: primary,
             title: p.name,
@@ -348,6 +375,7 @@ class _BinScreenState extends State<BinScreen> {
           final t = filteredTemplates[i];
           return _binCard(
             context,
+            itemKey: 'tpl_${t.id}',
             s: s,
             primary: primary,
             title: t.title,
@@ -375,6 +403,7 @@ class _BinScreenState extends State<BinScreen> {
         final c = filteredCustomers[i];
         return _binCard(
           context,
+          itemKey: 'cst_${c.id}',
           s: s,
           primary: primary,
           title: c.name,
@@ -419,6 +448,7 @@ class _BinScreenState extends State<BinScreen> {
 
   Widget _binCard(
     BuildContext context, {
+    required String itemKey,
     required AppStrings s,
     required Color primary,
     required String title,
@@ -430,6 +460,8 @@ class _BinScreenState extends State<BinScreen> {
     final deletedText = deletedAt != null
         ? '${s.t('deleted_on')}: ${DateFormat('dd MMM yyyy, hh:mm a').format(deletedAt.toLocal())}'
         : '';
+    final restoreKey = 'restore_$itemKey';
+    final deleteKey = 'delete_$itemKey';
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -467,28 +499,46 @@ class _BinScreenState extends State<BinScreen> {
             children: [
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: () async {
-                    final ok = await UiHelpers.confirmDialog(
-                      context,
-                      title: s.t('restore'),
-                      message: s.t('restore_q'),
-                      confirmLabel: s.t('restore'),
-                      cancelLabel: s.t('cancel'),
-                    );
-                    if (!ok) return;
-                    try {
-                      await onRestore();
-                      if (context.mounted) {
-                        UiHelpers.showFeedback(context, s.t('restored_msg'));
-                      }
-                    } catch (_) {
-                      if (context.mounted) {
-                        UiHelpers.showFeedback(context, s.t('action_failed'),
-                            isError: true);
-                      }
-                    }
-                  },
-                  icon: Icon(Icons.restore_rounded, size: 16, color: primary),
+                  onPressed: _busy
+                      ? null
+                      : () async {
+                          if (_busy) return;
+                          final ok = await UiHelpers.confirmDialog(
+                            context,
+                            title: s.t('restore'),
+                            message: s.t('restore_q'),
+                            confirmLabel: s.t('restore'),
+                            cancelLabel: s.t('cancel'),
+                          );
+                          if (!ok || _busy) return;
+                          setState(() {
+                            _busy = true;
+                            _busyActionKey = restoreKey;
+                          });
+                          try {
+                            await onRestore();
+                            if (context.mounted) {
+                              UiHelpers.showFeedback(
+                                  context, s.t('restored_msg'));
+                            }
+                          } catch (_) {
+                            if (context.mounted) {
+                              UiHelpers.showFeedback(
+                                  context, s.t('action_failed'),
+                                  isError: true);
+                            }
+                          } finally {
+                            if (mounted) {
+                              setState(() {
+                                _busy = false;
+                                _busyActionKey = '';
+                              });
+                            }
+                          }
+                        },
+                  icon: _busyActionKey == restoreKey
+                      ? UiHelpers.buttonSpinner(color: primary)
+                      : Icon(Icons.restore_rounded, size: 16, color: primary),
                   label: Text(s.t('restore'),
                       style: TextStyle(color: primary, fontSize: 12)),
                 ),
@@ -501,30 +551,47 @@ class _BinScreenState extends State<BinScreen> {
                       backgroundColor: Colors.red.shade600,
                       foregroundColor: Colors.white,
                     ),
-                    onPressed: () async {
-                      final ok = await UiHelpers.confirmDialog(
-                        context,
-                        title: s.t('delete_forever'),
-                        message: s.t('delete_forever_q'),
-                        confirmLabel: s.t('delete_forever'),
-                        cancelLabel: s.t('cancel'),
-                        isDestructive: true,
-                      );
-                      if (!ok) return;
-                      try {
-                        await onDeleteForever();
-                        if (context.mounted) {
-                          UiHelpers.showFeedback(
-                              context, s.t('deleted_forever_msg'));
-                        }
-                      } catch (_) {
-                        if (context.mounted) {
-                          UiHelpers.showFeedback(context, s.t('action_failed'),
-                              isError: true);
-                        }
-                      }
-                    },
-                    icon: const Icon(Icons.delete_forever_outlined, size: 16),
+                    onPressed: _busy
+                        ? null
+                        : () async {
+                            if (_busy) return;
+                            final ok = await UiHelpers.confirmDialog(
+                              context,
+                              title: s.t('delete_forever'),
+                              message: s.t('delete_forever_q'),
+                              confirmLabel: s.t('delete_forever'),
+                              cancelLabel: s.t('cancel'),
+                              isDestructive: true,
+                            );
+                            if (!ok || _busy) return;
+                            setState(() {
+                              _busy = true;
+                              _busyActionKey = deleteKey;
+                            });
+                            try {
+                              await onDeleteForever();
+                              if (context.mounted) {
+                                UiHelpers.showFeedback(
+                                    context, s.t('deleted_forever_msg'));
+                              }
+                            } catch (_) {
+                              if (context.mounted) {
+                                UiHelpers.showFeedback(
+                                    context, s.t('action_failed'),
+                                    isError: true);
+                              }
+                            } finally {
+                              if (mounted) {
+                                setState(() {
+                                  _busy = false;
+                                  _busyActionKey = '';
+                                });
+                              }
+                            }
+                          },
+                    icon: _busyActionKey == deleteKey
+                        ? UiHelpers.buttonSpinner(color: Colors.white)
+                        : const Icon(Icons.delete_forever_outlined, size: 16),
                     label: Text(s.t('delete_forever'),
                         style: const TextStyle(fontSize: 12)),
                   ),

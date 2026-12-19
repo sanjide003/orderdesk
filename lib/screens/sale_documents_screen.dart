@@ -663,6 +663,7 @@ class _SaleDocumentsScreenState extends State<SaleDocumentsScreen> {
                           onPressed: saving
                               ? null
                               : () async {
+                                  if (saving) return;
                                   if (nameCtrl.text.trim().isEmpty ||
                                       items.isEmpty) {
                                     UiHelpers.showFeedback(
@@ -689,7 +690,7 @@ class _SaleDocumentsScreenState extends State<SaleDocumentsScreen> {
                                       confirmLabel: s.t('save'),
                                       cancelLabel: s.t('cancel'),
                                     );
-                                    if (!ok) return;
+                                    if (!ok || saving) return;
                                   }
                                   setModal(() => saving = true);
                                   try {
@@ -768,7 +769,11 @@ class _SaleDocumentsScreenState extends State<SaleDocumentsScreen> {
                                     }
                                   }
                                 },
-                          child: Text(s.t('save')),
+                          child: UiHelpers.savingButtonChild(
+                            saving,
+                            s.t('save'),
+                            spinnerColor: Colors.white,
+                          ),
                         ),
                       ),
                     ],

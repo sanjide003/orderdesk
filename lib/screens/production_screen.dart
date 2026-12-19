@@ -408,6 +408,7 @@ class _ProductionScreenState extends State<ProductionScreen>
                           onPressed: saving
                               ? null
                               : () async {
+                                  if (saving) return;
                                   final ings = <BomIngredient>[];
                                   for (final r in draftRows) {
                                     final qty =
@@ -437,7 +438,7 @@ class _ProductionScreenState extends State<ProductionScreen>
                                       confirmLabel: s.t('save'),
                                       cancelLabel: s.t('cancel'),
                                     );
-                                    if (!ok) return;
+                                    if (!ok || saving) return;
                                   }
                                   setModal(() => saving = true);
                                   try {
@@ -477,7 +478,11 @@ class _ProductionScreenState extends State<ProductionScreen>
                                     }
                                   }
                                 },
-                          child: Text(s.t('save')),
+                          child: UiHelpers.savingButtonChild(
+                            saving,
+                            s.t('save'),
+                            spinnerColor: Colors.white,
+                          ),
                         ),
                       ),
                     ],
@@ -945,6 +950,7 @@ class _ProductionScreenState extends State<ProductionScreen>
                           onPressed: saving
                               ? null
                               : () async {
+                                  if (saving) return;
                                   if (produced <= 0) return;
                                   if (preview.hasAnyShortage &&
                                       widget.profile.blockInsufficientStock) {
@@ -1000,7 +1006,11 @@ class _ProductionScreenState extends State<ProductionScreen>
                                     }
                                   }
                                 },
-                          child: Text(s.t('save')),
+                          child: UiHelpers.savingButtonChild(
+                            saving,
+                            s.t('save'),
+                            spinnerColor: Colors.white,
+                          ),
                         ),
                       ),
                     ],

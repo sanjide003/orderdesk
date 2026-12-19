@@ -500,6 +500,7 @@ class _MobilePosScreenState extends State<MobilePosScreen> {
   Future<void> _completePosCheckout({
     required List<CustomerModel> customers,
   }) async {
+    if (_saving) return;
     final s = widget.s;
     final items = _buildCartItems();
     if (items.isEmpty) {
@@ -1190,14 +1191,17 @@ class _MobilePosScreenState extends State<MobilePosScreen> {
                   onPressed: _saving || items.isEmpty
                       ? null
                       : () async {
+                          if (_saving) return;
                           if (inBottomSheet && onDone != null) onDone();
                           await _completePosCheckout(customers: customers);
                         },
-                  icon: const Icon(Icons.point_of_sale_rounded, size: 18),
+                  icon: _saving
+                      ? UiHelpers.buttonSpinner(color: Colors.white)
+                      : const Icon(Icons.point_of_sale_rounded, size: 18),
                   label: Text(
-                    _saving
-                        ? 'Saving...'
-                        : '${s.t("pos_checkout_btn")} · ${TemplateEngine.formatMoney(totals.total)}',
+                    '${s.t("pos_checkout_btn")} · ${TemplateEngine.formatMoney(totals.total)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
               ],

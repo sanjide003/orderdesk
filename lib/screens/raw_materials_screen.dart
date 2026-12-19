@@ -196,6 +196,7 @@ class _RawMaterialsScreenState extends State<RawMaterialsScreen> {
               onPressed: busy || parsed == null || parsed!.rows.isEmpty
                   ? null
                   : () async {
+                      if (busy) return;
                       setD(() => busy = true);
                       try {
                         final count =
@@ -211,7 +212,7 @@ class _RawMaterialsScreenState extends State<RawMaterialsScreen> {
                           );
                         }
                       } catch (_) {
-                        setD(() => busy = false);
+                        if (ctx.mounted) setD(() => busy = false);
                         if (mounted) {
                           UiHelpers.showFeedback(
                               context, s.t('action_failed'),
@@ -437,6 +438,7 @@ class _RawMaterialsScreenState extends State<RawMaterialsScreen> {
                         onPressed: saving
                             ? null
                             : () async {
+                                if (saving) return;
                                 final name = nameCtrl.text.trim();
                                 if (name.isEmpty) {
                                   UiHelpers.showFeedback(
@@ -452,7 +454,7 @@ class _RawMaterialsScreenState extends State<RawMaterialsScreen> {
                                     confirmLabel: s.t('save'),
                                     cancelLabel: s.t('cancel'),
                                   );
-                                  if (!ok) return;
+                                  if (!ok || saving) return;
                                 }
                                 setModal(() => saving = true);
                                 try {
@@ -495,7 +497,11 @@ class _RawMaterialsScreenState extends State<RawMaterialsScreen> {
                                   }
                                 }
                               },
-                        child: Text(s.t('save')),
+                        child: UiHelpers.savingButtonChild(
+                          saving,
+                          s.t('save'),
+                          spinnerColor: Colors.white,
+                        ),
                       ),
                     ),
                   ],
@@ -619,6 +625,7 @@ class _RawMaterialsScreenState extends State<RawMaterialsScreen> {
                       onPressed: saving
                           ? null
                           : () async {
+                              if (saving) return;
                               final qty =
                                   double.tryParse(qtyCtrl.text.trim()) ?? 0;
                               if (qty <= 0) return;
@@ -654,7 +661,11 @@ class _RawMaterialsScreenState extends State<RawMaterialsScreen> {
                                 }
                               }
                             },
-                      child: Text(s.t('save')),
+                      child: UiHelpers.savingButtonChild(
+                        saving,
+                        s.t('save'),
+                        spinnerColor: Colors.white,
+                      ),
                     ),
                   ),
                 ],

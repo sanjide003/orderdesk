@@ -168,6 +168,7 @@ class _StockLedgerScreenState extends State<StockLedgerScreen>
                       onPressed: saving
                           ? null
                           : () async {
+                              if (saving) return;
                               final qty =
                                   double.tryParse(qtyCtrl.text.trim()) ?? 0;
                               if (qty <= 0) return;
@@ -204,7 +205,11 @@ class _StockLedgerScreenState extends State<StockLedgerScreen>
                                 }
                               }
                             },
-                      child: Text(s.t('save')),
+                      child: UiHelpers.savingButtonChild(
+                        saving,
+                        s.t('save'),
+                        spinnerColor: Colors.white,
+                      ),
                     ),
                   ),
                 ],

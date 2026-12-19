@@ -174,6 +174,7 @@ class _AnalyticsBackupScreenState extends State<AnalyticsBackupScreen>
                 onPressed: running || preview.totalDocs == 0
                     ? null
                     : () async {
+                        if (running) return;
                         setDlg(() => running = true);
                         try {
                           final count =
@@ -189,7 +190,7 @@ class _AnalyticsBackupScreenState extends State<AnalyticsBackupScreen>
                             );
                           }
                         } catch (e) {
-                          setDlg(() => running = false);
+                          if (dCtx.mounted) setDlg(() => running = false);
                           if (mounted) {
                             UiHelpers.showFeedback(
                               context,
@@ -199,7 +200,11 @@ class _AnalyticsBackupScreenState extends State<AnalyticsBackupScreen>
                           }
                         }
                       },
-                child: Text(running ? '...' : s.t('confirm_restore_btn')),
+                child: UiHelpers.savingButtonChild(
+                  running,
+                  s.t('confirm_restore_btn'),
+                  spinnerColor: Colors.white,
+                ),
               ),
             ],
           ),

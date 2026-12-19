@@ -276,6 +276,7 @@ class _StaffPayrollScreenState extends State<StaffPayrollScreen>
                         onPressed: saving
                             ? null
                             : () async {
+                                if (saving) return;
                                 if (nameCtrl.text.trim().isEmpty) return;
                                 if (existing != null) {
                                   final ok = await UiHelpers.confirmDialog(
@@ -285,7 +286,7 @@ class _StaffPayrollScreenState extends State<StaffPayrollScreen>
                                     confirmLabel: s.t('save'),
                                     cancelLabel: s.t('cancel'),
                                   );
-                                  if (!ok) return;
+                                  if (!ok || saving) return;
                                 }
                                 setModal(() => saving = true);
                                 try {
@@ -312,7 +313,9 @@ class _StaffPayrollScreenState extends State<StaffPayrollScreen>
                                         context, s.t('staff_saved'));
                                   }
                                 } catch (_) {
-                                  setModal(() => saving = false);
+                                  if (ctx.mounted) {
+                                    setModal(() => saving = false);
+                                  }
                                   if (mounted) {
                                     UiHelpers.showFeedback(
                                         context, s.t('action_failed'),
@@ -320,7 +323,11 @@ class _StaffPayrollScreenState extends State<StaffPayrollScreen>
                                   }
                                 }
                               },
-                        child: Text(s.t('save')),
+                        child: UiHelpers.savingButtonChild(
+                          saving,
+                          s.t('save'),
+                          spinnerColor: Colors.white,
+                        ),
                       ),
                     ),
                   ],
@@ -593,6 +600,7 @@ class _StaffPayrollScreenState extends State<StaffPayrollScreen>
                         onPressed: saving
                             ? null
                             : () async {
+                                if (saving) return;
                                 final amt =
                                     double.tryParse(amtCtrl.text.trim()) ?? 0;
                                 if (amt <= 0) return;
@@ -604,7 +612,7 @@ class _StaffPayrollScreenState extends State<StaffPayrollScreen>
                                     confirmLabel: s.t('save'),
                                     cancelLabel: s.t('cancel'),
                                   );
-                                  if (!ok) return;
+                                  if (!ok || saving) return;
                                 }
                                 setModal(() => saving = true);
                                 final st = activeStaff
@@ -632,7 +640,9 @@ class _StaffPayrollScreenState extends State<StaffPayrollScreen>
                                         context, s.t('advance_saved'));
                                   }
                                 } catch (_) {
-                                  setModal(() => saving = false);
+                                  if (ctx.mounted) {
+                                    setModal(() => saving = false);
+                                  }
                                   if (mounted) {
                                     UiHelpers.showFeedback(
                                         context, s.t('action_failed'),
@@ -640,7 +650,11 @@ class _StaffPayrollScreenState extends State<StaffPayrollScreen>
                                   }
                                 }
                               },
-                        child: Text(s.t('save')),
+                        child: UiHelpers.savingButtonChild(
+                          saving,
+                          s.t('save'),
+                          spinnerColor: Colors.white,
+                        ),
                       ),
                     ),
                   ],
@@ -673,6 +687,7 @@ class _StaffPayrollScreenState extends State<StaffPayrollScreen>
       for (final sum in staffSummaries) sum.staff.id: sum
     };
 
+    if (_busy) return;
     int created = 0;
     setState(() => _busy = true);
     try {
@@ -1087,6 +1102,7 @@ class _StaffPayrollScreenState extends State<StaffPayrollScreen>
                           onPressed: saving
                               ? null
                               : () async {
+                                  if (saving) return;
                                   setModal(() => saving = true);
                                   final st = activeStaff
                                       .firstWhere((e) => e.id == staffId);
@@ -1136,7 +1152,9 @@ class _StaffPayrollScreenState extends State<StaffPayrollScreen>
                                           context, s.t('payroll_saved'));
                                     }
                                   } catch (_) {
-                                    setModal(() => saving = false);
+                                    if (ctx.mounted) {
+                                      setModal(() => saving = false);
+                                    }
                                     if (mounted) {
                                       UiHelpers.showFeedback(
                                           context, s.t('action_failed'),
@@ -1144,7 +1162,11 @@ class _StaffPayrollScreenState extends State<StaffPayrollScreen>
                                     }
                                   }
                                 },
-                          child: Text(s.t('save')),
+                          child: UiHelpers.savingButtonChild(
+                            saving,
+                            s.t('save'),
+                            spinnerColor: Colors.white,
+                          ),
                         ),
                       ),
                     ],

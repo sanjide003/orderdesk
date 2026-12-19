@@ -582,6 +582,7 @@ class _PaymentVouchersScreenState extends State<PaymentVouchersScreen> {
                           onPressed: saving
                               ? null
                               : () async {
+                                  if (saving) return;
                                   if (partyName.trim().isEmpty ||
                                       enteredTotal <= 0) {
                                     UiHelpers.showFeedback(
@@ -657,7 +658,9 @@ class _PaymentVouchersScreenState extends State<PaymentVouchersScreen> {
                                           context, s.t('payment_recorded'));
                                     }
                                   } catch (_) {
-                                    setModal(() => saving = false);
+                                    if (ctx.mounted) {
+                                      setModal(() => saving = false);
+                                    }
                                     if (mounted) {
                                       UiHelpers.showFeedback(
                                           context, s.t('action_failed'),
@@ -665,7 +668,11 @@ class _PaymentVouchersScreenState extends State<PaymentVouchersScreen> {
                                     }
                                   }
                                 },
-                          child: Text(s.t('save')),
+                          child: UiHelpers.savingButtonChild(
+                            saving,
+                            s.t('save'),
+                            spinnerColor: Colors.white,
+                          ),
                         ),
                       ),
                     ],

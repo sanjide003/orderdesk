@@ -499,6 +499,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                             onPressed: saving
                                 ? null
                                 : () async {
+                                    if (saving) return;
                                     final phoneVal = phoneCtrl.text.trim();
                                     final nameVal = nameCtrl.text.trim();
                                     if (phoneVal.isEmpty && nameVal.isEmpty) {
@@ -515,7 +516,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                         confirmLabel: s.t('save'),
                                         cancelLabel: s.t('cancel'),
                                       );
-                                      if (!ok) return;
+                                      if (!ok || saving) return;
                                     }
                                     setModalState(() => saving = true);
                                     final now = DateTime.now();
@@ -565,7 +566,11 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                       }
                                     }
                                   },
-                            child: Text(saving ? 'Saving...' : s.t('save')),
+                            child: UiHelpers.savingButtonChild(
+                              saving,
+                              s.t('save'),
+                              spinnerColor: Colors.white,
+                            ),
                           ),
                         ),
                       ],

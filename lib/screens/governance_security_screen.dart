@@ -460,6 +460,7 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
               onPressed: saving
                   ? null
                   : () async {
+                      if (saving) return;
                       final cleanEmail = emailCtrl.text.trim().toLowerCase();
                       final cleanPhone =
                           StaffRoleAccess.normalizePhoneKey(phoneCtrl.text);
@@ -524,7 +525,7 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                           confirmLabel: s.t('save'),
                           cancelLabel: s.t('cancel'),
                         );
-                        if (!ok) return;
+                        if (!ok || saving) return;
                       }
                       setDlg(() => saving = true);
                       try {
@@ -585,7 +586,7 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                           );
                         }
                       } catch (e) {
-                        setDlg(() => saving = false);
+                        if (dCtx.mounted) setDlg(() => saving = false);
                         if (mounted) {
                           final errStr = e.toString();
                           final msg =
@@ -598,7 +599,11 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                         }
                       }
                     },
-              child: Text(saving ? '...' : s.t('save')),
+              child: UiHelpers.savingButtonChild(
+                saving,
+                s.t('save'),
+                spinnerColor: Colors.white,
+              ),
             ),
           ],
         ),
@@ -940,6 +945,7 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
               onPressed: saving
                   ? null
                   : () async {
+                      if (saving) return;
                       final name = nameCtrl.text.trim();
                       if (name.isEmpty) {
                         UiHelpers.showFeedback(dCtx, s.t('fill_required_fields'),
@@ -980,7 +986,7 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                           confirmLabel: s.t('save'),
                           cancelLabel: s.t('cancel'),
                         );
-                        if (!ok) return;
+                        if (!ok || saving) return;
                       }
                       setDlg(() => saving = true);
                       try {
@@ -1042,7 +1048,7 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                           UiHelpers.showFeedback(context, s.t('unit_saved'));
                         }
                       } catch (e) {
-                        setDlg(() => saving = false);
+                        if (dCtx.mounted) setDlg(() => saving = false);
                         if (mounted) {
                           final msg = e.toString().contains('staff_phone_duplicate')
                               ? s.t('staff_phone_duplicate')
@@ -1055,7 +1061,11 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                         }
                       }
                     },
-              child: Text(saving ? '...' : s.t('save')),
+              child: UiHelpers.savingButtonChild(
+                saving,
+                s.t('save'),
+                spinnerColor: Colors.white,
+              ),
             ),
           ],
         ),
@@ -1756,6 +1766,7 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                           onPressed: !isOwner || _savingPolicy
                               ? null
                               : () async {
+                                  if (_savingPolicy) return;
                                   setState(() => _savingPolicy = true);
                                   try {
                                     final nextProfile = widget.profile.copyWith(
@@ -1781,8 +1792,10 @@ class _GovernanceSecurityScreenState extends State<GovernanceSecurityScreen>
                                     }
                                   }
                                 },
-                          icon: const Icon(Icons.save_outlined, size: 18),
-                          label: Text(_savingPolicy ? '...' : s.t('save')),
+                          icon: _savingPolicy
+                              ? UiHelpers.buttonSpinner(color: Colors.white)
+                              : const Icon(Icons.save_outlined, size: 18),
+                          label: Text(s.t('save')),
                         ),
                       ],
                     ),

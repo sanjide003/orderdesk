@@ -234,6 +234,7 @@ class _BranchTransfersScreenState extends State<BranchTransfersScreen>
           }
 
           Future<void> saveTransfer({required bool dispatchImmediately}) async {
+            if (saving) return;
             if (items.isEmpty) {
               UiHelpers.showFeedback(mCtx, s.t('add_transfer_item_first'),
                   isError: true);
@@ -296,7 +297,7 @@ class _BranchTransfersScreenState extends State<BranchTransfersScreen>
                 );
               }
             } catch (_) {
-              setM(() => saving = false);
+              if (mCtx.mounted) setM(() => saving = false);
               if (mounted) {
                 UiHelpers.showFeedback(context, s.t('action_failed'),
                     isError: true);
@@ -546,7 +547,11 @@ class _BranchTransfersScreenState extends State<BranchTransfersScreen>
                           onPressed: saving
                               ? null
                               : () => saveTransfer(dispatchImmediately: false),
-                          child: Text(s.t('save_draft')),
+                          child: UiHelpers.savingButtonChild(
+                            saving,
+                            s.t('save_draft'),
+                            spinnerColor: primary,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -556,8 +561,10 @@ class _BranchTransfersScreenState extends State<BranchTransfersScreen>
                           onPressed: saving
                               ? null
                               : () => saveTransfer(dispatchImmediately: true),
-                          icon: const Icon(Icons.local_shipping_outlined,
-                              size: 17),
+                          icon: saving
+                              ? UiHelpers.buttonSpinner(color: Colors.white)
+                              : const Icon(Icons.local_shipping_outlined,
+                                  size: 17),
                           label: Text(s.t('dispatch_now')),
                         ),
                       ),
@@ -780,6 +787,7 @@ class _BranchTransfersScreenState extends State<BranchTransfersScreen>
                   onPressed: saving || items.isEmpty
                       ? null
                       : () async {
+                          if (saving) return;
                           setM(() => saving = true);
                           try {
                             final unit =
@@ -815,7 +823,7 @@ class _BranchTransfersScreenState extends State<BranchTransfersScreen>
                                   context, s.t('production_request_saved'));
                             }
                           } catch (_) {
-                            setM(() => saving = false);
+                            if (mCtx.mounted) setM(() => saving = false);
                             if (mounted) {
                               UiHelpers.showFeedback(
                                   context, s.t('action_failed'),
@@ -823,7 +831,9 @@ class _BranchTransfersScreenState extends State<BranchTransfersScreen>
                             }
                           }
                         },
-                  icon: const Icon(Icons.send_rounded, size: 17),
+                  icon: saving
+                      ? UiHelpers.buttonSpinner(color: Colors.white)
+                      : const Icon(Icons.send_rounded, size: 17),
                   label: Text(s.t('submit_production_request')),
                 ),
               ],

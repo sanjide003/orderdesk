@@ -276,6 +276,7 @@ class _RoutesCommissionsScreenState extends State<RoutesCommissionsScreen>
                   onPressed: saving
                       ? null
                       : () async {
+                          if (saving) return;
                           if (nameCtrl.text.trim().isEmpty) return;
                           if (existing != null) {
                             final ok = await UiHelpers.confirmDialog(
@@ -285,7 +286,7 @@ class _RoutesCommissionsScreenState extends State<RoutesCommissionsScreen>
                               confirmLabel: s.t('save'),
                               cancelLabel: s.t('cancel'),
                             );
-                            if (!ok) return;
+                            if (!ok || saving) return;
                           }
                           setM(() => saving = true);
                           try {
@@ -320,7 +321,7 @@ class _RoutesCommissionsScreenState extends State<RoutesCommissionsScreen>
                                   context, s.t('route_saved'));
                             }
                           } catch (_) {
-                            setM(() => saving = false);
+                            if (mCtx.mounted) setM(() => saving = false);
                             if (mounted) {
                               UiHelpers.showFeedback(
                                   context, s.t('action_failed'),
@@ -328,7 +329,9 @@ class _RoutesCommissionsScreenState extends State<RoutesCommissionsScreen>
                             }
                           }
                         },
-                  icon: const Icon(Icons.save, size: 17),
+                  icon: saving
+                      ? UiHelpers.buttonSpinner(color: Colors.white)
+                      : const Icon(Icons.save, size: 17),
                   label: Text(s.t('save')),
                 ),
               ],
@@ -493,6 +496,7 @@ class _RoutesCommissionsScreenState extends State<RoutesCommissionsScreen>
               onPressed: saving
                   ? null
                   : () async {
+                      if (saving) return;
                       final cash = double.tryParse(cashCtrl.text.trim()) ?? 0;
                       final upi = double.tryParse(upiCtrl.text.trim()) ?? 0;
                       final chq = double.tryParse(chequeCtrl.text.trim()) ?? 0;
@@ -543,7 +547,7 @@ class _RoutesCommissionsScreenState extends State<RoutesCommissionsScreen>
                               context, s.t('route_collection_saved'));
                         }
                       } catch (_) {
-                        setD(() => saving = false);
+                        if (dCtx.mounted) setD(() => saving = false);
                         if (mounted) {
                           UiHelpers.showFeedback(
                               context, s.t('action_failed'),
@@ -551,7 +555,11 @@ class _RoutesCommissionsScreenState extends State<RoutesCommissionsScreen>
                         }
                       }
                     },
-              child: Text(s.t('save')),
+              child: UiHelpers.savingButtonChild(
+                saving,
+                s.t('save'),
+                spinnerColor: Colors.white,
+              ),
             ),
           ],
         ),

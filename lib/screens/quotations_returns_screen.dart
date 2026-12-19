@@ -558,6 +558,7 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                     onPressed: saving
                         ? null
                         : () async {
+                            if (saving) return;
                             if (nameCtrl.text.trim().isEmpty || items.isEmpty) {
                               UiHelpers.showFeedback(
                                   ctx, s.t('fill_required_fields'),
@@ -572,7 +573,7 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                 confirmLabel: s.t('save'),
                                 cancelLabel: s.t('cancel'),
                               );
-                              if (!ok) return;
+                              if (!ok || saving) return;
                             }
                             setModal(() => saving = true);
                             try {
@@ -634,7 +635,11 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                               if (ctx.mounted) setModal(() => saving = false);
                             }
                           },
-                    child: Text(saving ? '...' : s.t('save')),
+                    child: UiHelpers.savingButtonChild(
+                      saving,
+                      s.t('save'),
+                      spinnerColor: Colors.white,
+                    ),
                   ),
                 ],
               ),
@@ -1122,6 +1127,7 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                   isError: true);
                               return;
                             }
+                            if (saving) return;
                             if (partyCtrl.text.trim().isEmpty || total <= 0) {
                               UiHelpers.showFeedback(
                                   ctx, s.t('fill_required_fields'),
@@ -1188,7 +1194,11 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                               if (ctx.mounted) setModal(() => saving = false);
                             }
                           },
-                    child: Text(saving ? '...' : s.t('save')),
+                    child: UiHelpers.savingButtonChild(
+                      saving,
+                      s.t('save'),
+                      spinnerColor: Colors.white,
+                    ),
                   ),
                 ],
               ),
@@ -1269,13 +1279,14 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(dCtx),
+              onPressed: saving ? null : () => Navigator.pop(dCtx),
               child: Text(s.t('cancel')),
             ),
             FilledButton(
               onPressed: saving
                   ? null
                   : () async {
+                      if (saving) return;
                       if (AccountingService.isDateLocked(
                           chosen.createdAt, widget.profile.lockedPeriodMonth)) {
                         UiHelpers.showFeedback(
@@ -1295,13 +1306,18 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                           UiHelpers.showFeedback(context, s.t('rto_recorded'));
                         }
                       } catch (_) {
+                        if (dCtx.mounted) setDlg(() => saving = false);
                         if (mounted) {
                           UiHelpers.showFeedback(context, s.t('action_failed'),
                               isError: true);
                         }
                       }
                     },
-              child: Text(saving ? '...' : s.t('save')),
+              child: UiHelpers.savingButtonChild(
+                saving,
+                s.t('save'),
+                spinnerColor: Colors.white,
+              ),
             ),
           ],
         ),
@@ -1447,6 +1463,7 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
               onPressed: busy || matched.isEmpty
                   ? null
                   : () async {
+                      if (busy) return;
                       setD(() => busy = true);
                       try {
                         final ordersToSettle = matched
@@ -1465,7 +1482,7 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                           );
                         }
                       } catch (_) {
-                        setD(() => busy = false);
+                        if (dCtx.mounted) setD(() => busy = false);
                         if (mounted) {
                           UiHelpers.showFeedback(
                               context, s.t('action_failed'),
@@ -1473,7 +1490,9 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                         }
                       }
                     },
-              icon: const Icon(Icons.done_all_rounded, size: 17),
+              icon: busy
+                  ? UiHelpers.buttonSpinner(color: Colors.white)
+                  : const Icon(Icons.done_all_rounded, size: 17),
               label:
                   Text('${s.t("settle_matched_cod")} (${matched.length})'),
             ),
@@ -1913,6 +1932,7 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                                              PopupMenuButton<String>(
                                                               enabled: !_busy,
                                                               onSelected: (act) async {
+                                                                if (_busy) return;
                                                                 setState(() => _busy = true);
                                                                 try {
                                                                   if (act == 'invoice') {
@@ -2288,6 +2308,7 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                               onPressed: _selectedCodIds.isEmpty || _busy
                                                   ? null
                                                   : () async {
+                                                      if (_busy) return;
                                                       setState(() => _busy = true);
                                                       try {
                                                         final chosen = codPending
@@ -2311,7 +2332,9 @@ class _QuotationsReturnsScreenState extends State<QuotationsReturnsScreen>
                                                         }
                                                       }
                                                     },
-                                              icon: const Icon(Icons.done_all_rounded, size: 18),
+                                              icon: _busy
+                                                  ? UiHelpers.buttonSpinner(color: Colors.white)
+                                                  : const Icon(Icons.done_all_rounded, size: 18),
                                               label: Text(s.t('mark_cod_remitted')),
                                             ),
                                           ],

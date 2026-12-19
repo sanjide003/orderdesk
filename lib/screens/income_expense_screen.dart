@@ -341,6 +341,7 @@ class _IncomeExpenseScreenState extends State<IncomeExpenseScreen> {
                           onPressed: saving
                               ? null
                               : () async {
+                                  if (saving) return;
                                   final amt =
                                       double.tryParse(amountCtrl.text.trim()) ??
                                           0;
@@ -358,7 +359,7 @@ class _IncomeExpenseScreenState extends State<IncomeExpenseScreen> {
                                       confirmLabel: s.t('save'),
                                       cancelLabel: s.t('cancel'),
                                     );
-                                    if (!ok) return;
+                                    if (!ok || saving) return;
                                   }
                                   setModal(() => saving = true);
                                   final gst =
@@ -389,7 +390,9 @@ class _IncomeExpenseScreenState extends State<IncomeExpenseScreen> {
                                           context, s.t('voucher_saved'));
                                     }
                                   } catch (_) {
-                                    setModal(() => saving = false);
+                                    if (ctx.mounted) {
+                                      setModal(() => saving = false);
+                                    }
                                     if (mounted) {
                                       UiHelpers.showFeedback(
                                           context, s.t('action_failed'),
@@ -397,7 +400,11 @@ class _IncomeExpenseScreenState extends State<IncomeExpenseScreen> {
                                     }
                                   }
                                 },
-                          child: Text(s.t('save')),
+                          child: UiHelpers.savingButtonChild(
+                            saving,
+                            s.t('save'),
+                            spinnerColor: Colors.white,
+                          ),
                         ),
                       ),
                     ],
@@ -725,6 +732,7 @@ class _IncomeExpenseScreenState extends State<IncomeExpenseScreen> {
                         onPressed: saving
                             ? null
                             : () async {
+                                if (saving) return;
                                 final amt =
                                     double.tryParse(amountCtrl.text.trim()) ??
                                         0;
@@ -773,7 +781,9 @@ class _IncomeExpenseScreenState extends State<IncomeExpenseScreen> {
                                         context, s.t('voucher_saved'));
                                   }
                                 } catch (_) {
-                                  setModal(() => saving = false);
+                                  if (ctx.mounted) {
+                                    setModal(() => saving = false);
+                                  }
                                   if (mounted) {
                                     UiHelpers.showFeedback(
                                         context, s.t('action_failed'),
@@ -781,7 +791,11 @@ class _IncomeExpenseScreenState extends State<IncomeExpenseScreen> {
                                   }
                                 }
                               },
-                        child: Text(s.t('save')),
+                        child: UiHelpers.savingButtonChild(
+                          saving,
+                          s.t('save'),
+                          spinnerColor: Colors.white,
+                        ),
                       ),
                     ),
                   ],

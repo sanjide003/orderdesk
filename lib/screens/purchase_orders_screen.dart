@@ -575,6 +575,7 @@ class _PurchaseOrdersScreenState extends State<PurchaseOrdersScreen> {
                           onPressed: saving
                               ? null
                               : () async {
+                                  if (saving) return;
                                   final built = buildPreview();
                                   if (built.items.isEmpty ||
                                       built.grandTotal <= 0) {
@@ -602,7 +603,7 @@ class _PurchaseOrdersScreenState extends State<PurchaseOrdersScreen> {
                                       confirmLabel: s.t('save'),
                                       cancelLabel: s.t('cancel'),
                                     );
-                                    if (!ok) return;
+                                    if (!ok || saving) return;
                                   }
                                   setModal(() => saving = true);
                                   try {
@@ -616,7 +617,9 @@ class _PurchaseOrdersScreenState extends State<PurchaseOrdersScreen> {
                                           context, 'Purchase Order saved');
                                     }
                                   } catch (_) {
-                                    setModal(() => saving = false);
+                                    if (ctx.mounted) {
+                                      setModal(() => saving = false);
+                                    }
                                     if (mounted) {
                                       UiHelpers.showFeedback(
                                           context, s.t('action_failed'),
@@ -624,7 +627,11 @@ class _PurchaseOrdersScreenState extends State<PurchaseOrdersScreen> {
                                     }
                                   }
                                 },
-                          child: Text(s.t('save')),
+                          child: UiHelpers.savingButtonChild(
+                            saving,
+                            s.t('save'),
+                            spinnerColor: Colors.white,
+                          ),
                         ),
                       ),
                     ],
@@ -736,7 +743,7 @@ class _PurchaseOrdersScreenState extends State<PurchaseOrdersScreen> {
         ),
       ),
     );
-    if (ok != true || !mounted) return;
+    if (ok != true || !mounted || _busy) return;
 
     setState(() => _busy = true);
     try {

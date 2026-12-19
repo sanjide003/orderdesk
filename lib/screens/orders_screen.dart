@@ -1246,6 +1246,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                           onPressed: saving
                               ? null
                               : () async {
+                                  if (saving) return;
                                   final ok = await UiHelpers.confirmDialog(
                                     ctx,
                                     title: s.t('confirm_save'),
@@ -1253,7 +1254,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                     confirmLabel: s.t('save'),
                                     cancelLabel: s.t('cancel'),
                                   );
-                                  if (!ok) return;
+                                  if (!ok || saving) return;
                             final finalCalc = computeEditCalc();
                             final finalTotal =
                                 editPromotional ? 0.0 : finalCalc.total;
@@ -1367,7 +1368,11 @@ class _OrdersScreenState extends State<OrdersScreen> {
                               }
                             }
                           },
-                          child: Text(saving ? '...' : s.t('save')),
+                          child: UiHelpers.savingButtonChild(
+                            saving,
+                            s.t('save'),
+                            spinnerColor: Colors.white,
+                          ),
                         ),
                       ),
                     ],

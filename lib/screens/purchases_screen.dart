@@ -265,6 +265,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                         onPressed: saving
                             ? null
                             : () async {
+                                if (saving) return;
                                 final name = nameCtrl.text.trim();
                                 if (name.isEmpty) {
                                   UiHelpers.showFeedback(
@@ -280,7 +281,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                                     confirmLabel: s.t('save'),
                                     cancelLabel: s.t('cancel'),
                                   );
-                                  if (!ok) return;
+                                  if (!ok || saving) return;
                                 }
                                 setModal(() => saving = true);
                                 try {
@@ -309,7 +310,9 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                                         context, s.t('supplier_saved'));
                                   }
                                 } catch (_) {
-                                  setModal(() => saving = false);
+                                  if (ctx.mounted) {
+                                    setModal(() => saving = false);
+                                  }
                                   if (mounted) {
                                     UiHelpers.showFeedback(
                                         context, s.t('action_failed'),
@@ -317,7 +320,11 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                                   }
                                 }
                               },
-                        child: Text(s.t('save')),
+                        child: UiHelpers.savingButtonChild(
+                          saving,
+                          s.t('save'),
+                          spinnerColor: Colors.white,
+                        ),
                       ),
                     ),
                   ],
@@ -1101,6 +1108,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                           onPressed: saving
                               ? null
                               : () async {
+                                  if (saving) return;
                                   final built = buildPreview();
                                   if (built.items.isEmpty ||
                                       built.grandTotal <= 0) {
@@ -1124,7 +1132,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                                       confirmLabel: s.t('save'),
                                       cancelLabel: s.t('cancel'),
                                     );
-                                    if (!ok) return;
+                                    if (!ok || saving) return;
                                   }
                                   setModal(() => saving = true);
                                   try {
@@ -1164,7 +1172,9 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                                           context, s.t('purchase_saved'));
                                     }
                                   } catch (_) {
-                                    setModal(() => saving = false);
+                                    if (ctx.mounted) {
+                                      setModal(() => saving = false);
+                                    }
                                     if (mounted) {
                                       UiHelpers.showFeedback(
                                           context, s.t('action_failed'),
@@ -1172,7 +1182,11 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                                     }
                                   }
                                 },
-                          child: Text(s.t('save')),
+                          child: UiHelpers.savingButtonChild(
+                            saving,
+                            s.t('save'),
+                            spinnerColor: Colors.white,
+                          ),
                         ),
                       ),
                     ],
@@ -1319,6 +1333,7 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                         onPressed: saving
                             ? null
                             : () async {
+                                if (saving) return;
                                 final amt =
                                     double.tryParse(amtCtrl.text.trim()) ?? 0;
                                 if (amt <= 0) return;
@@ -1356,7 +1371,9 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                                         context, s.t('payment_recorded'));
                                   }
                                 } catch (_) {
-                                  setModal(() => saving = false);
+                                  if (ctx.mounted) {
+                                    setModal(() => saving = false);
+                                  }
                                   if (mounted) {
                                     UiHelpers.showFeedback(
                                         context, s.t('action_failed'),
@@ -1364,7 +1381,11 @@ class _PurchasesScreenState extends State<PurchasesScreen>
                                   }
                                 }
                               },
-                        child: Text(s.t('confirm')),
+                        child: UiHelpers.savingButtonChild(
+                          saving,
+                          s.t('confirm'),
+                          spinnerColor: Colors.white,
+                        ),
                       ),
                     ),
                   ],

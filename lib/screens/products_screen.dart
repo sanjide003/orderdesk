@@ -415,6 +415,7 @@ class ProductsScreen extends StatelessWidget {
               onPressed: busy || parsed == null || parsed!.rows.isEmpty
                   ? null
                   : () async {
+                      if (busy) return;
                       setD(() => busy = true);
                       try {
                         final count = await service.importProductExcelRows(
@@ -429,7 +430,7 @@ class ProductsScreen extends StatelessWidget {
                           );
                         }
                       } catch (_) {
-                        setD(() => busy = false);
+                        if (ctx.mounted) setD(() => busy = false);
                         if (context.mounted) {
                           UiHelpers.showFeedback(
                             context,
@@ -938,6 +939,7 @@ class ProductsScreen extends StatelessWidget {
                         onPressed: saving
                             ? null
                             : () async {
+                                if (saving) return;
                                 if (nameCtrl.text.trim().isEmpty) return;
                                 if (existing != null) {
                                   final ok = await UiHelpers.confirmDialog(
@@ -947,7 +949,7 @@ class ProductsScreen extends StatelessWidget {
                                     confirmLabel: s.t('save'),
                                     cancelLabel: s.t('cancel'),
                                   );
-                                  if (!ok) return;
+                                  if (!ok || saving) return;
                                 }
                                 setModalState(() => saving = true);
                                 final model = ProductModel(
@@ -984,7 +986,11 @@ class ProductsScreen extends StatelessWidget {
                                   }
                                 }
                               },
-                        child: Text(saving ? '...' : s.t('save_product')),
+                        child: UiHelpers.savingButtonChild(
+                          saving,
+                          s.t('save_product'),
+                          spinnerColor: Colors.white,
+                        ),
                       ),
                     ),
                   ],

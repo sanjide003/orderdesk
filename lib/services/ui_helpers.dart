@@ -1,6 +1,36 @@
 import 'package:flutter/material.dart';
 
 class UiHelpers {
+  static Widget buttonSpinner({double size = 14, Color? color}) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CircularProgressIndicator(
+        strokeWidth: 2,
+        color: color,
+      ),
+    );
+  }
+
+  static Widget savingButtonChild(
+    bool busy,
+    String label, {
+    Color? spinnerColor,
+    double size = 14,
+  }) {
+    if (!busy) return Text(label, maxLines: 1, overflow: TextOverflow.ellipsis);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        buttonSpinner(size: size, color: spinnerColor),
+        const SizedBox(width: 7),
+        Flexible(
+          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+      ],
+    );
+  }
+
   static Future<bool> confirmDialog(
     BuildContext context, {
     required String title,
@@ -9,21 +39,31 @@ class UiHelpers {
     required String cancelLabel,
     bool isDestructive = false,
   }) async {
+    bool settled = false;
     final result = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+        title: Text(title,
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
         content: Text(message, style: const TextStyle(fontSize: 13.5)),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () {
+              if (settled) return;
+              settled = true;
+              Navigator.pop(ctx, false);
+            },
             child: Text(cancelLabel),
           ),
           FilledButton(
             style: isDestructive
                 ? FilledButton.styleFrom(backgroundColor: Colors.red)
                 : null,
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () {
+              if (settled) return;
+              settled = true;
+              Navigator.pop(ctx, true);
+            },
             child: Text(confirmLabel),
           ),
         ],

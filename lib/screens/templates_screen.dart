@@ -676,6 +676,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                           onPressed: saving
                               ? null
                               : () async {
+                                  if (saving) return;
                                   final ok = await UiHelpers.confirmDialog(
                                     ctx,
                                     title: s.t('confirm_delete'),
@@ -684,7 +685,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                                     cancelLabel: s.t('cancel'),
                                     isDestructive: true,
                                   );
-                                  if (!ok) return;
+                                  if (!ok || saving) return;
                                   setModalState(() => saving = true);
                                   try {
                                     await widget.service
@@ -718,6 +719,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                         onPressed: saving
                             ? null
                             : () async {
+                                if (saving) return;
                                 if (titleCtrl.text.trim().isEmpty) return;
                                 if (existing != null) {
                                   final ok = await UiHelpers.confirmDialog(
@@ -727,7 +729,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                                     confirmLabel: s.t('save'),
                                     cancelLabel: s.t('cancel'),
                                   );
-                                  if (!ok) return;
+                                  if (!ok || saving) return;
                                 }
                                 setModalState(() => saving = true);
                                 try {
@@ -772,7 +774,11 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                                   }
                                 }
                               },
-                        child: Text(saving ? '...' : s.t('save')),
+                        child: UiHelpers.savingButtonChild(
+                          saving,
+                          s.t('save'),
+                          spinnerColor: Colors.white,
+                        ),
                       ),
                     ],
                   ),

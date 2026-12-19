@@ -179,6 +179,7 @@ class _CashBankScreenState extends State<CashBankScreen> {
                         onPressed: saving
                             ? null
                             : () async {
+                                if (saving) return;
                                 if (nameCtrl.text.trim().isEmpty) return;
                                 if (existing != null) {
                                   final ok = await UiHelpers.confirmDialog(
@@ -188,7 +189,7 @@ class _CashBankScreenState extends State<CashBankScreen> {
                                     confirmLabel: s.t('save'),
                                     cancelLabel: s.t('cancel'),
                                   );
-                                  if (!ok) return;
+                                  if (!ok || saving) return;
                                 }
                                 setModal(() => saving = true);
                                 final openBal =
@@ -214,7 +215,9 @@ class _CashBankScreenState extends State<CashBankScreen> {
                                         context, s.t('account_saved'));
                                   }
                                 } catch (_) {
-                                  setModal(() => saving = false);
+                                  if (ctx.mounted) {
+                                    setModal(() => saving = false);
+                                  }
                                   if (mounted) {
                                     UiHelpers.showFeedback(
                                         context, s.t('action_failed'),
@@ -222,7 +225,11 @@ class _CashBankScreenState extends State<CashBankScreen> {
                                   }
                                 }
                               },
-                        child: Text(s.t('save')),
+                        child: UiHelpers.savingButtonChild(
+                          saving,
+                          s.t('save'),
+                          spinnerColor: Colors.white,
+                        ),
                       ),
                     ),
                   ],
@@ -339,6 +346,7 @@ class _CashBankScreenState extends State<CashBankScreen> {
                         onPressed: saving
                             ? null
                             : () async {
+                                if (saving) return;
                                 final amt =
                                     double.tryParse(amtCtrl.text.trim()) ?? 0;
                                 if (amt <= 0 || fromId == toId) {
@@ -376,7 +384,9 @@ class _CashBankScreenState extends State<CashBankScreen> {
                                         context, s.t('transfer_saved'));
                                   }
                                 } catch (_) {
-                                  setModal(() => saving = false);
+                                  if (ctx.mounted) {
+                                    setModal(() => saving = false);
+                                  }
                                   if (mounted) {
                                     UiHelpers.showFeedback(
                                         context, s.t('action_failed'),
@@ -384,7 +394,11 @@ class _CashBankScreenState extends State<CashBankScreen> {
                                   }
                                 }
                               },
-                        child: Text(s.t('confirm')),
+                        child: UiHelpers.savingButtonChild(
+                          saving,
+                          s.t('confirm'),
+                          spinnerColor: Colors.white,
+                        ),
                       ),
                     ),
                   ],

@@ -1224,6 +1224,7 @@ class _OutletPortalScreenState extends State<OutletPortalScreen>
                   onPressed: saving || reqItems.isEmpty
                       ? null
                       : () async {
+                          if (saving) return;
                           setM(() => saving = true);
                           try {
                             final now = DateTime.now();
@@ -1258,7 +1259,7 @@ class _OutletPortalScreenState extends State<OutletPortalScreen>
                                   context, s.t('production_request_saved'));
                             }
                           } catch (_) {
-                            setM(() => saving = false);
+                            if (mCtx.mounted) setM(() => saving = false);
                             if (mounted) {
                               UiHelpers.showFeedback(
                                   context, s.t('action_failed'),
@@ -1266,7 +1267,9 @@ class _OutletPortalScreenState extends State<OutletPortalScreen>
                             }
                           }
                         },
-                  icon: const Icon(Icons.send_rounded, size: 17),
+                  icon: saving
+                      ? UiHelpers.buttonSpinner(color: Colors.white)
+                      : const Icon(Icons.send_rounded, size: 17),
                   label: Text(s.t('submit_production_request')),
                 ),
               ],

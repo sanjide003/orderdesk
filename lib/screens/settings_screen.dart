@@ -600,6 +600,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _saveSettings(
       BusinessProfile latestProfile, AppStrings s) async {
+    if (_saving) return;
     final ok = await UiHelpers.confirmDialog(
       context,
       title: s.t('confirm_save'),
@@ -607,7 +608,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       confirmLabel: s.t('save'),
       cancelLabel: s.t('cancel'),
     );
-    if (!ok) return;
+    if (!ok || _saving) return;
 
     setState(() => _saving = true);
     try {
@@ -2216,7 +2217,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     onPressed: _saving
                                         ? null
                                         : () => _saveSettings(liveProfile, s),
-                                    icon: const Icon(Icons.save, size: 18),
+                                    icon: _saving
+                                        ? UiHelpers.buttonSpinner(
+                                            color: Colors.white)
+                                        : const Icon(Icons.save, size: 18),
                                     label: Text(s.t('save_settings')),
                                   ),
                                 ),
@@ -2328,7 +2332,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 onPressed: _saving
                                     ? null
                                     : () => _saveSettings(liveProfile, s),
-                                icon: const Icon(Icons.save, size: 18),
+                                icon: _saving
+                                    ? UiHelpers.buttonSpinner(
+                                        color: Colors.white)
+                                    : const Icon(Icons.save, size: 18),
                                 label: Text(s.t('save_settings')),
                               ),
                             ),
