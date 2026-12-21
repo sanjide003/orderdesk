@@ -1332,13 +1332,6 @@ class ProductsScreen extends StatelessWidget {
                       ),
                     ),
                   ),
-                  floatingActionButton: embedded
-                      ? null
-                      : FloatingActionButton.extended(
-                          onPressed: () => _openEditor(context, s),
-                          icon: const Icon(Icons.add),
-                          label: Text(s.t('add_product')),
-                        ),
                 );
               },
             );

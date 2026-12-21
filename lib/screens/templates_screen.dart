@@ -36,7 +36,7 @@ class TemplatesScreen extends StatefulWidget {
 class _TemplatesScreenState extends State<TemplatesScreen> {
   final _phoneCtrl = TextEditingController();
   String _selectedProductId = ''; // empty = All Products
-  String _linkFilter = 'all'; // 'all' | 'linked' | 'custom'
+  String _linkFilter = 'starred'; // 'starred' | 'all' | 'linked' | 'custom'
   final Map<String, String> _cardLang = {}; // tplId -> 'ml' | 'en' | 'manglish'
 
   @override
@@ -854,6 +854,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
           t.productId != safeSelectedId) {
         return false;
       }
+      if (_linkFilter == 'starred' && !t.isStarred) return false;
       final isLinked = TemplateEngine.isLinkedStage(t.stage);
       if (_linkFilter == 'linked' && !isLinked) return false;
       if (_linkFilter == 'custom' && isLinked) return false;
@@ -977,44 +978,72 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                 Row(
                   children: [
                     Expanded(
-                      child: SegmentedButton<String>(
-                        showSelectedIcon: false,
-                        style: ButtonStyle(
-                          visualDensity: VisualDensity.compact,
-                          padding: WidgetStateProperty.all(
-                            const EdgeInsets.symmetric(horizontal: 6),
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: SegmentedButton<String>(
+                          showSelectedIcon: false,
+                          style: ButtonStyle(
+                            minimumSize: const WidgetStatePropertyAll(
+                                Size(0, CompactButtonStyles.controlHeight)),
+                            maximumSize: const WidgetStatePropertyAll(
+                                Size.fromHeight(
+                                    CompactButtonStyles.controlHeight)),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
+                            padding: const WidgetStatePropertyAll(
+                              EdgeInsets.symmetric(horizontal: 8, vertical: 0),
+                            ),
+                            textStyle: const WidgetStatePropertyAll(
+                              TextStyle(
+                                  fontSize: 11.5, fontWeight: FontWeight.w700),
+                            ),
                           ),
-                          textStyle: WidgetStateProperty.all(
-                            const TextStyle(
-                                fontSize: 11.5, fontWeight: FontWeight.w700),
-                          ),
+                          segments: [
+                            ButtonSegment(
+                              value: 'starred',
+                              label: CompactButtonStyles.singleLineLabel(
+                                '★ ${s.t('filter_starred_templates')}',
+                              ),
+                            ),
+                            ButtonSegment(
+                              value: 'all',
+                              label: CompactButtonStyles.singleLineLabel(
+                                s.t('filter_all_templates'),
+                              ),
+                            ),
+                            ButtonSegment(
+                              value: 'linked',
+                              label: CompactButtonStyles.singleLineLabel(
+                                s.t('filter_linked_templates'),
+                              ),
+                            ),
+                            ButtonSegment(
+                              value: 'custom',
+                              label: CompactButtonStyles.singleLineLabel(
+                                s.t('filter_custom_templates'),
+                              ),
+                            ),
+                          ],
+                          selected: {_linkFilter},
+                          onSelectionChanged: (sel) =>
+                              setState(() => _linkFilter = sel.first),
                         ),
-                        segments: [
-                          ButtonSegment(
-                            value: 'all',
-                            label: Text(s.t('filter_all_templates')),
-                          ),
-                          ButtonSegment(
-                            value: 'linked',
-                            label: Text(s.t('filter_linked_templates')),
-                          ),
-                          ButtonSegment(
-                            value: 'custom',
-                            label: Text(s.t('filter_custom_templates')),
-                          ),
-                        ],
-                        selected: {_linkFilter},
-                        onSelectionChanged: (sel) =>
-                            setState(() => _linkFilter = sel.first),
                       ),
                     ),
                     const SizedBox(width: 6),
-                    OutlinedButton.icon(
-                      style: CompactButtonStyles.outlined(fg: primary),
+                    IconButton.outlined(
+                      style: CompactButtonStyles.iconBox(fg: primary),
+                      tooltip: s.t('sync_default_templates'),
                       onPressed: _syncDefaultTemplates,
-                      icon: const Icon(Icons.auto_fix_high_rounded, size: 14),
+                      icon: const Icon(Icons.auto_fix_high_rounded, size: 17),
+                    ),
+                    const SizedBox(width: 6),
+                    FilledButton.icon(
+                      style: CompactButtonStyles.filled(primary),
+                      onPressed: () => _openEditor(),
+                      icon: const Icon(Icons.add, size: 16),
                       label: CompactButtonStyles.singleLineLabel(
-                        s.t('sync_default_templates'),
+                        s.t('add_template'),
                       ),
                     ),
                   ],
@@ -1023,8 +1052,40 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
             ),
           ),
           Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 80),
+            child: visibleTemplates.isEmpty && _linkFilter == 'starred'
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.star_outline_rounded,
+                              size: 42, color: Colors.amber.shade700),
+                          const SizedBox(height: 8),
+                          Text(
+                            s.t('no_starred_templates'),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: Colors.grey.shade700,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          OutlinedButton(
+                            style: CompactButtonStyles.outlined(fg: primary),
+                            onPressed: () =>
+                                setState(() => _linkFilter = 'all'),
+                            child: CompactButtonStyles.singleLineLabel(
+                              s.t('show_all_templates'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 24),
               itemCount: visibleTemplates.length,
               itemBuilder: (ctx, i) {
                 final tpl = visibleTemplates[i];
@@ -1267,12 +1328,8 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                           children: [
                             Expanded(
                               child: FilledButton.icon(
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: const Color(0xFF16A34A),
-                                  foregroundColor: Colors.white,
-                                  visualDensity: VisualDensity.compact,
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 10),
+                                style: CompactButtonStyles.filled(
+                                  const Color(0xFF16A34A),
                                 ),
                                 onPressed: () {
                                   final rawBody = tpl.bodyForLang(lang);
@@ -1318,11 +1375,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                             ),
                             const SizedBox(width: 6),
                             OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 10),
-                              ),
+                              style: CompactButtonStyles.outlined(),
                               onPressed: () async {
                                 await WhatsAppService.copyMessage(rendered);
                                 if (context.mounted) {
@@ -1377,11 +1430,6 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
             ),
           ),
         ],
-      ),
-      floatingActionButton: FloatingActionButton.small(
-        onPressed: () => _openEditor(),
-        tooltip: s.t('add_template'),
-        child: const Icon(Icons.add),
       ),
     );
   }

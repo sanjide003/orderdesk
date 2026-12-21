@@ -550,6 +550,18 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                     );
                                     try {
                                       await widget.service.saveCustomer(model);
+                                      if (editingTarget == null) {
+                                        nameCtrl.clear();
+                                        phoneCtrl.clear();
+                                        addrCtrl.clear();
+                                        pinCtrl.clear();
+                                        distCtrl.clear();
+                                        stateCtrl.clear();
+                                        gstinCtrl.clear();
+                                        creditLimitCtrl.clear();
+                                        termsCtrl.clear();
+                                        notesCtrl.clear();
+                                      }
                                       if (ctx.mounted) Navigator.pop(ctx);
                                       if (context.mounted) {
                                         UiHelpers.showFeedback(
@@ -1407,34 +1419,8 @@ class _CustomersScreenState extends State<CustomersScreen> {
                           title: Text(s.t('customers_title')),
                           backgroundColor: primary,
                           foregroundColor: Colors.white,
-                          actions: [
-                            IconButton(
-                              tooltip: s.t('download_sample_excel'),
-                              onPressed: () => _downloadTemplate(context, s),
-                              icon: const Icon(Icons.download_rounded, size: 20),
-                            ),
-                            TextButton.icon(
-                              onPressed: () => _handleExcelUpload(context, s),
-                              icon: const Icon(Icons.upload_file_rounded,
-                                  color: Colors.white, size: 18),
-                              label: Text(
-                                s.t('upload_excel'),
-                                style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700),
-                              ),
-                            ),
-                          ],
                         ),
                   body: body,
-                  floatingActionButton: widget.embedded
-                      ? null
-                      : FloatingActionButton.extended(
-                          onPressed: () => _openCustomerEditor(context, s),
-                          icon: const Icon(Icons.person_add_alt_1_rounded),
-                          label: Text(s.t('add_customer')),
-                        ),
                 );
               },
             );

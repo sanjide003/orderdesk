@@ -234,8 +234,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   style: FilledButton.styleFrom(
                     backgroundColor: Colors.white,
                     foregroundColor: primary,
+                    minimumSize: const Size(0, 34),
+                    maximumSize: const Size.fromHeight(35),
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 12),
+                        horizontal: 14, vertical: 0),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.compact,
                   ),
                   onPressed: () => widget.onNavigateTab(2),
                   icon: const Icon(Icons.add_shopping_cart_rounded, size: 18),
@@ -1185,64 +1189,74 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
                 if (kIsWeb || hasUpdate) ...[
                   const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor:
-                            hasUpdate ? Colors.orange.shade800 : primary,
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10)),
-                      ),
-                      onPressed: () {
-                        if (hasUpdate) {
-                          _openUpdateDialog(Colors.orange.shade800);
-                        } else {
-                          AppVersionService.downloadApk(_latestInfo?.apkUrl);
-                        }
-                      },
-                      icon: const Icon(Icons.system_update_alt_rounded,
-                          size: 18),
-                      label: Text(
-                        hasUpdate
-                            ? (kIsWeb && _latestInfo?.isWebManifest == true
-                                ? s.t('reload_web_update')
-                                : s.t('update_now'))
-                            : s.t('download_apk'),
-                        style: const TextStyle(
-                            fontSize: 12, fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                  ),
-                  if (kIsWeb &&
-                      !AppVersionService.isPwaStandalone() &&
-                      (AppVersionService.canInstallPwa() ||
-                          AppVersionService.isIosSafari())) ...[
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: primary,
-                          side: BorderSide(color: primary),
-                          padding: const EdgeInsets.symmetric(vertical: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor:
+                              hasUpdate ? Colors.orange.shade800 : primary,
+                          minimumSize: const Size(0, 35),
+                          maximumSize: const Size.fromHeight(36),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 0),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          visualDensity: VisualDensity.compact,
                           shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10)),
+                              borderRadius: BorderRadius.circular(9)),
                         ),
-                        onPressed: () async {
-                          if (AppVersionService.canInstallPwa()) {
-                            await AppVersionService.promptPwaInstall();
-                            if (mounted) setState(() {});
-                          } else if (AppVersionService.isIosSafari() &&
-                              mounted) {
-                            showDialog(
-                              context: context,
-                              builder: (ctx) => AlertDialog(
-                                title: Text(s.t('ios_install_title')),
-                                content: Text(s.t('ios_install_steps')),
-                                actions: [
-                                  FilledButton(
+                        onPressed: () {
+                          if (hasUpdate) {
+                            _openUpdateDialog(Colors.orange.shade800);
+                          } else {
+                            AppVersionService.downloadApk(_latestInfo?.apkUrl);
+                          }
+                        },
+                        icon: const Icon(Icons.system_update_alt_rounded,
+                            size: 16),
+                        label: Text(
+                          hasUpdate
+                              ? (kIsWeb && _latestInfo?.isWebManifest == true
+                                  ? s.t('reload_web_update')
+                                  : s.t('update_now'))
+                              : s.t('download_apk'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      if (kIsWeb &&
+                          !AppVersionService.isPwaStandalone() &&
+                          (AppVersionService.canInstallPwa() ||
+                              AppVersionService.isIosSafari()))
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: primary,
+                            side: BorderSide(color: primary),
+                            minimumSize: const Size(0, 35),
+                            maximumSize: const Size.fromHeight(36),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 0),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(9)),
+                          ),
+                          onPressed: () async {
+                            if (AppVersionService.canInstallPwa()) {
+                              await AppVersionService.promptPwaInstall();
+                              if (mounted) setState(() {});
+                            } else if (AppVersionService.isIosSafari() &&
+                                mounted) {
+                              showDialog(
+                                context: context,
+                                builder: (ctx) => AlertDialog(
+                                  title: Text(s.t('ios_install_title')),
+                                  content: Text(s.t('ios_install_steps')),
+                                  actions: [
+                                    FilledButton(
                                     onPressed: () => Navigator.pop(ctx),
                                     child: Text(s.t('ok')),
                                   ),
@@ -1259,8 +1273,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               fontSize: 12, fontWeight: FontWeight.w700),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ],
               ],
             ),

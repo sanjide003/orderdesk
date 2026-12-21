@@ -20,6 +20,7 @@ import '../services/ui_helpers.dart';
 import '../services/upi_verification_service.dart';
 import '../services/whatsapp_service.dart';
 import '../widgets/barcode_scanner_sheet.dart';
+import '../widgets/compact_ui.dart';
 
 class NewOrderScreen extends StatefulWidget {
   final FirestoreService service;
@@ -117,6 +118,38 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   void _selectSuggestedCustomer(CustomerModel c) {
     setState(() => _applyPrefill(c));
     FocusScope.of(context).unfocus();
+  }
+
+  void _clearCustomerFields() {
+    _phoneCtrl.clear();
+    _nameCtrl.clear();
+    _addressCtrl.clear();
+    _pincodeCtrl.clear();
+    _districtCtrl.clear();
+    _placeOfSupplyCtrl.clear();
+    _customerGstinCtrl.clear();
+    _pricingTier = 'retail';
+    _activeSuggestField = null;
+    _supplyVerified = false;
+    _isInterState = false;
+  }
+
+  void _clearOrderForm() {
+    _clearCustomerFields();
+    _manualDeliveryCtrl.clear();
+    _discountPercentCtrl.clear();
+    _discountFlatCtrl.clear();
+    _paidAmountCtrl.clear();
+    _cartQty.clear();
+    for (final c in _qtyCtrls.values) {
+      c.clear();
+    }
+    _paymentStatus = 'Pending';
+    _paymentMode = 'UPI';
+    _orderStatus = 'New Inquiry';
+    _isPromotional = false;
+    _selectedUnitId = '';
+    _customDueDate = null;
   }
 
   List<CustomerModel> _matchCustomersForPhone(List<CustomerModel> customers) {
@@ -582,6 +615,8 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       );
       await widget.service.saveCustomer(customer);
       if (mounted) {
+        setState(_clearCustomerFields);
+        FocusScope.of(context).unfocus();
         UiHelpers.showFeedback(context, widget.s.t('customer_saved'));
       }
     } catch (_) {
@@ -794,6 +829,10 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
             mode: 'order_stage',
           ),
         );
+      }
+      if (mounted) {
+        setState(_clearOrderForm);
+        FocusScope.of(context).unfocus();
       }
     } catch (_) {
       if (mounted) {
@@ -1051,7 +1090,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                                 ? match.priceTier
                                 : 'retail';
                         _syncSupplyType();
-                        _activeSuggestField = null;
+                        _activeSuggestField = 'phone';
                       });
                       return;
                     }
@@ -1874,12 +1913,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                       children: [
                         Expanded(
                           child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size(0, 38),
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 6),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
+                            style: CompactButtonStyles.outlined(),
                             onPressed: (_savingOrder || _savingCustomerOnly)
                                 ? null
                                 : () => _saveOrder(
@@ -1895,20 +1929,17 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                                         strokeWidth: 2),
                                   )
                                 : const Icon(Icons.save_outlined, size: 16),
-                            label: Text(s.t('save_order'),
-                                style: const TextStyle(fontSize: 11.5)),
+                            label: CompactButtonStyles.singleLineLabel(
+                              s.t('save_order'),
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: FilledButton.icon(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: const Color(0xFF16A34A),
-                              foregroundColor: Colors.white,
-                              minimumSize: const Size(0, 38),
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 6),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            style: CompactButtonStyles.filled(
+                              const Color(0xFF16A34A),
                             ),
                             onPressed: (_savingOrder || _savingCustomerOnly)
                                 ? null

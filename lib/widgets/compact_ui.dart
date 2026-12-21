@@ -3,8 +3,8 @@ import 'package:intl/intl.dart';
 import '../services/app_strings.dart';
 
 class CompactButtonStyles {
-  static const double controlHeight = 35.0;
-  static const double searchHeight = 36.0;
+  static const double controlHeight = 34.0;
+  static const double searchHeight = 35.0;
 
   static ThemeData applyCompactTheme(ThemeData base, Color primary) {
     final borderRadius = BorderRadius.circular(9);

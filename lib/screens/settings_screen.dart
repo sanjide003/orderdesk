@@ -857,6 +857,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               onTap: () =>
                                   setState(() => _activeSettingsTab = 3),
                             ),
+                            const SizedBox(width: 4),
+                            FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: primary,
+                                foregroundColor: Colors.white,
+                                minimumSize: const Size(0, 34),
+                                maximumSize: const Size.fromHeight(35),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 0),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                visualDensity: VisualDensity.compact,
+                                textStyle: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700),
+                              ),
+                              onPressed: _saving
+                                  ? null
+                                  : () => _saveSettings(liveProfile, s),
+                              icon: _saving
+                                  ? UiHelpers.buttonSpinner(color: Colors.white)
+                                  : const Icon(Icons.save, size: 15),
+                              label: Text(
+                                s.t('save'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -1260,26 +1287,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     );
                                   }).toList(),
                                 ),
-                                const SizedBox(height: 12),
-                                SizedBox(
-                                  width: double.infinity,
-                                  child: FilledButton.icon(
-                                    onPressed: _saving
-                                        ? null
-                                        : () => _saveSettings(liveProfile, s),
-                                    icon: _saving
-                                        ? const SizedBox(
-                                            width: 16,
-                                            height: 16,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                              color: Colors.white,
-                                            ),
-                                          )
-                                        : const Icon(Icons.save, size: 18),
-                                    label: Text(s.t('save_settings')),
-                                  ),
-                                ),
                               ],
                             );
                           },
@@ -1454,26 +1461,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     ),
                                   ),
                                 ],
-                                  const SizedBox(height: 10),
-                                SizedBox(
-                                  width: double.infinity,
-                                  child: FilledButton.icon(
-                                    onPressed: _saving
-                                        ? null
-                                        : () => _saveSettings(liveProfile, s),
-                                    icon: _saving
-                                        ? const SizedBox(
-                                            width: 16,
-                                            height: 16,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                              color: Colors.white,
-                                            ),
-                                          )
-                                        : const Icon(Icons.save, size: 18),
-                                    label: Text(s.t('save_settings')),
-                                  ),
-                                ),
                               ],
                             );
                           },
@@ -1795,25 +1782,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     _field(_flatCtrl, s.t('flat_charge'),
                                         type: TextInputType.number),
                                 ],
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            SizedBox(
-                              width: double.infinity,
-                              child: FilledButton.icon(
-                                onPressed: _saving
-                                    ? null
-                                    : () => _saveSettings(liveProfile, s),
-                                icon: _saving
-                                    ? const SizedBox(
-                                        width: 16,
-                                        height: 16,
-                                        child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            color: Colors.white),
-                                      )
-                                    : const Icon(Icons.save, size: 18),
-                                label: Text(s.t('save_settings')),
                               ),
                             ),
                           ],
@@ -2210,20 +2178,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   onChanged: (v) => setState(() =>
                                       _autoPostCommissionToPayroll = v),
                                 ),
-                                const SizedBox(height: 10),
-                                SizedBox(
-                                  width: double.infinity,
-                                  child: FilledButton.icon(
-                                    onPressed: _saving
-                                        ? null
-                                        : () => _saveSettings(liveProfile, s),
-                                    icon: _saving
-                                        ? UiHelpers.buttonSpinner(
-                                            color: Colors.white)
-                                        : const Icon(Icons.save, size: 18),
-                                    label: Text(s.t('save_settings')),
-                                  ),
-                                ),
                               ],
                             );
                           },
@@ -2325,31 +2279,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 ],
                               ),
                             ),
-                            const SizedBox(height: 12),
-                            SizedBox(
-                              width: double.infinity,
-                              child: FilledButton.icon(
-                                onPressed: _saving
-                                    ? null
-                                    : () => _saveSettings(liveProfile, s),
-                                icon: _saving
-                                    ? UiHelpers.buttonSpinner(
-                                        color: Colors.white)
-                                    : const Icon(Icons.save, size: 18),
-                                label: Text(s.t('save_settings')),
-                              ),
-                            ),
                           ],
                         ),
                       ),
                       const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
+                      Align(
+                        alignment: Alignment.centerLeft,
                         child: OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
                             foregroundColor: Colors.red,
                             side: BorderSide(color: Colors.red.shade200),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            minimumSize: const Size(0, 35),
+                            maximumSize: const Size.fromHeight(36),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 0),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
                           ),
                           onPressed: () async {
                             final ok = await UiHelpers.confirmDialog(

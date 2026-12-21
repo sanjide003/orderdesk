@@ -1783,10 +1783,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   Row(
                     children: [
                       OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(0, 40),
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                        ),
+                        style: CompactButtonStyles.outlined(),
                         onPressed: () async {
                           await WhatsAppService.copyMessage(msgCtrl.text);
                           if (ctx.mounted) {
@@ -1799,10 +1796,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                       ),
                       const SizedBox(width: 6),
                       OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(0, 40),
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                        ),
+                        style: CompactButtonStyles.outlined(),
                         onPressed: () =>
                             WhatsAppService.shareMessage(msgCtrl.text),
                         icon: const Icon(Icons.share_rounded, size: 15),
@@ -1812,10 +1806,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: const Color(0xFF16A34A),
-                            foregroundColor: Colors.white,
-                            minimumSize: const Size(0, 40),
+                          style: CompactButtonStyles.filled(
+                            const Color(0xFF16A34A),
                           ),
                           onPressed: () async {
                             final bodyText = msgCtrl.text.trim();
