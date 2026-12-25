@@ -41,8 +41,14 @@ class _BillsScreenState extends State<BillsScreen> {
   String _searchQuery = '';
   String _filterMode = 'all'; // all, ready, dispatched, unpaid
   DateFilterSelection _dateFilter = DateFilterSelection.today;
-  bool _twoSlipsPerPage = true;
+  int _slipsPerPage = 4; // 1, 2, or 4 (box-fit 12x10cm)
   bool _busy = false;
+
+  String _slipLayoutLabel(AppStrings s) {
+    if (_slipsPerPage == 4) return s.t('slip_layout_4');
+    if (_slipsPerPage == 2) return s.t('slip_layout_2');
+    return s.t('slip_layout_1');
+  }
 
   @override
   void dispose() {
@@ -252,22 +258,28 @@ class _BillsScreenState extends State<BillsScreen> {
                 ),
               ),
               const SizedBox(width: 6),
-              SegmentedButton<bool>(
+              SegmentedButton<int>(
+                showSelectedIcon: false,
                 segments: [
                   ButtonSegment(
-                    value: false,
+                    value: 1,
                     label: Text(s.t('slip_layout_1'),
                         style: const TextStyle(fontSize: 10.5)),
                   ),
                   ButtonSegment(
-                    value: true,
+                    value: 2,
                     label: Text(s.t('slip_layout_2'),
                         style: const TextStyle(fontSize: 10.5)),
                   ),
+                  ButtonSegment(
+                    value: 4,
+                    label: Text(s.t('slip_layout_4'),
+                        style: const TextStyle(fontSize: 10.5)),
+                  ),
                 ],
-                selected: {_twoSlipsPerPage},
+                selected: {_slipsPerPage},
                 onSelectionChanged: (set) =>
-                    setState(() => _twoSlipsPerPage = set.first),
+                    setState(() => _slipsPerPage = set.first),
               ),
             ],
           ),
@@ -289,7 +301,7 @@ class _BillsScreenState extends State<BillsScreen> {
                   value: 'slip',
                   icon: Icons.local_shipping_outlined,
                   label:
-                      '${s.t("packing_slip_pdf")} (${_twoSlipsPerPage ? s.t("slip_layout_2") : s.t("slip_layout_1")})',
+                      '${s.t("packing_slip_pdf")} (${_slipLayoutLabel(s)})',
                 ),
                 CompactExportEntry(
                   value: 'gst',
@@ -317,12 +329,13 @@ class _BillsScreenState extends State<BillsScreen> {
                 } else if (choice == 'slip') {
                   _showDocActionDialog(
                     title:
-                        '${s.t("packing_slip_pdf")} (${_twoSlipsPerPage ? s.t("slip_layout_2") : s.t("slip_layout_1")})',
-                    filename: 'packing_slips_${targets.length}_orders.pdf',
+                        '${s.t("packing_slip_pdf")} (${_slipLayoutLabel(s)})',
+                    filename:
+                        'packing_slips_${_slipsPerPage}perA4_${targets.length}_orders.pdf',
                     buildBytes: () => PdfDocumentService.buildPackingSlipsPdf(
                       orders: targets,
                       profile: widget.profile,
-                      twoPerPage: _twoSlipsPerPage,
+                      slipsPerPage: _slipsPerPage,
                     ),
                   );
                 } else if (choice == 'gst') {
@@ -563,7 +576,7 @@ class _BillsScreenState extends State<BillsScreen> {
                                                         .buildPackingSlipsPdf(
                                                   orders: [o],
                                                   profile: widget.profile,
-                                                  twoPerPage: _twoSlipsPerPage,
+                                                  slipsPerPage: _slipsPerPage,
                                                 ),
                                               ),
                                       icon: const Icon(

@@ -1690,13 +1690,17 @@ class PdfDocumentService {
     return pdf.save();
   }
 
-  /// Builds pure Black & White A4 Packing Slips (1 Full A4 or 2 Compact Slips per A4),
+  /// Builds pure Black & White A4 Packing Slips (1 Full A4, 2 Compact, or 4 Box-Fit 9.6x12cm Slips per A4),
   /// with enlarged FROM & SHIP TO address blocks and Malayalam-safe rendering.
   static Future<Uint8List> buildPackingSlipsPdf({
     required List<OrderModel> orders,
     required BusinessProfile profile,
     bool twoPerPage = false,
+    int? slipsPerPage,
   }) async {
+    final resolvedPerPage = slipsPerPage ?? (twoPerPage ? 2 : 1);
+    final isTwo = resolvedPerPage == 2;
+    final isFour = resolvedPerPage == 4;
     final fonts = await _loadFonts();
     final malCache = <String, _RenderedTextImg>{};
 
@@ -1714,16 +1718,16 @@ class PdfDocumentService {
     })>[
       (
         text: sellerTitle,
-        fontSize: twoPerPage ? 11.5 : 13,
+        fontSize: isFour ? 8.2 : (isTwo ? 11.5 : 13),
         bold: true,
-        maxWidth: 190,
+        maxWidth: isFour ? 210 : 190,
         align: pw.TextAlign.left,
       ),
       (
         text: sellerAddr,
-        fontSize: twoPerPage ? 9.8 : 11,
+        fontSize: isFour ? 7.0 : (isTwo ? 9.8 : 11),
         bold: false,
-        maxWidth: 190,
+        maxWidth: isFour ? 245 : 190,
         align: pw.TextAlign.left,
       ),
       (
@@ -1740,19 +1744,20 @@ class PdfDocumentService {
           ? 'Customer'
           : order.customerName.trim();
       final custAddr = _formatOrderAddress(order);
+      final compactItemFont = order.items.length > 5 ? 6.4 : 7.2;
       warmReqs.addAll([
         (
           text: custName,
-          fontSize: twoPerPage ? 12.5 : 14,
+          fontSize: isFour ? 10.5 : (isTwo ? 12.5 : 14),
           bold: true,
-          maxWidth: 280,
+          maxWidth: isFour ? 245 : 280,
           align: pw.TextAlign.left,
         ),
         (
           text: custAddr,
-          fontSize: twoPerPage ? 10.2 : 11.5,
+          fontSize: isFour ? 8.2 : (isTwo ? 10.2 : 11.5),
           bold: false,
-          maxWidth: 280,
+          maxWidth: isFour ? 245 : 280,
           align: pw.TextAlign.left,
         ),
         (
@@ -1766,9 +1771,9 @@ class PdfDocumentService {
       for (final item in order.items) {
         warmReqs.add((
           text: item.productName,
-          fontSize: 8.8,
+          fontSize: isFour ? compactItemFont : 8.8,
           bold: true,
-          maxWidth: 240,
+          maxWidth: isFour ? 195 : 240,
           align: pw.TextAlign.left,
         ));
       }
@@ -2054,7 +2059,432 @@ class PdfDocumentService {
       );
     }
 
-    if (!twoPerPage) {
+    pw.Widget buildFourUpBoxSlip(OrderModel order) {
+      const boxW = 9.6 * PdfPageFormat.cm;
+      const boxH = 12.0 * PdfPageFormat.cm;
+      final totalUnits =
+          order.items.fold<int>(0, (sum, item) => sum + item.quantity);
+      final custName = order.customerName.trim().isEmpty
+          ? 'Customer'
+          : order.customerName.trim();
+      final custAddr = _formatOrderAddress(order);
+      final payModeLower = order.paymentMode.trim().toLowerCase();
+      final isCod = !order.isPromotional &&
+          (payModeLower.contains('cod') ||
+              payModeLower.contains('cash on delivery'));
+      final isPrepaid = !order.isPromotional &&
+          !isCod &&
+          order.paymentStatus.trim().toLowerCase() == 'paid';
+      final badgeLabel = order.isPromotional
+          ? 'PROMO'
+          : (isCod
+              ? 'COD'
+              : (isPrepaid
+                  ? 'PREPAID'
+                  : order.paymentStatus.trim().toUpperCase()));
+      final itemFontSize = order.items.length > 5 ? 6.4 : 7.2;
+      final balanceDue = order.balanceDue > 0.01 ? order.balanceDue : order.totalAmount;
+
+      return pw.Container(
+        width: boxW,
+        height: boxH,
+        padding: const pw.EdgeInsets.all(7),
+        decoration: pw.BoxDecoration(
+          color: _white,
+          border: pw.Border.all(
+            color: _black,
+            width: 0.6,
+            style: pw.BorderStyle.dashed,
+          ),
+        ),
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            // Header: Title + Ref + COD/PREPAID Badge
+            pw.Row(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Expanded(
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text(
+                        'PACKING SLIP',
+                        style: pw.TextStyle(
+                          fontSize: 9.2,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _black,
+                        ),
+                      ),
+                      pw.Text(
+                        '${order.displayInvoiceNumber} • ${df.format(order.createdAt)}',
+                        style: const pw.TextStyle(
+                          fontSize: 6.9,
+                          color: _black,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                pw.Container(
+                  padding: const pw.EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2.5,
+                  ),
+                  decoration: pw.BoxDecoration(
+                    color: isCod ? _black : _white,
+                    border: pw.Border.all(color: _black, width: 1.0),
+                    borderRadius: pw.BorderRadius.circular(2),
+                  ),
+                  child: pw.Text(
+                    isCod && balanceDue > 0.01
+                        ? '$badgeLabel ₹${balanceDue.toStringAsFixed(0)}'
+                        : badgeLabel,
+                    style: pw.TextStyle(
+                      fontSize: 7.4,
+                      fontWeight: pw.FontWeight.bold,
+                      color: isCod ? _white : _black,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            pw.SizedBox(height: 5),
+
+            // SHIP TO (Prominent bordered box)
+            pw.Container(
+              padding: const pw.EdgeInsets.all(6),
+              decoration: pw.BoxDecoration(
+                color: _white,
+                border: pw.Border.all(color: _black, width: 1.2),
+              ),
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Row(
+                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                    children: [
+                      pw.Text(
+                        'SHIP TO',
+                        style: pw.TextStyle(
+                          fontSize: 6.8,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _black,
+                        ),
+                      ),
+                      if (profile.courierName.trim().isNotEmpty)
+                        pw.Text(
+                          profile.courierName.trim(),
+                          style: pw.TextStyle(
+                            fontSize: 6.6,
+                            fontWeight: pw.FontWeight.bold,
+                            color: _black,
+                          ),
+                        ),
+                    ],
+                  ),
+                  pw.SizedBox(height: 2),
+                  _pdfText(
+                    custName,
+                    fonts: fonts,
+                    malCache: malCache,
+                    fontSize: 10.5,
+                    bold: true,
+                    maxWidth: 245,
+                  ),
+                  if (order.phone.trim().isNotEmpty)
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.only(top: 1.5),
+                      child: pw.Text(
+                        'Ph: ${order.phone.trim()}',
+                        style: pw.TextStyle(
+                          fontSize: 9.2,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _black,
+                        ),
+                      ),
+                    ),
+                  if (custAddr.isNotEmpty)
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.only(top: 2),
+                      child: _pdfText(
+                        custAddr,
+                        fonts: fonts,
+                        malCache: malCache,
+                        fontSize: 8.2,
+                        maxWidth: 245,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            pw.SizedBox(height: 5),
+
+            // FROM (Compact sender block)
+            pw.Container(
+              padding: const pw.EdgeInsets.only(bottom: 4),
+              decoration: const pw.BoxDecoration(
+                border: pw.Border(
+                  bottom: pw.BorderSide(color: _black, width: 0.6),
+                ),
+              ),
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Row(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text(
+                        'FROM: ',
+                        style: pw.TextStyle(
+                          fontSize: 6.8,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _black,
+                        ),
+                      ),
+                      pw.Expanded(
+                        child: _pdfText(
+                          sellerTitle,
+                          fonts: fonts,
+                          malCache: malCache,
+                          fontSize: 8.2,
+                          bold: true,
+                          maxWidth: 210,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (sellerAddr.isNotEmpty)
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.only(top: 1),
+                      child: _pdfText(
+                        sellerAddr,
+                        fonts: fonts,
+                        malCache: malCache,
+                        fontSize: 7.0,
+                        maxWidth: 245,
+                      ),
+                    ),
+                  if (profile.phone.trim().isNotEmpty)
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.only(top: 1),
+                      child: pw.Text(
+                        'Ph: ${profile.phone.trim()}',
+                        style: pw.TextStyle(
+                          fontSize: 7.3,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _black,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            pw.SizedBox(height: 4),
+
+            // Items list
+            pw.Expanded(
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+                children: [
+                  pw.Row(
+                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                    children: [
+                      pw.Text(
+                        'ITEMS',
+                        style: pw.TextStyle(
+                          fontSize: 6.6,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _black,
+                        ),
+                      ),
+                      pw.Text(
+                        'QTY',
+                        style: pw.TextStyle(
+                          fontSize: 6.6,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _black,
+                        ),
+                      ),
+                    ],
+                  ),
+                  pw.SizedBox(height: 2),
+                  ...order.items.map((item) => pw.Padding(
+                        padding: const pw.EdgeInsets.only(bottom: 1.5),
+                        child: pw.Row(
+                          crossAxisAlignment: pw.CrossAxisAlignment.start,
+                          children: [
+                            pw.Expanded(
+                              child: pw.Row(
+                                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                                children: [
+                                  pw.Flexible(
+                                    child: _pdfText(
+                                      item.productName,
+                                      fonts: fonts,
+                                      malCache: malCache,
+                                      fontSize: itemFontSize,
+                                      bold: true,
+                                      maxWidth: 195,
+                                    ),
+                                  ),
+                                  if (item.packLabel.trim().isNotEmpty)
+                                    pw.Text(
+                                      ' (${item.packLabel.trim()})',
+                                      style: pw.TextStyle(
+                                        fontSize: itemFontSize - 0.5,
+                                        color: _black,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            pw.SizedBox(width: 4),
+                            pw.Text(
+                              '× ${item.quantity}',
+                              style: pw.TextStyle(
+                                fontSize: itemFontSize,
+                                fontWeight: pw.FontWeight.bold,
+                                color: _black,
+                              ),
+                            ),
+                          ],
+                        ),
+                      )),
+                ],
+              ),
+            ),
+
+            // Footer summary
+            pw.Container(
+              padding: const pw.EdgeInsets.only(top: 3),
+              decoration: const pw.BoxDecoration(
+                border: pw.Border(
+                  top: pw.BorderSide(color: _black, width: 0.6),
+                ),
+              ),
+              child: pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Text(
+                    'Total: $totalUnits ${totalUnits == 1 ? "unit" : "units"}',
+                    style: pw.TextStyle(
+                      fontSize: 7.4,
+                      fontWeight: pw.FontWeight.bold,
+                      color: _black,
+                    ),
+                  ),
+                  pw.Text(
+                    order.isPromotional
+                        ? 'PROMOTION • ₹0'
+                        : '${order.paymentStatus}${order.paymentMode.trim().isNotEmpty ? " (${order.paymentMode.trim()})" : ""}',
+                    style: pw.TextStyle(
+                      fontSize: 7.0,
+                      fontWeight: pw.FontWeight.bold,
+                      color: _black,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (isFour) {
+      const boxW = 9.6 * PdfPageFormat.cm;
+      const boxH = 12.0 * PdfPageFormat.cm;
+      for (int i = 0; i < orders.length; i += 4) {
+        final o0 = orders[i];
+        final o1 = (i + 1 < orders.length) ? orders[i + 1] : null;
+        final o2 = (i + 2 < orders.length) ? orders[i + 2] : null;
+        final o3 = (i + 3 < orders.length) ? orders[i + 3] : null;
+        pdf.addPage(
+          pw.Page(
+            pageFormat: PdfPageFormat.a4,
+            margin: const pw.EdgeInsets.symmetric(
+              horizontal: 0.4 * PdfPageFormat.cm,
+              vertical: 1.4 * PdfPageFormat.cm,
+            ),
+            build: (_) => pw.Column(
+              mainAxisAlignment: pw.MainAxisAlignment.center,
+              children: [
+                pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.center,
+                  children: [
+                    buildFourUpBoxSlip(o0),
+                    pw.SizedBox(
+                      width: 1.0 * PdfPageFormat.cm,
+                      height: boxH,
+                      child: pw.Center(
+                        child: pw.Container(
+                          width: 0.5,
+                          height: boxH,
+                          decoration: const pw.BoxDecoration(
+                            border: pw.Border(
+                              left: pw.BorderSide(
+                                color: _black,
+                                width: 0.5,
+                                style: pw.BorderStyle.dashed,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    o1 != null
+                        ? buildFourUpBoxSlip(o1)
+                        : pw.SizedBox(width: boxW, height: boxH),
+                  ],
+                ),
+                pw.SizedBox(
+                  height: 1.2 * PdfPageFormat.cm,
+                  child: pw.Center(
+                    child: pw.Divider(
+                      color: _black,
+                      thickness: 0.5,
+                      borderStyle: pw.BorderStyle.dashed,
+                    ),
+                  ),
+                ),
+                pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.center,
+                  children: [
+                    o2 != null
+                        ? buildFourUpBoxSlip(o2)
+                        : pw.SizedBox(width: boxW, height: boxH),
+                    pw.SizedBox(
+                      width: 1.0 * PdfPageFormat.cm,
+                      height: boxH,
+                      child: pw.Center(
+                        child: pw.Container(
+                          width: 0.5,
+                          height: boxH,
+                          decoration: const pw.BoxDecoration(
+                            border: pw.Border(
+                              left: pw.BorderSide(
+                                color: _black,
+                                width: 0.5,
+                                style: pw.BorderStyle.dashed,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    o3 != null
+                        ? buildFourUpBoxSlip(o3)
+                        : pw.SizedBox(width: boxW, height: boxH),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+    } else if (!isTwo) {
       for (final order in orders) {
         pdf.addPage(
           pw.Page(
